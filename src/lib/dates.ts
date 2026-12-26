@@ -1,0 +1,70 @@
+import { arDays } from './ar';
+import { pad } from './num';
+
+/** All business dates are plain YYYY-MM-DD strings in the company's local calendar. */
+const startOfToday = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+};
+export const TODAY_DATE = startOfToday();
+export const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1, 2)}-${pad(d.getDate(), 2)}`;
+export const TODAY = iso(TODAY_DATE);
+export const parse = (s: string) => {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+export const addDays = (s: string, n: number) => {
+  const d = parse(s);
+  d.setDate(d.getDate() + n);
+  return iso(d);
+};
+export const D = (offset: number) => addDays(TODAY, offset);
+export const diffDays = (a: string, b: string) => Math.round((parse(a).getTime() - parse(b).getTime()) / 86400000);
+export const daysFromToday = (s: string) => diffDays(s, TODAY);
+export const weekday = (s: string) => parse(s).getDay(); // 5 = Friday
+export const monthKey = (s: string) => s.slice(0, 7);
+export const yearOf = (s: string) => Number(s.slice(0, 4));
+
+const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const AR_DAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+export const monthName = (m: number) => AR_MONTHS[m];
+export const dayName = (s: string) => AR_DAYS[weekday(s)];
+export const fmtDate = (s?: string) => {
+  if (!s) return '—';
+  const d = parse(s);
+  return `${d.getDate()} ${AR_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+};
+export const fmtDateShort = (s?: string) => {
+  if (!s) return '—';
+  const d = parse(s);
+  return `${d.getDate()} ${AR_MONTHS[d.getMonth()]}`;
+};
+export const fmtDateNum = (s?: string) => {
+  if (!s) return '—';
+  const [y, m, d] = s.split('-');
+  return `${d}/${m}/${y}`;
+};
+export const fmtMonth = (key: string) => {
+  const [y, m] = key.split('-').map(Number);
+  return `${AR_MONTHS[m - 1]} ${y}`;
+};
+const hijriFmt = (() => {
+  try {
+    return new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
+  } catch {
+    return null;
+  }
+})();
+export const fmtHijri = (s?: string) => {
+  if (!s || !hijriFmt) return '';
+  return hijriFmt.format(parse(s)).replace('هـ', '').trim() + ' هـ';
+};
+export const relDays = (n: number) => {
+  if (n === 0) return 'اليوم';
+  if (n === 1) return 'غداً';
+  if (n === -1) return 'أمس';
+  const a = Math.abs(n);
+  const unit = arDays(a);
+  return n > 0 ? `بعد ${unit}` : `منذ ${unit}`;
+};

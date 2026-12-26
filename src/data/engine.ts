@@ -1,0 +1,793 @@
+import type {
+  DB,
+  JLine,
+  JournalEntry,
+  SourceKind,
+  Invoice,
+  InvoiceLine,
+  Voucher,
+  Allocation,
+  Batch,
+  CreditNote,
+  Bill,
+  PayMethod,
+  PartyType,
+  Shipment,
+} from './types';
+import { r2, sumBy, pad } from '../lib/num';
+import { addDays, yearOf, TODAY, diffDays } from '../lib/dates';
+import { demoHash, demoUuid } from '../lib/zatca';
+
+export const VAT = 0.15;
+export const ACC = {
+  cash: '1101',
+  repCash: '1102',
+  bankNcb: '1111',
+  bankRajhi: '1112',
+  cheques: '1115',
+  mada: '1120',
+  advSupplier: '1150',
+  empAdv: '1160',
+  vatIn: '1180',
+  ar: '1210',
+  inventory: '1301',
+  transit: '1310',
+  prepaid: '1401',
+  vehicles: '1501',
+  furniture: '1502',
+  computers: '1503',
+  accDep: '1509',
+  custAdv: '2105',
+  ap: '2110',
+  vatOut: '2120',
+  salaries: '2130',
+  gosi: '2140',
+  accrued: '2150',
+  eosb: '2201',
+  capital: '3101',
+  retained: '3201',
+  partner: '3301',
+  sales: '4101',
+  salesRet: '4102',
+  salesDisc: '4103',
+  otherInc: '4201',
+  cogs: '5101',
+  damage: '5102',
+  wages: '5201',
+  gosiExp: '5202',
+  rent: '5210',
+  fuel: '5220',
+  maint: '5221',
+  utilities: '5230',
+  telecom: '5240',
+  govFees: '5250',
+  commission: '5260',
+  bankFees: '5270',
+  rounding: '5275',
+  depreciation: '5280',
+  misc: '5290',
+  marketing: '5295',
+} as const;
+
+export const SYSTEM_USER = 'النظام';
+export const CURRENT_USER = 'سامر الحلبي';
+
+export function nextSeq(db: DB, key: string, date: string, prefix: string, width = 5) {
+  const y = yearOf(date);
+  const k = `${key}-${y}`;
+  db.seq[k] = (db.seq[k] ?? 0) + 1;
+  return `${prefix}-${y}-${pad(db.seq[k], width)}`;
+}
+
+export class PostingError extends Error {}
+
+export function postJE(
+  db: DB,
+  e: { date: string; memo: string; source: { kind: SourceKind; ref?: string }; lines: JLine[]; user?: string; time?: string },
+): JournalEntry {
+  const lines = e.lines
+    .map(l => ({ ...l, debit: r2(l.debit || 0), credit: r2(l.credit || 0) }))
+    .filter(l => l.debit !== 0 || l.credit !== 0);
+  const dr = sumBy(lines, l => l.debit),
+    cr = sumBy(lines, l => l.credit);
+  if (!lines.length) throw new PostingError('القيد بدون مبالغ');
+  if (Math.abs(dr - cr) > 0.005) throw new PostingError(`القيد غير متوازن: مدين ${dr} دائن ${cr}`);
+  for (const l of lines) {
+    if (!db.accountIndex?.has(l.account)) throw new PostingError(`حساب غير معروف ${l.account}`);
+  }
+  const id = nextSeq(db, 'JE', e.date, 'JE', 6);
+  const je: JournalEntry = {
+    id,
+    no: id,
+    date: e.date,
+    memo: e.memo,
+    source: e.source,
+    lines,
+    status: 'posted',
+    createdBy: e.user ?? SYSTEM_USER,
+    createdAt: `${e.date}T${e.time ?? '09:00'}`,
+  };
+  db.journal.push(je);
+  return je;
+}
+
+export function reverseJE(db: DB, jeId: string, date: string, reason: string, user = CURRENT_USER) {
+  const je = db.journal.find(j => j.id === jeId);
+  if (!je) throw new PostingError('القيد غير موجود');
+  if (je.status === 'reversed') throw new PostingError('القيد معكوس مسبقاً');
+  const rev = postJE(db, {
+    date,
+    memo: `عكس القيد ${je.no}: ${reason}`,
+    source: { kind: 'reversal', ref: je.id },
+    user,
+    lines: je.lines.map(l => ({ ...l, debit: l.credit, credit: l.debit })),
+  });
+  rev.reversalOf = je.id;
+  je.status = 'reversed';
+  je.reversedBy = rev.id;
+  return rev;
+}
+
+// ---------- inventory ----------
+export const batchAvailable = (b: Batch) => b.status === 'available' && b.qty > 0;
+/** First-expiry-first-out pick. minExpiry lets a customer refuse stock with too little shelf life left. */
+export function pickFEFO(db: DB, productId: string, qty: number, onDate: string, minExpiry?: string) {
+  const cands = db.batches
+    .filter(
+      b =>
+        b.productId === productId &&
+        batchAvailable(b) &&
+        b.expiryDate > onDate &&
+        b.receivedDate <= onDate &&
+        (!minExpiry || b.expiryDate >= minExpiry),
+    )
+    .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || a.receivedDate.localeCompare(b.receivedDate));
+  const picks: { batch: Batch; qty: number }[] = [];
+  let left = qty;
+  for (const b of cands) {
+    if (left <= 0) break;
+    const q = Math.min(left, b.qty);
+    picks.push({ batch: b, qty: q });
+    left -= q;
+  }
+  return { picks, short: left };
+}
+export const stockOf = (db: DB, productId: string) =>
+  db.batches.filter(b => b.productId === productId && b.status === 'available').reduce((s, b) => s + b.qty, 0);
+
+// ---------- sales ----------
+export function invoiceTotals(lines: InvoiceLine[]) {
+  const subtotal = sumBy(lines, l => l.qty * l.price);
+  const discount = sumBy(lines, l => r2((l.qty * l.price * l.discPct) / 100));
+  const net = r2(subtotal - discount);
+  const vat = r2(net * VAT);
+  return { subtotal, discount, net, vat, total: r2(net + vat) };
+}
+
+interface InvoiceInput {
+  date: string;
+  time: string;
+  customerId: string;
+  repId?: string;
+  channel: Invoice['channel'];
+  payment: Invoice['payment'];
+  items: { productId: string; qty: number; price: number; discPct?: number; batchId?: string }[];
+  user?: string;
+  note?: string;
+}
+export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
+  const cust = db.customers.find(c => c.id === inp.customerId);
+  if (!cust) throw new PostingError('العميل غير موجود');
+  // plan every line first so a shortage on a later item never leaves stock half-deducted
+  const reserved = new Map<string, number>();
+  const plan: { batch: Batch; qty: number; item: InvoiceInput['items'][number] }[] = [];
+  for (const it of inp.items) {
+    const prod = db.products.find(p => p.id === it.productId);
+    if (!prod) throw new PostingError('الصنف غير موجود');
+    if (it.batchId) {
+      const b = db.batches.find(x => x.id === it.batchId);
+      if (!b || b.qty - (reserved.get(b.id) ?? 0) < it.qty) throw new PostingError(`الكمية غير متوفرة في الدفعة ${b?.lot ?? ''}`);
+      reserved.set(b.id, (reserved.get(b.id) ?? 0) + it.qty);
+      plan.push({ batch: b, qty: it.qty, item: it });
+      continue;
+    }
+    const minExpiry = addDays(inp.date, Math.ceil(prod.shelfLifeMonths * 30.4 * (cust.minShelfPct / 100) * 0.5));
+    const cands = db.batches
+      .filter(
+        b =>
+          b.productId === it.productId &&
+          batchAvailable(b) &&
+          b.expiryDate > inp.date &&
+          b.receivedDate <= inp.date &&
+          b.expiryDate >= minExpiry,
+      )
+      .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || a.receivedDate.localeCompare(b.receivedDate));
+    let left = it.qty;
+    for (const b of cands) {
+      if (left <= 0) break;
+      const free = b.qty - (reserved.get(b.id) ?? 0);
+      if (free <= 0) continue;
+      const q = Math.min(left, free);
+      reserved.set(b.id, (reserved.get(b.id) ?? 0) + q);
+      plan.push({ batch: b, qty: q, item: it });
+      left -= q;
+    }
+    if (left > 0) throw new PostingError(`الكمية غير كافية من ${prod.name} (ناقص ${left} كرتونة)`);
+  }
+  const lines: InvoiceLine[] = [];
+  let cost = 0;
+  for (const p of plan) {
+    p.batch.qty -= p.qty;
+    cost += p.qty * p.batch.unitCost;
+    lines.push({
+      productId: p.item.productId,
+      batchId: p.batch.id,
+      qty: p.qty,
+      price: p.item.price,
+      discPct: p.item.discPct ?? 0,
+    });
+  }
+  cost = r2(cost);
+  const t = invoiceTotals(lines);
+  const id = nextSeq(db, 'INV', inp.date, 'INV', 5);
+  const kind: Invoice['kind'] = cust.vatNo ? 'standard' : 'simplified';
+  const zPrev = db.invoices.length
+    ? db.invoices[db.invoices.length - 1].zatca.hash
+    : 'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
+  const icv = (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1);
+  const hash = demoHash(`${id}|${t.total}|${zPrev}`);
+  const inv: Invoice = {
+    id,
+    date: inp.date,
+    time: inp.time,
+    customerId: cust.id,
+    repId: inp.repId,
+    kind,
+    channel: inp.channel,
+    payment: inp.payment,
+    lines,
+    ...t,
+    cost,
+    dueDate: inp.payment === 'credit' ? addDays(inp.date, cust.termsDays) : inp.date,
+    status: 'posted',
+    note: inp.note,
+    zatca: {
+      status: kind === 'standard' ? 'cleared' : 'reported',
+      uuid: demoUuid(id),
+      icv,
+      pih: zPrev,
+      hash,
+      submittedAt: `${inp.date}T${inp.time}`,
+    },
+  };
+  const debitAcc =
+    inp.payment === 'credit'
+      ? ACC.ar
+      : inp.payment === 'mada'
+        ? ACC.mada
+        : inp.repId && inp.channel === 'van'
+          ? ACC.repCash
+          : ACC.cash;
+  const party = inp.payment === 'credit' ? cust.id : debitAcc === ACC.repCash ? inp.repId : undefined;
+  const je = postJE(db, {
+    date: inp.date,
+    time: inp.time,
+    user: inp.user,
+    memo: `فاتورة مبيعات ${id} - ${cust.name}`,
+    source: { kind: inp.channel === 'pos' ? 'pos' : 'invoice', ref: id },
+    lines: [
+      { account: debitAcc, debit: t.total, credit: 0, party },
+      ...(t.discount ? [{ account: ACC.salesDisc, debit: t.discount, credit: 0 }] : []),
+      { account: ACC.sales, debit: 0, credit: t.subtotal },
+      { account: ACC.vatOut, debit: 0, credit: t.vat },
+      { account: ACC.cogs, debit: cost, credit: 0 },
+      { account: ACC.inventory, debit: 0, credit: cost },
+    ],
+  });
+  inv.jeId = je.id;
+  db.invoices.push(inv);
+  return inv;
+}
+
+/** Amount still owed on each credit invoice, after receipt allocations and credit notes. */
+export function invoiceOutstanding(db: DB) {
+  const paid = new Map<string, number>();
+  for (const v of db.vouchers)
+    if (v.status === 'posted' && v.kind === 'receipt')
+      for (const a of v.allocations) paid.set(a.docId, (paid.get(a.docId) ?? 0) + a.amount);
+  for (const c of db.creditNotes) paid.set(c.invoiceId, (paid.get(c.invoiceId) ?? 0) + c.applied);
+  const out = new Map<string, number>();
+  for (const i of db.invoices) {
+    if (i.status !== 'posted') continue;
+    const due = i.payment === 'credit' ? i.total : 0;
+    out.set(i.id, r2(due - (paid.get(i.id) ?? 0)));
+  }
+  return out;
+}
+export function billOutstanding(db: DB) {
+  const paid = new Map<string, number>();
+  for (const v of db.vouchers)
+    if (v.status === 'posted' && v.kind === 'payment')
+      for (const a of v.allocations) paid.set(a.docId, (paid.get(a.docId) ?? 0) + a.amount);
+  const out = new Map<string, number>();
+  for (const b of db.bills) out.set(b.id, r2(b.amount + b.vat - (paid.get(b.id) ?? 0)));
+  return out;
+}
+
+/** Oldest-first allocation of a receipt or payment across open documents. */
+export function autoAllocate(
+  open: { id: string; date: string; outstanding: number }[],
+  amount: number,
+): { allocations: Allocation[]; unallocated: number } {
+  let left = r2(amount);
+  const allocations: Allocation[] = [];
+  for (const d of [...open].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))) {
+    if (left <= 0) break;
+    if (d.outstanding <= 0) continue;
+    const a = r2(Math.min(left, d.outstanding));
+    allocations.push({ docId: d.id, amount: a });
+    left = r2(left - a);
+  }
+  return { allocations, unallocated: left };
+}
+
+export interface VoucherInput {
+  kind: Voucher['kind'];
+  date: string;
+  partyType: PartyType;
+  partyId: string;
+  partyName: string;
+  method: PayMethod;
+  cashAccount: string;
+  amount: number;
+  currency?: 'SAR' | 'USD';
+  rate?: number;
+  allocations?: Allocation[];
+  memo: string;
+  ref?: string;
+  chequeNo?: string;
+  chequeBank?: string;
+  chequeDue?: string;
+  expenseAccount?: string;
+  vatAmount?: number;
+  user?: string;
+  time?: string;
+}
+/** The journal lines a voucher will post. The editor shows them live before saving. */
+export function voucherLines(
+  v: VoucherInput,
+  amountSar: number,
+  allocated: number,
+): { cashAcc: string; lines: JLine[]; unallocated: number } {
+  const rest = r2(amountSar - allocated);
+  // A dollar payment can miss the bill by a few halalas once converted: that is rounding, not an advance.
+  const rounding =
+    v.kind === 'payment' && v.partyType === 'supplier' && v.currency === 'USD' && allocated > 0 && rest < 0.05 ? rest : 0;
+  const unallocated = r2(rest - rounding);
+  const cashAcc = v.method === 'cheque' && v.kind === 'receipt' ? ACC.cheques : v.cashAccount;
+  const lines: JLine[] = [];
+  if (v.kind === 'receipt') {
+    lines.push({ account: cashAcc, debit: amountSar, credit: 0, party: cashAcc === ACC.repCash ? v.partyId : undefined });
+    if (v.partyType === 'customer') {
+      if (allocated) lines.push({ account: ACC.ar, debit: 0, credit: allocated, party: v.partyId });
+      if (unallocated) lines.push({ account: ACC.custAdv, debit: 0, credit: unallocated, party: v.partyId });
+    } else if (v.partyType === 'rep') {
+      lines.push({ account: ACC.repCash, debit: 0, credit: amountSar, party: v.partyId });
+    } else if (v.partyType === 'employee') {
+      lines.push({ account: ACC.empAdv, debit: 0, credit: amountSar, party: v.partyId });
+    } else {
+      lines.push({ account: v.expenseAccount ?? ACC.otherInc, debit: 0, credit: amountSar });
+    }
+  } else {
+    if (v.partyType === 'supplier') {
+      if (allocated) lines.push({ account: ACC.ap, debit: allocated, credit: 0, party: v.partyId });
+      if (rounding) lines.push({ account: ACC.rounding, debit: rounding, credit: 0 });
+      if (unallocated) lines.push({ account: ACC.advSupplier, debit: unallocated, credit: 0, party: v.partyId });
+    } else if (v.partyType === 'employee') {
+      lines.push({ account: v.expenseAccount ?? ACC.empAdv, debit: amountSar, credit: 0, party: v.partyId });
+    } else if (v.partyType === 'customer') {
+      lines.push({ account: ACC.custAdv, debit: amountSar, credit: 0, party: v.partyId });
+    } else {
+      const vat = r2(v.vatAmount ?? 0);
+      lines.push({ account: v.expenseAccount ?? ACC.misc, debit: r2(amountSar - vat), credit: 0 });
+      if (vat) lines.push({ account: ACC.vatIn, debit: vat, credit: 0 });
+    }
+    lines.push({ account: cashAcc, debit: 0, credit: amountSar, party: cashAcc === ACC.repCash ? v.partyId : undefined });
+  }
+  return { cashAcc, lines, unallocated };
+}
+export function postVoucher(db: DB, v: VoucherInput): Voucher {
+  const currency = v.currency ?? 'SAR',
+    rate = currency === 'USD' ? (v.rate ?? 3.75) : 1;
+  const amountSar = r2(v.amount * rate);
+  const allocations = (v.allocations ?? []).filter(a => a.amount > 0).map(a => ({ ...a, amount: r2(a.amount) }));
+  const allocated = sumBy(allocations, a => a.amount);
+  if (allocated - amountSar > 0.005) throw new PostingError('مجموع التوزيع أكبر من مبلغ السند');
+  const id = nextSeq(db, v.kind === 'receipt' ? 'RV' : 'PV', v.date, v.kind === 'receipt' ? 'RV' : 'PV', 5);
+  const { cashAcc, lines, unallocated } = voucherLines(v, amountSar, allocated);
+  const je = postJE(db, {
+    date: v.date,
+    time: v.time,
+    user: v.user,
+    memo: `${v.kind === 'receipt' ? 'سند قبض' : 'سند صرف'} ${id} - ${v.partyName}${v.memo ? ' - ' + v.memo : ''}`,
+    source: { kind: v.kind, ref: id },
+    lines,
+  });
+  const vch: Voucher = {
+    id,
+    kind: v.kind,
+    date: v.date,
+    partyType: v.partyType,
+    partyId: v.partyId,
+    partyName: v.partyName,
+    method: v.method,
+    cashAccount: cashAcc,
+    amount: r2(v.amount),
+    currency,
+    rate,
+    amountSar,
+    allocations,
+    unallocated,
+    memo: v.memo,
+    ref: v.ref,
+    chequeNo: v.chequeNo,
+    chequeBank: v.chequeBank,
+    chequeDue: v.chequeDue,
+    chequeStatus: v.method === 'cheque' ? 'collecting' : undefined,
+    expenseAccount: v.expenseAccount,
+    vatAmount: v.vatAmount,
+    status: 'posted',
+    jeId: je.id,
+    createdBy: v.user ?? CURRENT_USER,
+    createdAt: `${v.date}T${v.time ?? '10:00'}`,
+  };
+  db.vouchers.push(vch);
+  return vch;
+}
+export function cancelVoucher(db: DB, id: string, reason: string, date = TODAY) {
+  const v = db.vouchers.find(x => x.id === id);
+  if (!v || v.status !== 'posted') throw new PostingError('لا يمكن إلغاء هذا السند');
+  if (v.jeId) reverseJE(db, v.jeId, date, reason);
+  v.status = 'cancelled';
+  v.cancelReason = reason;
+}
+export function clearCheque(db: DB, id: string, date: string, bank = ACC.bankNcb) {
+  const v = db.vouchers.find(x => x.id === id);
+  if (!v || v.chequeStatus !== 'collecting') throw new PostingError('الشيك ليس تحت التحصيل');
+  postJE(db, {
+    date,
+    memo: `تحصيل الشيك ${v.chequeNo} - ${v.partyName}`,
+    source: { kind: 'adjustment', ref: v.id },
+    lines: [
+      { account: bank, debit: v.amountSar, credit: 0 },
+      { account: ACC.cheques, debit: 0, credit: v.amountSar },
+    ],
+  });
+  v.chequeStatus = 'cleared';
+}
+
+export function postBill(db: DB, b: Omit<Bill, 'id' | 'jeId'> & { debitAccount: string; user?: string }): Bill {
+  const id = nextSeq(db, 'BILL', b.date, 'BL', 5);
+  const je = postJE(db, {
+    date: b.date,
+    user: b.user,
+    memo: `فاتورة مورد ${b.ref} - ${b.desc}`,
+    source: { kind: 'shipment', ref: b.shipmentId ?? id },
+    lines: [
+      { account: b.debitAccount, debit: b.amount, credit: 0 },
+      ...(b.vat ? [{ account: ACC.vatIn, debit: b.vat, credit: 0 }] : []),
+      { account: ACC.ap, debit: 0, credit: r2(b.amount + b.vat), party: b.supplierId },
+    ],
+  });
+  const bill: Bill = {
+    id,
+    supplierId: b.supplierId,
+    date: b.date,
+    dueDate: b.dueDate,
+    ref: b.ref,
+    desc: b.desc,
+    amount: b.amount,
+    vat: b.vat,
+    currency: b.currency,
+    amountFx: b.amountFx,
+    shipmentId: b.shipmentId,
+    jeId: je.id,
+  };
+  db.bills.push(bill);
+  return bill;
+}
+
+export function postCreditNote(
+  db: DB,
+  inp: {
+    date: string;
+    invoiceId: string;
+    lines: { batchId: string; qty: number }[];
+    reason: string;
+    restock: boolean;
+    user?: string;
+  },
+): CreditNote {
+  const inv = db.invoices.find(i => i.id === inp.invoiceId)!;
+  const lines: InvoiceLine[] = inp.lines.map(l => {
+    const il = inv.lines.find(x => x.batchId === l.batchId)!;
+    return { ...il, qty: l.qty };
+  });
+  const t = invoiceTotals(lines);
+  let cost = 0;
+  for (const l of lines) {
+    const b = db.batches.find(x => x.id === l.batchId)!;
+    cost += l.qty * b.unitCost;
+    if (inp.restock) b.qty += l.qty;
+  }
+  cost = r2(cost);
+  const id = nextSeq(db, 'CN', inp.date, 'CN', 5);
+  const prev = db.invoices[db.invoices.length - 1]?.zatca.hash ?? '';
+  const credit = inv.payment === 'credit';
+  const applied = credit ? r2(Math.min(t.total, Math.max(0, invoiceOutstanding(db).get(inv.id) ?? 0))) : 0;
+  const je = postJE(db, {
+    date: inp.date,
+    user: inp.user,
+    memo: `إشعار دائن ${id} على ${inv.id}: ${inp.reason}`,
+    source: { kind: 'return', ref: id },
+    lines: [
+      { account: ACC.salesRet, debit: t.net, credit: 0 },
+      { account: ACC.vatOut, debit: t.vat, credit: 0 },
+      ...(credit
+        ? [
+            { account: ACC.ar, debit: 0, credit: applied, party: inv.customerId },
+            { account: ACC.custAdv, debit: 0, credit: r2(t.total - applied), party: inv.customerId },
+          ]
+        : [{ account: ACC.cash, debit: 0, credit: t.total }]),
+      ...(inp.restock
+        ? [
+            { account: ACC.inventory, debit: cost, credit: 0 },
+            { account: ACC.cogs, debit: 0, credit: cost },
+          ]
+        : []),
+    ],
+  });
+  const cn: CreditNote = {
+    id,
+    date: inp.date,
+    invoiceId: inv.id,
+    customerId: inv.customerId,
+    lines,
+    net: t.net,
+    vat: t.vat,
+    total: t.total,
+    applied,
+    reason: inp.reason,
+    restock: inp.restock,
+    jeId: je.id,
+    zatca: {
+      status: inv.kind === 'standard' ? 'cleared' : 'reported',
+      uuid: demoUuid(id),
+      icv: (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1),
+      pih: prev,
+      hash: demoHash(id + prev),
+    },
+  };
+  db.creditNotes.push(cn);
+  return cn;
+}
+
+export function disposeBatch(db: DB, batchId: string, qty: number, reason: string, date = TODAY, user = CURRENT_USER) {
+  const b = db.batches.find(x => x.id === batchId);
+  if (!b || b.qty < qty) throw new PostingError('الكمية غير متوفرة');
+  const value = r2(qty * b.unitCost);
+  b.qty -= qty;
+  if (b.qty === 0) b.status = 'disposed';
+  postJE(db, {
+    date,
+    user,
+    memo: `إتلاف ${qty} كرتونة من الدفعة ${b.lot}: ${reason}`,
+    source: { kind: 'disposal', ref: b.id },
+    lines: [
+      { account: ACC.damage, debit: value, credit: 0 },
+      { account: ACC.inventory, debit: 0, credit: value },
+    ],
+  });
+  db.moves.push({
+    id: nextSeq(db, 'MV', date, 'MV', 6),
+    date,
+    kind: 'dispose',
+    productId: b.productId,
+    batchId: b.id,
+    qty: -qty,
+    ref: reason,
+    user,
+  });
+  return value;
+}
+
+// ---------- landed cost ----------
+export interface LandedRow {
+  productId: string;
+  cartons: number;
+  valueSar: number;
+  weight: number;
+  alloc: number;
+  unitCost: number;
+  share: Record<string, number>;
+}
+/** Spreads every shipment cost over its products: value-based costs by goods value, freight by weight, fixed fees by carton. */
+export function landedCost(db: DB, sh: Shipment, basisOverride?: 'value' | 'weight' | 'carton') {
+  const byProd = new Map<string, number>();
+  for (const p of sh.pallets) byProd.set(p.productId, (byProd.get(p.productId) ?? 0) + p.cartons);
+  const rows: LandedRow[] = [...byProd.entries()].map(([productId, cartons]) => {
+    const prod = db.products.find(p => p.id === productId)!;
+    const valueSar = r2(cartons * prod.costUsd * sh.rate);
+    return {
+      productId,
+      cartons,
+      valueSar,
+      weight: cartons * prod.cartonKg,
+      alloc: valueSar,
+      unitCost: 0,
+      share: { goods: valueSar } as Record<string, number>,
+    };
+  });
+  const tot = { value: sumBy(rows, r => r.valueSar), weight: sumBy(rows, r => r.weight), carton: sumBy(rows, r => r.cartons) };
+  for (const c of sh.costs) {
+    const amt = c.currency === 'USD' ? r2(c.amount * sh.rate) : c.amount;
+    const basis = basisOverride ?? (c.basis === 'none' ? 'value' : c.basis);
+    for (const r of rows) {
+      const w = basis === 'value' ? r.valueSar / tot.value : basis === 'weight' ? r.weight / tot.weight : r.cartons / tot.carton;
+      const a = amt * w;
+      r.share[c.key] = r2(a);
+      r.alloc += a;
+    }
+  }
+  for (const r of rows) {
+    r.alloc = r2(r.alloc);
+    r.unitCost = r2(r.alloc / r.cartons);
+  }
+  const total = r2(tot.value + sumBy(sh.costs, c => (c.currency === 'USD' ? c.amount * sh.rate : c.amount)));
+  const importVat = sumBy(sh.costs, c => c.vatRecoverable ?? 0);
+  return {
+    rows,
+    total,
+    importVat,
+    goodsSar: tot.value,
+    extras: r2(total - tot.value),
+    uplift: tot.value ? total / tot.value - 1 : 0,
+  };
+}
+
+const ZONE_BY_ICON: Record<string, string> = {
+  lollipop: 'A',
+  toffee: 'A',
+  mint: 'A',
+  candy: 'A',
+  chocolate: 'B',
+  wafer: 'B',
+  gummy: 'C',
+  marshmallow: 'C',
+  gum: 'C',
+  cotton: 'C',
+  dragee: 'B',
+  biscuit: 'D',
+  delight: 'D',
+  halawa: 'D',
+};
+/** Put-away: each product family has its zone (chocolate stays in the cooled one), then the next slot in that zone. */
+function nextLocation(db: DB, productId: string) {
+  const zone = ZONE_BY_ICON[db.products.find(p => p.id === productId)!.icon] ?? 'A';
+  const n = (db.seq[`LOC-${zone}`] = (db.seq[`LOC-${zone}`] ?? 0) + 1) - 1;
+  const slot = (n * 7) % 48;
+  return `${zone}-${pad((slot % 12) + 1, 2)}-${Math.floor(slot / 12) + 1}`;
+}
+/** What the books still hold as goods in transit for one shipment. */
+export const inTransit = (db: DB, shipmentId: string) =>
+  sumBy(
+    db.journal.filter(j => j.source.ref === shipmentId).flatMap(j => j.lines.filter(l => l.account === ACC.transit)),
+    l => l.debit - l.credit,
+  );
+export function receiveShipment(db: DB, shipmentId: string, date: string, user = SYSTEM_USER) {
+  const sh = db.shipments.find(s => s.id === shipmentId)!;
+  const lc = landedCost(db, sh);
+  const unit = new Map(lc.rows.map(r => [r.productId, r.unitCost]));
+  let value = 0;
+  sh.pallets.forEach((p, i) => {
+    const existing = db.batches.find(b => b.shipmentId === sh.id && b.lot === p.lot && b.productId === p.productId);
+    const uc = unit.get(p.productId)!;
+    value += p.cartons * uc;
+    if (existing) {
+      existing.qty += p.cartons;
+      existing.qtyReceived += p.cartons;
+      return;
+    }
+    const loc = nextLocation(db, p.productId);
+    db.batches.push({
+      id: `B-${sh.id.slice(-3)}-${pad(i + 1, 2)}`,
+      productId: p.productId,
+      lot: p.lot,
+      shipmentId: sh.id,
+      productionDate: p.productionDate,
+      expiryDate: p.expiryDate,
+      receivedDate: date,
+      qtyReceived: p.cartons,
+      qty: p.cartons,
+      unitCost: uc,
+      warehouseId: 'WH-RUH',
+      location: loc,
+      status: 'available',
+    });
+  });
+  value = r2(value);
+  // Unit costs are rounded to the halala, so the bills and the stock can differ by a few riyals: close that here.
+  const rest = r2(inTransit(db, sh.id) - value);
+  const rounding = Math.abs(rest) <= sumBy(sh.pallets, p => p.cartons) * 0.01 ? rest : 0;
+  postJE(db, {
+    date,
+    user,
+    memo: `استلام الشحنة ${sh.id} في المستودع بالتكلفة الواصلة`,
+    source: { kind: 'shipment', ref: sh.id },
+    lines: [
+      { account: ACC.inventory, debit: value, credit: 0 },
+      ...(rounding ? [{ account: ACC.rounding, debit: Math.max(rounding, 0), credit: Math.max(-rounding, 0) }] : []),
+      { account: ACC.transit, debit: 0, credit: r2(value + rounding) },
+    ],
+  });
+  sh.status = 'delivered';
+  sh.deliveredDate = date;
+  sh.cur = sh.stages.length - 1;
+  sh.progress = 1;
+  sh.stages.forEach(s => (s.actual ||= s.planned));
+  return value;
+}
+
+// ---------- ledger ----------
+export interface Bal {
+  debit: number;
+  credit: number;
+}
+export function ledgerTotals(db: DB, opts: { from?: string; to?: string } = {}) {
+  const m = new Map<string, Bal>();
+  for (const je of db.journal) {
+    if (opts.from && je.date < opts.from) continue;
+    if (opts.to && je.date > opts.to) continue;
+    for (const l of je.lines) {
+      const b = m.get(l.account) ?? { debit: 0, credit: 0 };
+      b.debit += l.debit;
+      b.credit += l.credit;
+      m.set(l.account, b);
+    }
+  }
+  return m;
+}
+export function partyBalances(db: DB, account: string, to?: string) {
+  const m = new Map<string, number>();
+  for (const je of db.journal) {
+    if (to && je.date > to) continue;
+    for (const l of je.lines)
+      if (l.account === account && l.party) m.set(l.party, r2((m.get(l.party) ?? 0) + l.debit - l.credit));
+  }
+  return m;
+}
+export const isDebitNature = (type: string) => type === 'asset' || type === 'expense';
+
+export function agingBuckets(db: DB, customerId?: string) {
+  const out = invoiceOutstanding(db);
+  const b = { current: 0, d30: 0, d60: 0, d90: 0, d90p: 0 };
+  for (const i of db.invoices) {
+    if (customerId && i.customerId !== customerId) continue;
+    const o = out.get(i.id) ?? 0;
+    if (o <= 0.005) continue;
+    const late = diffDays(TODAY, i.dueDate);
+    if (late <= 0) b.current += o;
+    else if (late <= 30) b.d30 += o;
+    else if (late <= 60) b.d60 += o;
+    else if (late <= 90) b.d90 += o;
+    else b.d90p += o;
+  }
+  return {
+    current: r2(b.current),
+    d30: r2(b.d30),
+    d60: r2(b.d60),
+    d90: r2(b.d90),
+    d90p: r2(b.d90p),
+    total: r2(b.current + b.d30 + b.d60 + b.d90 + b.d90p),
+  };
+}

@@ -1,0 +1,496 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Bell,
+  Search,
+  Plus,
+  ChevronDown,
+  Sparkles,
+  CircleCheck,
+  CircleAlert,
+  Info,
+  Command,
+  Menu,
+  PanelRightClose,
+  PanelRightOpen,
+  X,
+} from 'lucide-react';
+import { NAV, ALL_PAGES } from './nav';
+import { Logo, LogoMark } from '../brand';
+import { cn, Avatar, Badge } from '../ui';
+import { useStore, useDB } from '../../data/store';
+import { TODAY, fmtDate, fmtHijri, dayName } from '../../lib/dates';
+import { expiryRows, docExpiry } from '../../lib/selectors';
+import { arCount } from '../../lib/ar';
+
+const LARGE = '(min-width: 1024px)';
+/** True from the `lg` breakpoint up, where the sidebar is a fixed column instead of a drawer. */
+function useLarge() {
+  const [large, setLarge] = useState(() => window.matchMedia(LARGE).matches);
+  useEffect(() => {
+    const m = window.matchMedia(LARGE);
+    const h = () => setLarge(m.matches);
+    m.addEventListener('change', h);
+    return () => m.removeEventListener('change', h);
+  }, []);
+  return large;
+}
+
+function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open: boolean; onClose: () => void }) {
+  const loc = useLocation();
+  const activeGroup = NAV.find(
+    g =>
+      g.items?.some(i => loc.pathname === i.to || (i.to !== '/' && loc.pathname.startsWith(i.to + '/'))) ||
+      (g.to && (g.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(g.to))),
+  )?.key;
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (activeGroup) setOpen(o => ({ ...o, [activeGroup]: true }));
+  }, [activeGroup]);
+  const db = useDB();
+  const pending = db.suggestions.filter(s => s.status === 'pending').length;
+  const expiring = expiryRows(db).filter(r => r.days <= 30).length;
+  return (
+    <aside
+      className={cn(
+        'no-print flex shrink-0 flex-col border-l border-line bg-white',
+        'max-lg:fixed max-lg:inset-y-0 max-lg:start-0 max-lg:z-50 max-lg:w-[280px] max-lg:shadow-pop max-lg:transition-[transform,visibility] max-lg:duration-200',
+        !shown && 'max-lg:invisible max-lg:translate-x-full',
+        'lg:sticky lg:top-0 lg:h-screen lg:transition-all',
+        collapsed ? 'lg:w-[68px]' : 'lg:w-[244px]',
+      )}
+    >
+      <div className={cn('flex h-16 items-center border-b border-line', collapsed ? 'justify-center' : 'justify-between px-4')}>
+        <Logo compact={collapsed} />
+        <button onClick={onClose} aria-label="إغلاق القائمة" className="rounded-lg p-2 text-ink-3 hover:bg-canvas lg:hidden">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3 text-sm">
+        {NAV.map(g => {
+          const Icon = g.icon;
+          const isActive = activeGroup === g.key;
+          if (!g.items)
+            return (
+              <NavLink
+                key={g.key}
+                to={g.to!}
+                end={g.to === '/'}
+                title={g.label}
+                className={({ isActive: a }) =>
+                  cn(
+                    'mb-0.5 flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors',
+                    a ? 'bg-plum-800 text-white shadow-sm' : 'text-ink-2 hover:bg-canvas',
+                    collapsed && 'justify-center',
+                  )
+                }
+              >
+                <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
+                {!collapsed && <span className="flex-1 truncate">{g.label}</span>}
+                {!collapsed && g.key === 'ai' && pending > 0 && (
+                  <span className="rounded-full bg-ai px-1.5 text-2xs text-white">{pending}</span>
+                )}
+              </NavLink>
+            );
+          return (
+            <div key={g.key} className="mb-0.5">
+              <button
+                onClick={() => setOpen(o => ({ ...o, [g.key]: !o[g.key] }))}
+                title={g.label}
+                className={cn(
+                  'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors',
+                  isActive ? 'text-plum-800 font-semibold' : 'text-ink-2 hover:bg-canvas',
+                  collapsed && 'justify-center',
+                )}
+              >
+                <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
+                {!collapsed && (
+                  <>
+                    <span className="flex-1 truncate text-right">{g.label}</span>
+                    {g.key === 'inv' && expiring > 0 && (
+                      <span className="rounded-full bg-bad px-1.5 text-2xs text-white">{expiring}</span>
+                    )}
+                    <ChevronDown className={cn('h-3.5 w-3.5 text-ink-4 transition-transform', open[g.key] && 'rotate-180')} />
+                  </>
+                )}
+              </button>
+              {!collapsed && open[g.key] && (
+                <div className="mb-1 me-0 ms-[18px] border-s border-line ps-2.5">
+                  {g.items.map(i => (
+                    <NavLink
+                      key={i.to}
+                      to={i.to}
+                      end
+                      className={({ isActive: a }) =>
+                        cn(
+                          'my-0.5 block rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors',
+                          a ? 'bg-plum-50 font-semibold text-plum-800' : 'text-ink-3 hover:bg-canvas hover:text-ink',
+                        )
+                      }
+                    >
+                      {i.label}
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+      {!collapsed && (
+        <div className="border-t border-line p-3">
+          <div className="mb-2.5 rounded-xl bg-canvas p-2.5 text-2xs">
+            <div className="mb-1.5 font-semibold text-ink-2">حالة الربط</div>
+            {[
+              ['زاتكا - فاتورة', true],
+              ['تتبع الشاحنات', true],
+              ['فسح والغذاء والدواء', false],
+              ['حماية الأجور', false],
+            ].map(([n, sim]) => (
+              <div key={String(n)} className="flex items-center justify-between py-0.5 text-ink-3">
+                <span>{n}</span>
+                <span className="flex items-center gap-1.5">
+                  {sim ? 'محاكاة' : 'مخطط'}
+                  <span className={cn('h-1.5 w-1.5 rounded-full', sim ? 'bg-info' : 'bg-ink-4')} />
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <Avatar text="سح" color="#3F1337" size={32} />
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="truncate text-sm font-semibold">سامر الحلبي</div>
+              <div className="text-2xs text-ink-3">المدير العام · مدير النظام</div>
+            </div>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+const lots = (n: number) => arCount(n, ['دفعة واحدة', 'دفعتان', 'دفعات', 'دفعة']);
+
+function Notifications({ onClose }: { onClose: () => void }) {
+  const db = useDB();
+  const nav = useNavigate();
+  const items = useMemo(() => {
+    const out: { text: string; sub: string; tone: 'bad' | 'warn' | 'ai' | 'info'; to: string }[] = [];
+    const ex = expiryRows(db);
+    const expired = ex.filter(r => r.bucket === 'expired');
+    if (expired.length)
+      out.push({
+        text: `${lots(expired.length)} منتهية الصلاحية بانتظار قرار الإتلاف`,
+        sub: expired
+          .map(e => e.p.name)
+          .slice(0, 2)
+          .join('، '),
+        tone: 'bad',
+        to: '/inventory/expiry',
+      });
+    const d30 = ex.filter(r => r.bucket === 'd30');
+    if (d30.length)
+      out.push({
+        text: `${lots(d30.length)} قرب الانتهاء خلال 30 يوماً`,
+        sub: 'اقتراحات تصريف جاهزة',
+        tone: 'warn',
+        to: '/inventory/expiry',
+      });
+    const sh = db.shipments.find(s => s.id === 'SH-2026-029');
+    if (sh)
+      out.push({
+        text: 'الشحنة SH-2026-029 محتجزة في الحديثة',
+        sub: 'بانتظار نتيجة مختبر الغذاء والدواء',
+        tone: 'bad',
+        to: '/shipments/SH-2026-029',
+      });
+    const docs = db.compliance.filter(d => docExpiry(d).days <= 15).length;
+    if (docs)
+      out.push({
+        text: `${arCount(docs, ['وثيقة واحدة', 'وثيقتان', 'وثائق', 'وثيقة'])} منتهية أو قرب الانتهاء`,
+        sub: 'إقامات وتراخيص واستمارات',
+        tone: 'warn',
+        to: '/compliance',
+      });
+    const rej = db.invoices.filter(i => i.zatca.status === 'rejected').length;
+    if (rej)
+      out.push({
+        text: `${arCount(rej, ['فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة'])} بحاجة تصحيح مع زاتكا`,
+        sub: 'رُفضت وتحتاج إعادة إرسال',
+        tone: 'bad',
+        to: '/sales/invoices',
+      });
+    const pend = db.suggestions.filter(s => s.status === 'pending').length;
+    if (pend)
+      out.push({
+        text: `${arCount(pend, ['اقتراح واحد', 'اقتراحان', 'اقتراحات', 'اقتراحاً'])} من المساعد الذكي بانتظار اعتمادك`,
+        sub: 'شحنات، مخزون، تحصيل، مسارات',
+        tone: 'ai',
+        to: '/',
+      });
+    return out;
+  }, [db]);
+  return (
+    <div className="z-30 rounded-2xl border border-line bg-white p-2 shadow-pop animate-fadeUp max-sm:fixed max-sm:inset-x-3 max-sm:top-[68px] sm:absolute sm:end-0 sm:top-11 sm:w-[360px]">
+      <div className="px-2 py-1.5 text-sm font-semibold">التنبيهات</div>
+      {items.map((it, i) => (
+        <button
+          key={i}
+          onClick={() => {
+            nav(it.to);
+            onClose();
+          }}
+          className="flex w-full items-start gap-2.5 rounded-xl px-2 py-2 text-right hover:bg-canvas"
+        >
+          <span
+            className={cn(
+              'mt-1 h-2 w-2 shrink-0 rounded-full',
+              it.tone === 'bad' ? 'bg-bad' : it.tone === 'warn' ? 'bg-warn' : it.tone === 'ai' ? 'bg-ai' : 'bg-info',
+            )}
+          />
+          <span className="min-w-0">
+            <span className="block text-sm text-ink">{it.text}</span>
+            <span className="block text-2xs text-ink-3">{it.sub}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const db = useDB();
+  const nav = useNavigate();
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    if (open) setQ('');
+  }, [open]);
+  const results = useMemo(() => {
+    const s = q.trim();
+    const pages = ALL_PAGES.filter(p => !s || p.label.includes(s) || p.group.includes(s))
+      .slice(0, 6)
+      .map(p => ({ label: p.label, sub: p.group || 'صفحة', to: p.to }));
+    if (!s) return pages;
+    const cust = db.customers
+      .filter(c => c.name.includes(s) || c.id.includes(s.toUpperCase()))
+      .slice(0, 5)
+      .map(c => ({ label: c.name, sub: `عميل ${c.id}`, to: `/customers/${c.id}` }));
+    const prod = db.products
+      .filter(p => p.name.includes(s) || p.id.includes(s.toUpperCase()))
+      .slice(0, 5)
+      .map(p => ({ label: p.name, sub: `صنف ${p.id}`, to: `/inventory/products/${p.id}` }));
+    const inv = db.invoices
+      .filter(i => i.id.includes(s.toUpperCase()))
+      .slice(-4)
+      .map(i => ({ label: i.id, sub: 'فاتورة', to: `/sales/invoices/${i.id}` }));
+    const sh = db.shipments
+      .filter(x => x.id.includes(s.toUpperCase()))
+      .map(x => ({ label: x.id, sub: 'شحنة', to: `/shipments/${x.id}` }));
+    const lots = db.batches
+      .filter(b => b.lot.includes(s.toUpperCase()))
+      .slice(0, 4)
+      .map(b => ({ label: b.lot, sub: 'دفعة', to: `/inventory/batches?lot=${b.lot}` }));
+    return [...pages, ...sh, ...cust, ...prod, ...inv, ...lots].slice(0, 14);
+  }, [q, db]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[12vh]">
+      <div className="absolute inset-0 bg-plum-900/25 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="relative w-full max-w-[560px] overflow-hidden rounded-2xl bg-white shadow-pop animate-fadeUp">
+        <div className="flex items-center gap-2 border-b border-line px-4">
+          <Search className="h-4 w-4 text-ink-4" />
+          <input
+            autoFocus
+            value={q}
+            onChange={e => setQ(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && results[0]) {
+                nav(results[0].to);
+                onClose();
+              }
+              if (e.key === 'Escape') onClose();
+            }}
+            placeholder="ابحث عن عميل، صنف، فاتورة، شحنة، دفعة أو صفحة..."
+            className="h-12 flex-1 bg-transparent text-sm outline-none"
+          />
+        </div>
+        <div className="max-h-[50vh] overflow-auto p-2">
+          {results.map((r, i) => (
+            <button
+              key={i}
+              onClick={() => {
+                nav(r.to);
+                onClose();
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-right hover:bg-canvas"
+            >
+              <span className="text-sm">{r.label}</span>
+              <span className="text-2xs text-ink-3">{r.sub}</span>
+            </button>
+          ))}
+          {!results.length && <div className="p-6 text-center text-sm text-ink-3">لا توجد نتائج</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Toasts() {
+  const toasts = useStore(s => s.toasts);
+  return (
+    <div className="no-print fixed bottom-5 start-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2">
+      {toasts.map(t => (
+        <div
+          key={t.id}
+          className="flex items-center gap-2 rounded-full bg-ink px-4 py-2 text-sm text-white shadow-pop animate-fadeUp"
+        >
+          {t.kind === 'ok' ? (
+            <CircleCheck className="h-4 w-4 text-green-300" />
+          ) : t.kind === 'bad' ? (
+            <CircleAlert className="h-4 w-4 text-red-300" />
+          ) : (
+            <Info className="h-4 w-4 text-lilac-200" />
+          )}
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Shell({ children }: { children: ReactNode }) {
+  const [cmd, setCmd] = useState(false);
+  const [bell, setBell] = useState(false);
+  const [create, setCreate] = useState(false);
+  const [folded, setFolded] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const collapsed = useLarge() && folded;
+  const nav = useNavigate();
+  const loc = useLocation();
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmd(true);
+      }
+      if (e.key === 'Escape') setMenu(false);
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+  useEffect(() => {
+    setBell(false);
+    setCreate(false);
+    setMenu(false);
+    window.scrollTo(0, 0);
+  }, [loc.pathname]);
+  const pending = useDB().suggestions.filter(s => s.status === 'pending').length;
+  return (
+    <div className="flex min-h-screen bg-canvas">
+      <Sidebar collapsed={collapsed} open={menu} onClose={() => setMenu(false)} />
+      {menu && <div className="fixed inset-0 z-40 bg-plum-900/30 backdrop-blur-[2px] lg:hidden" onClick={() => setMenu(false)} />}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="no-print sticky top-0 z-20 flex h-16 items-center gap-1.5 border-b border-line bg-white/85 px-3 backdrop-blur sm:gap-3 sm:px-5">
+          <button
+            onClick={() => setMenu(true)}
+            className="rounded-lg p-2 text-ink-2 hover:bg-canvas lg:hidden"
+            aria-label="فتح القائمة"
+            aria-expanded={menu}
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <button onClick={() => nav('/')} className="lg:hidden" aria-label="لوحة التحكم">
+            <LogoMark size={30} />
+          </button>
+          <button
+            onClick={() => setFolded(c => !c)}
+            className="rounded-lg p-1.5 text-ink-3 hover:bg-canvas max-lg:hidden"
+            aria-label="طي القائمة"
+          >
+            {collapsed ? <PanelRightOpen className="h-4 w-4" /> : <PanelRightClose className="h-4 w-4" />}
+          </button>
+          <button
+            onClick={() => setCmd(true)}
+            className="flex h-9 w-[340px] items-center gap-2 rounded-full border border-line-2 bg-canvas/60 px-3 text-sm text-ink-4 hover:border-plum-200 max-md:hidden"
+          >
+            <Search className="h-4 w-4" />
+            <span className="flex-1 text-right">بحث شامل في النظام...</span>
+            <span className="flex items-center gap-0.5 rounded-md border border-line bg-white px-1.5 text-2xs text-ink-3">
+              <Command className="h-3 w-3" />K
+            </span>
+          </button>
+          <div className="flex-1" />
+          <button onClick={() => setCmd(true)} className="rounded-full p-2 text-ink-2 hover:bg-canvas md:hidden" aria-label="بحث">
+            <Search className="h-[18px] w-[18px]" />
+          </button>
+          <div className="hidden text-left leading-tight xl:block">
+            <div className="text-xs font-medium text-ink-2">
+              {dayName(TODAY)} {fmtDate(TODAY)}
+            </div>
+            <div className="text-2xs text-ink-3">{fmtHijri(TODAY)}</div>
+          </div>
+          <Badge tone="info" dot className="hidden lg:inline-flex">
+            نسخة عرض · بيانات تجريبية
+          </Badge>
+          <button
+            onClick={() => nav('/assistant')}
+            className="flex h-9 items-center gap-1.5 rounded-full bg-ai-bg px-3 text-sm font-medium text-ai hover:bg-ai/15"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span className="max-sm:sr-only">اسأل المساعد</span>
+            {pending > 0 && <span className="rounded-full bg-ai px-1.5 text-2xs text-white">{pending}</span>}
+          </button>
+          <div className="relative">
+            <button
+              onClick={() => setBell(b => !b)}
+              className="relative rounded-full p-2 text-ink-2 hover:bg-canvas"
+              aria-label="التنبيهات"
+            >
+              <Bell className="h-[18px] w-[18px]" />
+              <span className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-bad ring-2 ring-white" />
+            </button>
+            {bell && <Notifications onClose={() => setBell(false)} />}
+          </div>
+          <div className="relative">
+            <button
+              onClick={() => setCreate(c => !c)}
+              className="flex h-9 items-center gap-1.5 rounded-full bg-plum-800 px-3.5 text-sm font-medium text-white hover:bg-plum-700"
+            >
+              <Plus className="h-4 w-4" />
+              <span className="max-sm:sr-only">إنشاء</span>
+            </button>
+            {create && (
+              <div className="absolute end-0 top-11 z-30 w-56 rounded-2xl border border-line bg-white p-1.5 shadow-pop animate-fadeUp">
+                {[
+                  ['سند قبض', '/finance/vouchers/new?kind=receipt'],
+                  ['سند صرف', '/finance/vouchers/new?kind=payment'],
+                  ['فاتورة مبيعات (نقطة البيع)', '/sales/pos'],
+                  ['قيد يومية', '/finance/journal?new=1'],
+                  ['أمر شراء', '/purchasing/orders?new=1'],
+                  ['عميل جديد', '/customers?new=1'],
+                ].map(([l, to]) => (
+                  <button
+                    key={to}
+                    onClick={() => {
+                      nav(to);
+                      setCreate(false);
+                    }}
+                    className="block w-full rounded-xl px-3 py-2 text-right text-sm hover:bg-canvas"
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </header>
+        <div className="no-print bg-info-bg px-3 py-1 text-center text-2xs font-medium text-info lg:hidden">
+          نسخة عرض · بيانات تجريبية
+        </div>
+        <main className="min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-5">{children}</main>
+      </div>
+      <CommandPalette open={cmd} onClose={() => setCmd(false)} />
+      <Toasts />
+    </div>
+  );
+}

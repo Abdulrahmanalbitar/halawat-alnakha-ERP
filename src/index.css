@@ -1,0 +1,157 @@
+@import '@fontsource/ibm-plex-sans-arabic/arabic-400.css';
+@import '@fontsource/ibm-plex-sans-arabic/latin-400.css';
+@import '@fontsource/ibm-plex-sans-arabic/extra-400.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-500.css';
+@import '@fontsource/ibm-plex-sans-arabic/latin-500.css';
+@import '@fontsource/ibm-plex-sans-arabic/extra-500.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-600.css';
+@import '@fontsource/ibm-plex-sans-arabic/latin-600.css';
+@import '@fontsource/ibm-plex-sans-arabic/extra-600.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-700.css';
+@import '@fontsource/ibm-plex-sans-arabic/latin-700.css';
+@import '@fontsource/ibm-plex-sans-arabic/extra-700.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  color: #1e1a21;
+  color-scheme: light;
+  background: #f5f4f7;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  font-size: 13.5px;
+}
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #dcd6e0;
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #bfb6c6;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+/* Horizontal strips (tabs, chips) that scroll on phones without showing a bar. */
+.no-bar {
+  scrollbar-width: none;
+}
+.no-bar::-webkit-scrollbar {
+  display: none;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+  text-align: right;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.map-grab {
+  cursor: grab;
+}
+.map-grab:active {
+  cursor: grabbing;
+}
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body,
+  main {
+    background: #fff !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  /* A document open in a window (receipt, label, payslip, order) prints alone, without the page behind it. */
+  body:has(> .overlay .print-sheet) > #root,
+  body > .overlay:not(:has(.print-sheet)) {
+    display: none !important;
+  }
+  .overlay,
+  .overlay-panel {
+    position: static !important;
+    display: block !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    animation: none !important;
+  }
+  /* The document has its own heading, so the page's heading stays on screen. */
+  main:has(.print-sheet) .page-header {
+    display: none !important;
+  }
+  .overflow-x-auto {
+    overflow: visible !important;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  /* Totals belong after the last row, not at the foot of every sheet. */
+  tfoot {
+    display: table-row-group;
+  }
+  .print-wide {
+    page: wide;
+  }
+  .print-receipt {
+    page: receipt;
+  }
+  /* Goes away with the demo data: until then no printed paper may pass for a real document. */
+  .print-sheet::after {
+    content: 'نسخة عرض ببيانات تجريبية، لا يُعتد بهذا المستند';
+    display: block;
+    margin-top: 10px;
+    padding-top: 6px;
+    border-top: 1px dashed #c9c5cc;
+    text-align: center;
+    font-size: 10px;
+    color: #6b6570;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @page {
+    margin: 12mm;
+  }
+  @page wide {
+    size: A4 landscape;
+  }
+  /* 80 mm receipt rolls */
+  @page receipt {
+    margin: 3mm;
+  }
+}
+.print-only {
+  display: none;
+}
+.stamp {
+  border: 3px solid currentColor;
+  border-radius: 10px;
+  padding: 4px 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}

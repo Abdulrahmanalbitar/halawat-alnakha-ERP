@@ -1,0 +1,75 @@
+import { lazy, Suspense, type ReactNode } from 'react';
+import { HashRouter, Routes, Route } from 'react-router-dom';
+import { Shell } from './components/layout/Shell';
+
+const P = (f: () => Promise<{ default: React.ComponentType }>) => {
+  const C = lazy(f);
+  return <C />;
+};
+const Loading = () => (
+  <div className="flex h-[60vh] items-center justify-center">
+    <div className="h-8 w-8 animate-spin rounded-full border-2 border-plum-200 border-t-plum-800" />
+  </div>
+);
+const routes: [string, ReactNode][] = [
+  ['/', P(() => import('./pages/Dashboard'))],
+  ['/shipments', P(() => import('./pages/shipments/LiveTracking'))],
+  ['/shipments/list', P(() => import('./pages/shipments/ShipmentsList'))],
+  ['/shipments/:id', P(() => import('./pages/shipments/ShipmentDetail'))],
+  ['/purchasing/orders', P(() => import('./pages/purchasing/PurchaseOrders'))],
+  ['/purchasing/landed-cost', P(() => import('./pages/purchasing/LandedCost'))],
+  ['/purchasing/customs', P(() => import('./pages/purchasing/Customs'))],
+  ['/purchasing/suppliers', P(() => import('./pages/purchasing/Suppliers'))],
+  ['/inventory/expiry', P(() => import('./pages/inventory/ExpiryCenter'))],
+  ['/inventory/batches', P(() => import('./pages/inventory/Batches'))],
+  ['/inventory/products', P(() => import('./pages/inventory/Products'))],
+  ['/inventory/products/:id', P(() => import('./pages/inventory/ProductDetail'))],
+  ['/inventory/warehouse', P(() => import('./pages/inventory/Warehouse'))],
+  ['/inventory/movements', P(() => import('./pages/inventory/Movements'))],
+  ['/inventory/stocktake', P(() => import('./pages/inventory/Stocktake'))],
+  ['/sales/invoices', P(() => import('./pages/sales/Invoices'))],
+  ['/sales/invoices/:id', P(() => import('./pages/sales/InvoiceDetail'))],
+  ['/sales/pos', P(() => import('./pages/sales/POS'))],
+  ['/sales/orders', P(() => import('./pages/sales/Orders'))],
+  ['/sales/returns', P(() => import('./pages/sales/Returns'))],
+  ['/sales/promotions', P(() => import('./pages/sales/Promotions'))],
+  ['/customers', P(() => import('./pages/customers/Customers'))],
+  ['/customers/:id', P(() => import('./pages/customers/CustomerProfile'))],
+  ['/distribution', P(() => import('./pages/distribution/Reps'))],
+  ['/distribution/fleet', P(() => import('./pages/distribution/Fleet'))],
+  ['/finance/vouchers', P(() => import('./pages/finance/Vouchers'))],
+  ['/finance/vouchers/new', P(() => import('./pages/finance/VoucherEditor'))],
+  ['/finance/vouchers/:id', P(() => import('./pages/finance/VoucherView'))],
+  ['/finance/journal', P(() => import('./pages/finance/Journal'))],
+  ['/finance/accounts', P(() => import('./pages/finance/Accounts'))],
+  ['/finance/ledger/:code', P(() => import('./pages/finance/Ledger'))],
+  ['/finance/trial-balance', P(() => import('./pages/finance/TrialBalance'))],
+  ['/finance/statements', P(() => import('./pages/finance/Statements'))],
+  ['/finance/banks', P(() => import('./pages/finance/Banks'))],
+  ['/finance/payables', P(() => import('./pages/finance/Payables'))],
+  ['/finance/vat', P(() => import('./pages/finance/Vat'))],
+  ['/hr', P(() => import('./pages/hr/Employees'))],
+  ['/hr/payroll', P(() => import('./pages/hr/Payroll'))],
+  ['/hr/attendance', P(() => import('./pages/hr/Attendance'))],
+  ['/compliance', P(() => import('./pages/Compliance'))],
+  ['/reports', P(() => import('./pages/Reports'))],
+  ['/assistant', P(() => import('./pages/Assistant'))],
+  ['/settings', P(() => import('./pages/Settings'))],
+];
+
+export default function App() {
+  return (
+    <HashRouter>
+      <Shell>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            {routes.map(([path, el]) => (
+              <Route key={path} path={path} element={el} />
+            ))}
+            <Route path="*" element={<div className="p-10 text-center text-ink-3">الصفحة غير موجودة</div>} />
+          </Routes>
+        </Suspense>
+      </Shell>
+    </HashRouter>
+  );
+}

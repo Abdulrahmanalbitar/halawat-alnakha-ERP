@@ -1,0 +1,60 @@
+/**
+ * The app runs in a normal browser tab, and also inside the sandboxed preview window on claude.ai. That window blocks printing
+ * and direct downloads, and offers its own services through `window.claude`. Everywhere else `window.claude` is absent.
+ */
+export interface Turn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+export type AskClaude = (
+  turns: Turn[],
+  options: { cache: false; signal: AbortSignal; onText: (u: { text: string }) => void },
+) => Promise<{ text: string; truncated: boolean }>;
+interface Downloads {
+  save(file: { filename: string; data: string }): Promise<unknown>;
+}
+interface PreviewHost {
+  use(name: string): Promise<unknown>;
+}
+
+const inBrowser = typeof window !== 'undefined';
+const host = inBrowser ? (window as unknown as { claude?: PreviewHost }).claude : undefined;
+const service = <T>(name: string): Promise<T | null> =>
+  host
+    ? host
+        .use(name)
+        .then(s => (s as T) ?? null)
+        .catch(() => null)
+    : Promise.resolve(null);
+
+/** True inside the preview window, where the browser ignores `window.print()` and `<a download>`. */
+export const inPreview = inBrowser && !!host && window.self !== window.top;
+
+/** Claude itself, on the viewer's own account. `null` outside the preview window: there the server will provide it. */
+export const claudeService = () => service<AskClaude>('sample');
+
+// Asked for at start-up, so that a click can save at once while the browser still counts it as the person's action.
+const downloads = service<Downloads>('downloads');
+
+export type SaveOutcome = 'saved' | 'declined' | 'blocked';
+export async function saveFile(filename: string, data: string, type: string): Promise<SaveOutcome> {
+  const d = await downloads;
+  if (d) {
+    try {
+      await d.save({ filename, data });
+      return 'saved';
+    } catch (e) {
+      return (e as { code?: string }).code === 'declined' ? 'declined' : 'blocked';
+    }
+  }
+  if (inPreview) return 'blocked';
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return 'saved';
+}

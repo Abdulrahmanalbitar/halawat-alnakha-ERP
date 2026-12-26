@@ -1,0 +1,119 @@
+import {
+  LayoutDashboard,
+  Truck,
+  ShoppingCart,
+  Package,
+  Receipt,
+  Users,
+  MapPinned,
+  Landmark,
+  UserSquare2,
+  ShieldCheck,
+  BarChart3,
+  Sparkles,
+  Settings,
+  type LucideIcon,
+} from 'lucide-react';
+
+export interface NavItem {
+  to: string;
+  label: string;
+  badge?: string;
+}
+export interface NavGroup {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  to?: string;
+  items?: NavItem[];
+}
+export const NAV: NavGroup[] = [
+  { key: 'dash', label: 'لوحة التحكم', icon: LayoutDashboard, to: '/' },
+  {
+    key: 'ship',
+    label: 'الشحنات والتتبع',
+    icon: Truck,
+    items: [
+      { to: '/shipments', label: 'التتبع المباشر' },
+      { to: '/shipments/list', label: 'كل الشحنات' },
+    ],
+  },
+  {
+    key: 'pur',
+    label: 'المشتريات والاستيراد',
+    icon: ShoppingCart,
+    items: [
+      { to: '/purchasing/orders', label: 'أوامر الشراء' },
+      { to: '/purchasing/landed-cost', label: 'التكلفة الواصلة' },
+      { to: '/purchasing/customs', label: 'الجمارك والفسح' },
+      { to: '/purchasing/suppliers', label: 'الموردون' },
+    ],
+  },
+  {
+    key: 'inv',
+    label: 'المخزون والمستودع',
+    icon: Package,
+    items: [
+      { to: '/inventory/expiry', label: 'مركز الصلاحيات' },
+      { to: '/inventory/batches', label: 'الدفعات والتتبع' },
+      { to: '/inventory/products', label: 'الأصناف' },
+      { to: '/inventory/warehouse', label: 'خريطة المستودع' },
+      { to: '/inventory/movements', label: 'حركة المخزون' },
+      { to: '/inventory/stocktake', label: 'الجرد' },
+    ],
+  },
+  {
+    key: 'sales',
+    label: 'المبيعات',
+    icon: Receipt,
+    items: [
+      { to: '/sales/invoices', label: 'الفواتير وزاتكا' },
+      { to: '/sales/pos', label: 'نقطة البيع' },
+      { to: '/sales/orders', label: 'عروض الأسعار والطلبات' },
+      { to: '/sales/returns', label: 'المرتجعات' },
+      { to: '/sales/promotions', label: 'العروض والأسعار' },
+    ],
+  },
+  { key: 'cust', label: 'العملاء والذمم', icon: Users, to: '/customers' },
+  {
+    key: 'dist',
+    label: 'التوزيع والمناديب',
+    icon: MapPinned,
+    items: [
+      { to: '/distribution', label: 'المناديب مباشر' },
+      { to: '/distribution/fleet', label: 'الأسطول' },
+    ],
+  },
+  {
+    key: 'fin',
+    label: 'المالية والمحاسبة',
+    icon: Landmark,
+    items: [
+      { to: '/finance/vouchers', label: 'سندات القبض والصرف' },
+      { to: '/finance/journal', label: 'القيود اليومية' },
+      { to: '/finance/accounts', label: 'دليل الحسابات' },
+      { to: '/finance/trial-balance', label: 'ميزان المراجعة' },
+      { to: '/finance/statements', label: 'القوائم المالية' },
+      { to: '/finance/banks', label: 'البنوك والشيكات' },
+      { to: '/finance/payables', label: 'ذمم الموردين' },
+      { to: '/finance/vat', label: 'ضريبة القيمة المضافة' },
+    ],
+  },
+  {
+    key: 'hr',
+    label: 'الموارد البشرية',
+    icon: UserSquare2,
+    items: [
+      { to: '/hr', label: 'الموظفون' },
+      { to: '/hr/payroll', label: 'الرواتب' },
+      { to: '/hr/attendance', label: 'الحضور والإجازات' },
+    ],
+  },
+  { key: 'comp', label: 'الامتثال والوثائق', icon: ShieldCheck, to: '/compliance' },
+  { key: 'rep', label: 'التقارير', icon: BarChart3, to: '/reports' },
+  { key: 'ai', label: 'المساعد الذكي', icon: Sparkles, to: '/assistant' },
+  { key: 'set', label: 'الإعدادات والصلاحيات', icon: Settings, to: '/settings' },
+];
+export const ALL_PAGES = NAV.flatMap(g =>
+  g.items ? g.items.map(i => ({ ...i, group: g.label })) : [{ to: g.to!, label: g.label, group: '' }],
+);
