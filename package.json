@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:single": "tsc -b && vite build -c vite.single.config.ts",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
