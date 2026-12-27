@@ -7,6 +7,23 @@
     <meta name="theme-color" content="#3F1337" />
     <meta name="robots" content="noindex" />
     <title>حلاوة النكهة | نظام تخطيط الموارد</title>
+    <script>
+      // When the app cannot start, say what to do instead of showing the loading screen for ever.
+      {
+        const tell = () => {
+          const note = document.getElementById('boot-note');
+          if (!note) return; // the app has started
+          note.textContent =
+            location.protocol === 'file:'
+              ? 'هذا ملف الكود ولا يفتح بنقرة مزدوجة. افتح الملف الجاهز halawat-alnakha-erp.html، أو شغّل النظام كما في ملف README.'
+              : 'تعذّر فتح النظام. تأكد من الإنترنت ثم حدّث الصفحة.';
+        };
+        const failed = () =>
+          document.readyState === 'loading' ? addEventListener('DOMContentLoaded', tell, { once: true }) : tell();
+        addEventListener('error', failed, true);
+        setTimeout(tell, 20000);
+      }
+    </script>
   </head>
   <body>
     <div id="root">
@@ -36,7 +53,9 @@
           <path d="M23.5 41.5c4.6 3 12 3.2 17.9-1.6" stroke="#c4a2d5" stroke-width="3.2" fill="none" stroke-linecap="round" />
         </svg>
         <strong style="font-size: 18px">حلاوة النكهة</strong>
-        <span style="font-size: 13px; color: #7a7380">جاري فتح النظام...</span>
+        <span id="boot-note" style="max-width: 340px; font-size: 13px; line-height: 1.7; text-align: center; color: #6b6470"
+          >جاري فتح النظام...</span
+        >
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

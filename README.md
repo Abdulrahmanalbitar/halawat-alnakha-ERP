@@ -6,9 +6,15 @@
 
 > **هذه نسخة عرض ببيانات وهمية.** تعمل في المتصفح بدون خادم وبدون تسجيل دخول. ما تدخله يُحفظ في متصفحك فقط. لا تدخل فيها بيانات حقيقية.
 
-## التشغيل
+## فتح النظام بنقرة مزدوجة
 
-تحتاج Node.js إصدار 22 أو أحدث.
+الملف `index.html` في هذا المستودع كود خام ولا يفتح مباشرة. للتجربة بدون تثبيت استخدم الملف الجاهز `halawat-alnakha-erp.html`، فهو النظام كاملاً في ملف واحد ويعمل بدون إنترنت. تنزّله من صفحة [Actions](../../actions): افتح آخر تشغيل ناجح، والملف في قسم Artifacts أسفل الصفحة.
+
+لإنتاجه بنفسك بعد تعديل الكود: `npm run build:single`، وتجده في مجلد `dist-single`.
+
+## التشغيل من الكود
+
+تحتاج [Node.js](https://nodejs.org) إصدار 22 أو أحدث. افتح نافذة أوامر داخل المجلد ثم:
 
 </div>
 
@@ -17,12 +23,13 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-|                  |                                            |
-| ---------------- | ------------------------------------------ |
-| `npm test`       | accounting, stock and import tests         |
-| `npm run build`  | type check, then a static build in `dist/` |
-| `npm run lint`   | oxlint                                     |
-| `npm run format` | prettier                                   |
+|                        |                                                  |
+| ---------------------- | ------------------------------------------------ |
+| `npm test`             | accounting, stock and import tests               |
+| `npm run build`        | type check, then a static build in `dist/`       |
+| `npm run build:single` | the whole app as one HTML file in `dist-single/` |
+| `npm run lint`         | oxlint                                           |
+| `npm run format`       | prettier                                         |
 
 <div dir="rtl">
 

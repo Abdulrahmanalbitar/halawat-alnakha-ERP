@@ -23,3 +23,9 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - run: npm run build:single
+      # The app as one file that opens with a double click, for people without the code tools.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist-single/halawat-alnakha-erp.html
+          archive: false
