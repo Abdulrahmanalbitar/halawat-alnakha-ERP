@@ -13,10 +13,13 @@
         const tell = () => {
           const note = document.getElementById('boot-note');
           if (!note) return; // the app has started
+          const rawCode = document.querySelector('script[src$="/main.tsx"]'); // a build has no such script
           note.textContent =
             location.protocol === 'file:'
               ? 'هذا ملف الكود ولا يفتح بنقرة مزدوجة. افتح الملف الجاهز halawat-alnakha-erp.html، أو شغّل النظام كما في ملف README.'
-              : 'تعذّر فتح النظام. تأكد من الإنترنت ثم حدّث الصفحة.';
+              : rawCode
+                ? 'هذه صفحة الكود الخام، والنظام الجاهز لم يُنشر بعد. في إعدادات المستودع افتح Pages واختر GitHub Actions من خانة Source.'
+                : 'تعذّر فتح النظام. تأكد من الإنترنت ثم حدّث الصفحة.';
         };
         const failed = () =>
           document.readyState === 'loading' ? addEventListener('DOMContentLoaded', tell, { once: true }) : tell();
