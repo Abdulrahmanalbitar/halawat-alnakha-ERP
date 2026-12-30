@@ -96,8 +96,14 @@ export default function Vouchers() {
       key: 's',
       header: 'الحالة',
       cell: v => (
-        <Badge tone={v.status === 'posted' ? (v.chequeStatus === 'collecting' ? 'gold' : 'ok') : 'bad'} dot>
-          {v.status !== 'posted' ? 'ملغي' : v.chequeStatus === 'collecting' ? 'شيك تحت التحصيل' : 'مرحّل'}
+        <Badge tone={v.status !== 'posted' ? 'bad' : v.kind === 'receipt' && v.chequeStatus === 'collecting' ? 'gold' : 'ok'} dot>
+          {v.chequeStatus === 'bounced'
+            ? 'شيك مرتجع'
+            : v.status !== 'posted'
+              ? 'ملغي'
+              : v.kind === 'receipt' && v.chequeStatus === 'collecting'
+                ? 'شيك تحت التحصيل'
+                : 'مرحّل'}
         </Badge>
       ),
     },
@@ -167,6 +173,7 @@ export default function Vouchers() {
       <DataTable
         rows={rows}
         columns={cols}
+        empty="لا توجد سندات في هذه الفترة"
         rowKey={v => v.id}
         onRow={v => nav(`/finance/vouchers/${v.id}`)}
         pageSize={15}

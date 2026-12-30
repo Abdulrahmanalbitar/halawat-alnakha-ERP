@@ -13,9 +13,12 @@ import type {
   PayMethod,
   PartyType,
   Shipment,
+  CommissionRun,
+  Product,
+  Customer,
 } from './types';
 import { r2, sumBy, pad } from '../lib/num';
-import { addDays, yearOf, TODAY, diffDays } from '../lib/dates';
+import { addDays, yearOf, TODAY, diffDays, fmtDate, fmtMonth } from '../lib/dates';
 import { demoHash, demoUuid } from '../lib/zatca';
 
 export const VAT = 0.15;
@@ -70,7 +73,8 @@ export const ACC = {
 } as const;
 
 export const SYSTEM_USER = 'النظام';
-export const CURRENT_USER = 'سامر الحلبي';
+/** Stands in for the shipment number on stock that was there before the system started. */
+export const OPENING_REF = 'رصيد افتتاحي';
 
 export function nextSeq(db: DB, key: string, date: string, prefix: string, width = 5) {
   const y = yearOf(date);
@@ -111,7 +115,7 @@ export function postJE(
   return je;
 }
 
-export function reverseJE(db: DB, jeId: string, date: string, reason: string, user = CURRENT_USER) {
+export function reverseJE(db: DB, jeId: string, date: string, reason: string, user = db.me.name) {
   const je = db.journal.find(j => j.id === jeId);
   if (!je) throw new PostingError('القيد غير موجود');
   if (je.status === 'reversed') throw new PostingError('القيد معكوس مسبقاً');
@@ -130,8 +134,11 @@ export function reverseJE(db: DB, jeId: string, date: string, reason: string, us
 
 // ---------- inventory ----------
 export const batchAvailable = (b: Batch) => b.status === 'available' && b.qty > 0;
-/** First-expiry-first-out pick. minExpiry lets a customer refuse stock with too little shelf life left. */
-export function pickFEFO(db: DB, productId: string, qty: number, onDate: string, minExpiry?: string) {
+/** The earliest expiry a customer accepts: some, such as hypermarkets, refuse goods with too little of their shelf life left. */
+export const minExpiry = (p: Product, c: Customer | undefined, date: string) =>
+  c?.minShelfPct ? addDays(date, Math.ceil((p.shelfLifeMonths * 30.4 * c.minShelfPct) / 100)) : date;
+/** First-expiry-first-out pick, from the batches that expire on or after `earliest`. */
+export function pickFEFO(db: DB, productId: string, qty: number, onDate: string, earliest = onDate) {
   const cands = db.batches
     .filter(
       b =>
@@ -139,7 +146,7 @@ export function pickFEFO(db: DB, productId: string, qty: number, onDate: string,
         batchAvailable(b) &&
         b.expiryDate > onDate &&
         b.receivedDate <= onDate &&
-        (!minExpiry || b.expiryDate >= minExpiry),
+        b.expiryDate >= earliest,
     )
     .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || a.receivedDate.localeCompare(b.receivedDate));
   const picks: { batch: Batch; qty: number }[] = [];
@@ -164,6 +171,17 @@ export function invoiceTotals(lines: InvoiceLine[]) {
   return { subtotal, discount, net, vat, total: r2(net + vat) };
 }
 
+/** The chain of invoice hashes that ZATCA asks for starts here, and skips invoices from before the system. */
+const FIRST_HASH = 'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
+function lastHash(db: DB) {
+  for (let k = db.invoices.length - 1; k >= 0; k--) if (!db.invoices[k].opening) return db.invoices[k].zatca.hash;
+  return FIRST_HASH;
+}
+
+/** The demo plays the answer of ZATCA. A company's paper says the truth: nothing is sent before the real connection is made. */
+const zatcaAnswer = (db: DB, kind: Invoice['kind']) =>
+  db.mode === 'company' ? 'off' : kind === 'standard' ? 'cleared' : 'reported';
+
 interface InvoiceInput {
   date: string;
   time: string;
@@ -171,7 +189,7 @@ interface InvoiceInput {
   repId?: string;
   channel: Invoice['channel'];
   payment: Invoice['payment'];
-  items: { productId: string; qty: number; price: number; discPct?: number; batchId?: string }[];
+  items: { productId: string; qty: number; price: number; discPct?: number; batchId?: string; promoId?: string }[];
   user?: string;
   note?: string;
 }
@@ -191,7 +209,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
       plan.push({ batch: b, qty: it.qty, item: it });
       continue;
     }
-    const minExpiry = addDays(inp.date, Math.ceil(prod.shelfLifeMonths * 30.4 * (cust.minShelfPct / 100) * 0.5));
+    const earliest = minExpiry(prod, cust, inp.date);
     const cands = db.batches
       .filter(
         b =>
@@ -199,7 +217,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
           batchAvailable(b) &&
           b.expiryDate > inp.date &&
           b.receivedDate <= inp.date &&
-          b.expiryDate >= minExpiry,
+          b.expiryDate >= earliest,
       )
       .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || a.receivedDate.localeCompare(b.receivedDate));
     let left = it.qty;
@@ -225,15 +243,14 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
       qty: p.qty,
       price: p.item.price,
       discPct: p.item.discPct ?? 0,
+      ...(p.item.promoId ? { promoId: p.item.promoId } : {}),
     });
   }
   cost = r2(cost);
   const t = invoiceTotals(lines);
   const id = nextSeq(db, 'INV', inp.date, 'INV', 5);
   const kind: Invoice['kind'] = cust.vatNo ? 'standard' : 'simplified';
-  const zPrev = db.invoices.length
-    ? db.invoices[db.invoices.length - 1].zatca.hash
-    : 'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
+  const zPrev = lastHash(db);
   const icv = (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1);
   const hash = demoHash(`${id}|${t.total}|${zPrev}`);
   const inv: Invoice = {
@@ -252,7 +269,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     status: 'posted',
     note: inp.note,
     zatca: {
-      status: kind === 'standard' ? 'cleared' : 'reported',
+      status: zatcaAnswer(db, kind),
       uuid: demoUuid(id),
       icv,
       pih: zPrev,
@@ -438,22 +455,30 @@ export function postVoucher(db: DB, v: VoucherInput): Voucher {
     vatAmount: v.vatAmount,
     status: 'posted',
     jeId: je.id,
-    createdBy: v.user ?? CURRENT_USER,
+    createdBy: v.user ?? db.me.name,
     createdAt: `${v.date}T${v.time ?? '10:00'}`,
   };
   db.vouchers.push(vch);
   return vch;
 }
-export function cancelVoucher(db: DB, id: string, reason: string, date = TODAY) {
+/** Takes a voucher back by a reversing entry. `bounced` says that the bank returned its cheque. */
+export function cancelVoucher(db: DB, id: string, reason: string, date = TODAY, bounced = false) {
   const v = db.vouchers.find(x => x.id === id);
   if (!v || v.status !== 'posted') throw new PostingError('لا يمكن إلغاء هذا السند');
+  // A cheque that reached the bank has a second entry. Both go, or the bank would keep money that came back out of it.
+  if (v.chequeStatus === 'cleared') {
+    const paid = db.journal.find(j => j.status === 'posted' && j.source.kind === 'adjustment' && j.source.ref === v.id);
+    if (paid) reverseJE(db, paid.id, date, reason);
+  }
   if (v.jeId) reverseJE(db, v.jeId, date, reason);
   v.status = 'cancelled';
   v.cancelReason = reason;
+  if (v.chequeStatus) v.chequeStatus = bounced ? 'bounced' : undefined;
 }
 export function clearCheque(db: DB, id: string, date: string, bank = ACC.bankNcb) {
   const v = db.vouchers.find(x => x.id === id);
-  if (!v || v.chequeStatus !== 'collecting') throw new PostingError('الشيك ليس تحت التحصيل');
+  // A cheque the company wrote left its bank account with the voucher itself
+  if (!v || v.kind !== 'receipt' || v.chequeStatus !== 'collecting') throw new PostingError('الشيك ليس تحت التحصيل');
   postJE(db, {
     date,
     memo: `تحصيل الشيك ${v.chequeNo} - ${v.partyName}`,
@@ -522,7 +547,7 @@ export function postCreditNote(
   }
   cost = r2(cost);
   const id = nextSeq(db, 'CN', inp.date, 'CN', 5);
-  const prev = db.invoices[db.invoices.length - 1]?.zatca.hash ?? '';
+  const prev = lastHash(db);
   const credit = inv.payment === 'credit';
   const applied = credit ? r2(Math.min(t.total, Math.max(0, invoiceOutstanding(db).get(inv.id) ?? 0))) : 0;
   const je = postJE(db, {
@@ -561,7 +586,7 @@ export function postCreditNote(
     restock: inp.restock,
     jeId: je.id,
     zatca: {
-      status: inv.kind === 'standard' ? 'cleared' : 'reported',
+      status: zatcaAnswer(db, inv.kind),
       uuid: demoUuid(id),
       icv: (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1),
       pih: prev,
@@ -572,7 +597,7 @@ export function postCreditNote(
   return cn;
 }
 
-export function disposeBatch(db: DB, batchId: string, qty: number, reason: string, date = TODAY, user = CURRENT_USER) {
+export function disposeBatch(db: DB, batchId: string, qty: number, reason: string, date = TODAY, user = db.me.name) {
   const b = db.batches.find(x => x.id === batchId);
   if (!b || b.qty < qty) throw new PostingError('الكمية غير متوفرة');
   const value = r2(qty * b.unitCost);
@@ -710,7 +735,7 @@ export function receiveShipment(db: DB, shipmentId: string, date: string, user =
       qtyReceived: p.cartons,
       qty: p.cartons,
       unitCost: uc,
-      warehouseId: 'WH-RUH',
+      warehouseId: db.warehouses[0].id,
       location: loc,
       status: 'available',
     });
@@ -736,6 +761,198 @@ export function receiveShipment(db: DB, shipmentId: string, date: string, user =
   sh.progress = 1;
   sh.stages.forEach(s => (s.actual ||= s.planned));
   return value;
+}
+
+// ---------- stock that does not come on one of our shipments ----------
+export interface StockLine {
+  productId: string;
+  qty: number;
+  unitCost: number;
+  expiryDate: string;
+  productionDate?: string;
+  lot?: string;
+}
+/** Checks every line before anything is written: a batch never enters the warehouse without a valid expiry date. */
+function checkStock(db: DB, lines: StockLine[], date: string) {
+  if (!lines.length) throw new PostingError('لا توجد أصناف');
+  for (const l of lines) {
+    const p = db.products.find(x => x.id === l.productId);
+    if (!p) throw new PostingError('الصنف غير موجود');
+    if (!(l.qty > 0) || !Number.isInteger(l.qty)) throw new PostingError(`كمية ${p.name} غير صحيحة`);
+    if (!(l.unitCost > 0)) throw new PostingError(`تكلفة ${p.name} ناقصة`);
+    if (!l.expiryDate) throw new PostingError(`تاريخ صلاحية ${p.name} ناقص`);
+    if (l.expiryDate <= date) throw new PostingError(`صلاحية ${p.name} منتهية في ${fmtDate(l.expiryDate)}`);
+  }
+}
+/** The production date that fits the shelf life, for goods that came without one. */
+export const producedFrom = (p: Product, expiry: string) => addDays(expiry, -Math.round(p.shelfLifeMonths * 30.4));
+function addBatches(db: DB, lines: StockLine[], ref: string, date: string) {
+  for (const l of lines) {
+    const p = db.products.find(x => x.id === l.productId)!,
+      n = (db.seq['BATCH'] = (db.seq['BATCH'] ?? 0) + 1);
+    db.batches.push({
+      id: `B-IN-${pad(n, 4)}`,
+      productId: p.id,
+      lot: l.lot || `${ref === OPENING_REF ? 'OP' : 'IN'}${date.slice(2, 4)}${date.slice(5, 7)}-${pad(n, 3)}`,
+      shipmentId: ref,
+      productionDate: l.productionDate || producedFrom(p, l.expiryDate),
+      ...(l.productionDate ? {} : { productionUnknown: true }),
+      expiryDate: l.expiryDate,
+      receivedDate: date,
+      qtyReceived: l.qty,
+      qty: l.qty,
+      unitCost: r2(l.unitCost),
+      warehouseId: db.warehouses[0].id,
+      location: nextLocation(db, p.id),
+      status: 'available',
+    });
+  }
+}
+const stockValue = (lines: StockLine[]) => sumBy(lines, l => l.qty * r2(l.unitCost));
+/** Goods already on the shelves when the system starts, against the owners' capital. */
+export function openStock(db: DB, lines: StockLine[], date = TODAY, user = db.me.name) {
+  checkStock(db, lines, date);
+  const value = stockValue(lines);
+  postJE(db, {
+    date,
+    user,
+    memo: 'رصيد أول المدة للمخزون',
+    source: { kind: 'opening', ref: 'المخزون' },
+    lines: [
+      { account: ACC.inventory, debit: value, credit: 0 },
+      { account: ACC.capital, debit: 0, credit: value },
+    ],
+  });
+  addBatches(db, lines, OPENING_REF, date);
+  return value;
+}
+export interface OpenDue {
+  id: string;
+  customerId: string;
+  date: string;
+  dueDate: string;
+  amount: number;
+  note?: string;
+}
+/** What customers still owed when the system started: one open item for each old invoice, so receipts and reminders work on it. */
+export function openReceivables(db: DB, dues: OpenDue[], date = TODAY, user = db.me.name) {
+  const seen = new Set(db.invoices.map(i => i.id));
+  for (const d of dues) {
+    if (!db.customers.some(c => c.id === d.customerId)) throw new PostingError(`عميل الفاتورة ${d.id} غير موجود`);
+    if (!(d.amount > 0)) throw new PostingError(`رصيد الفاتورة ${d.id} غير صحيح`);
+    if (seen.has(d.id)) throw new PostingError(`رقم الفاتورة ${d.id} مكرر`);
+    seen.add(d.id);
+  }
+  const value = sumBy(dues, d => r2(d.amount));
+  const je = postJE(db, {
+    date,
+    user,
+    memo: 'أرصدة العملاء أول المدة',
+    source: { kind: 'opening', ref: 'العملاء' },
+    lines: [
+      ...dues.map(d => ({ account: ACC.ar, debit: r2(d.amount), credit: 0, party: d.customerId, note: d.id })),
+      { account: ACC.capital, debit: 0, credit: value },
+    ],
+  });
+  // Older than anything the system issued, so they go to the front of the list
+  db.invoices.unshift(
+    ...dues.map((d): Invoice => ({
+      id: d.id,
+      date: d.date,
+      time: '00:00',
+      customerId: d.customerId,
+      kind: 'standard',
+      channel: 'warehouse',
+      payment: 'credit',
+      lines: [],
+      subtotal: 0,
+      discount: 0,
+      net: 0,
+      vat: 0,
+      total: r2(d.amount),
+      cost: 0,
+      dueDate: d.dueDate,
+      status: 'posted',
+      zatca: { status: 'off', uuid: '', icv: 0, pih: '', hash: '' },
+      jeId: je.id,
+      note: d.note,
+      opening: true,
+    })),
+  );
+  return value;
+}
+/** Goods bought from a supplier without a shipment file: the bill and the batches in one step. */
+export function receiveGoods(
+  db: DB,
+  inp: { supplierId: string; ref: string; date: string; dueDate: string; vat: number; lines: StockLine[]; user?: string },
+) {
+  if (!db.suppliers.some(x => x.id === inp.supplierId)) throw new PostingError('المورد غير موجود');
+  checkStock(db, inp.lines, inp.date);
+  const amount = stockValue(inp.lines);
+  const bill = postBill(db, {
+    supplierId: inp.supplierId,
+    date: inp.date,
+    dueDate: inp.dueDate,
+    ref: inp.ref,
+    desc: 'بضاعة واردة للمستودع',
+    amount,
+    vat: r2(inp.vat),
+    currency: 'SAR',
+    amountFx: amount,
+    debitAccount: ACC.inventory,
+    user: inp.user,
+  });
+  addBatches(db, inp.lines, bill.id, inp.date);
+  // an item that had no factory yet now has one
+  for (const l of inp.lines) db.products.find(x => x.id === l.productId)!.supplierId ||= inp.supplierId;
+  return bill;
+}
+
+// ---------- commissions ----------
+/** Books a month of commissions as an expense that is still owed, one credit line per rep. */
+export function postCommission(
+  db: DB,
+  inp: {
+    month: string;
+    date: string;
+    base: CommissionRun['base'];
+    lines: { repId: string; amount: number; pct: number }[];
+    user?: string;
+  },
+): CommissionRun {
+  if (db.commissions.some(r => r.month === inp.month)) throw new PostingError(`عمولات ${fmtMonth(inp.month)} معتمدة من قبل`);
+  const lines = inp.lines.map(l => ({ ...l, commission: r2((l.amount * l.pct) / 100) })).filter(l => l.commission > 0);
+  if (!lines.length) throw new PostingError('لا توجد عمولات مستحقة في هذا الشهر');
+  const total = sumBy(lines, l => l.commission);
+  const je = postJE(db, {
+    date: inp.date,
+    user: inp.user,
+    memo: `عمولات المناديب عن ${fmtMonth(inp.month)}`,
+    source: { kind: 'commission', ref: inp.month },
+    lines: [
+      { account: ACC.commission, debit: total, credit: 0 },
+      ...lines.map(l => ({ account: ACC.accrued, debit: 0, credit: l.commission, party: l.repId })),
+    ],
+  });
+  const run: CommissionRun = { month: inp.month, base: inp.base, lines, total, status: 'approved', jeId: je.id };
+  db.commissions.push(run);
+  return run;
+}
+export function payCommission(db: DB, month: string, date = TODAY, bank: string = ACC.bankNcb, user = db.me.name) {
+  const run = db.commissions.find(r => r.month === month);
+  if (!run || run.status !== 'approved') throw new PostingError('لا توجد عمولات معتمدة بانتظار الصرف لهذا الشهر');
+  const je = postJE(db, {
+    date,
+    user,
+    memo: `صرف عمولات المناديب عن ${fmtMonth(month)}`,
+    source: { kind: 'commission', ref: month },
+    lines: [
+      ...run.lines.map(l => ({ account: ACC.accrued, debit: l.commission, credit: 0, party: l.repId })),
+      { account: bank, debit: 0, credit: run.total },
+    ],
+  });
+  run.status = 'paid';
+  return je;
 }
 
 // ---------- ledger ----------

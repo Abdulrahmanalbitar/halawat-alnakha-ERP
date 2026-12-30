@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Check, Plus, Printer, Send, Sparkles, Trash2, Truck } from 'lucide-react';
-import type { POStatus, PurchaseOrder } from '../../data/types';
+import { Check, PackagePlus, Plus, Printer, Send, Sparkles, Trash2, Truck } from 'lucide-react';
+import type { POStatus, Product, PurchaseOrder } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import {
   Badge,
@@ -26,11 +26,13 @@ import {
 import { ProductCell } from '../../components/common';
 import { ModuleSuggestions } from '../../components/ai';
 import { Logo } from '../../components/brand';
+import { freeId } from '../../data/opsKit';
 import { productMap, stockByProduct, supplierMap, velocity, PO_LABEL } from '../../lib/selectors';
 import { TODAY, addDays, fmtDate } from '../../lib/dates';
 import { compact, money, money0, num } from '../../lib/format';
 import { tafqit } from '../../lib/tafqit';
 import { printPage } from '../../lib/export';
+import { SupplierForm } from './SupplierForm';
 
 export const PO_STATUS: Record<POStatus, { label: string; tone: Tone }> = {
   draft: { label: PO_LABEL.draft, tone: 'neutral' },
@@ -59,37 +61,43 @@ function NewPO({ onClose }: { onClose: () => void }) {
       if (s.status !== 'delivered') for (const p of s.pallets) m.set(p.productId, (m.get(p.productId) ?? 0) + p.cartons);
     return m;
   }, [db]);
-  const suggest = (sid: string, c: number) =>
-    db.products
-      .filter(p => p.supplierId === sid)
-      .map(p => ({
-        productId: p.id,
-        qty: Math.max(0, Math.ceil(((vel.get(p.id) ?? 0) * c - stock.get(p.id)!.sellable - (onWay.get(p.id) ?? 0)) / 10) * 10) as
-          number | '',
-        priceUsd: p.costUsd as number | '',
-      }));
+  const refill = (p: Product, c: number) => ({
+    productId: p.id,
+    qty: (Math.max(0, Math.ceil(((vel.get(p.id) ?? 0) * c - stock.get(p.id)!.sellable - (onWay.get(p.id) ?? 0)) / 10) * 10) ||
+      '') as number | '',
+    priceUsd: (p.costUsd || '') as number | '',
+  });
+  const suggest = (sid: string, c: number) => db.products.filter(p => sid && p.supplierId === sid).map(p => refill(p, c));
   // start from the supplier whose items need the biggest refill
   const need = (sid: string) => suggest(sid, 45).reduce((a, l) => a + Number(l.qty) * Number(l.priceUsd), 0);
-  const [sup, setSup] = useState(() => [...goods].sort((a, b) => need(b.id) - need(a.id))[0].id);
+  const [sup, setSup] = useState(() => [...goods].sort((a, b) => need(b.id) - need(a.id))[0]?.id ?? '');
   const [lines, setLines] = useState(() => suggest(sup, 45));
   const [note, setNote] = useState('');
-  const s = supplierMap(db).get(sup)!;
-  const act2 = lines.filter(l => Number(l.qty) > 0);
+  const [newSupplier, setNewSupplier] = useState(false);
+  const s = supplierMap(db).get(sup),
+    others = db.products.filter(p => p.active && !lines.some(l => l.productId === p.id));
+  // a supplier with no items of its own yet leaves the list as it is
+  const choose = (sid: string) => {
+    const own = suggest(sid, Number(cover || 45));
+    setSup(sid);
+    if (own.length) setLines(own);
+  };
+  const act2 = lines.filter(l => Number(l.qty) > 0),
+    priced = act2.every(l => Number(l.priceUsd) > 0);
   const usd = act2.reduce((a, l) => a + Number(l.qty) * Number(l.priceUsd), 0),
     kg = act2.reduce((a, l) => a + Number(l.qty) * pm.get(l.productId)!.cartonKg, 0),
     cbm = act2.reduce((a, l) => a + Number(l.qty) * pm.get(l.productId)!.cartonCbm, 0);
   const save = (status: POStatus) => {
-    const n = Math.max(...db.pos.map(p => Number(p.id.slice(-4)))) + 1;
     const r = act('poAdd', {
-      id: `PO-${TODAY.slice(0, 4)}-${String(n).padStart(4, '0')}`,
+      id: freeId(db.pos, `PO-${TODAY.slice(0, 4)}`, 4),
       supplierId: sup,
       date: TODAY,
       status,
       currency: 'USD',
       rate: db.company.usdRate,
       incoterm: 'FCA',
-      paymentTerms: s.paymentTerms,
-      expectedDate: addDays(TODAY, s.leadDays),
+      paymentTerms: s!.paymentTerms,
+      expectedDate: addDays(TODAY, s!.leadDays),
       notes: note || undefined,
       lines: act2.map(l => ({ productId: l.productId, qty: Number(l.qty), priceUsd: Number(l.priceUsd) })),
     });
@@ -108,10 +116,15 @@ function NewPO({ onClose }: { onClose: () => void }) {
             الإجمالي <b className="tabular-nums">{money(usd)}</b> دولار{' '}
             <span className="text-ink-3">({money0(usd * db.company.usdRate)} ر.س)</span>
           </div>
-          <Button disabled={!act2.length} onClick={() => save('draft')}>
+          <Button disabled={!s || !act2.length} onClick={() => save('draft')}>
             حفظ مسودة
           </Button>
-          <Button variant="primary" disabled={!act2.length} icon={<Send className="h-4 w-4" />} onClick={() => save('pending')}>
+          <Button
+            variant="primary"
+            disabled={!s || !act2.length || !priced}
+            icon={<Send className="h-4 w-4" />}
+            onClick={() => save('pending')}
+          >
             إرسال للاعتماد
           </Button>
         </>
@@ -119,26 +132,31 @@ function NewPO({ onClose }: { onClose: () => void }) {
     >
       <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
         <Field label="المورد" className="md:col-span-2">
-          <Select
-            value={sup}
-            onChange={e => {
-              setSup(e.target.value);
-              setLines(suggest(e.target.value, Number(cover || 45)));
-            }}
-          >
-            {goods.map(g => (
-              <option key={g.id} value={g.id}>
-                {g.name} - {g.city}
-              </option>
-            ))}
-          </Select>
+          <div className="flex gap-1.5">
+            <Select value={sup} onChange={e => choose(e.target.value)}>
+              {!sup && <option value="">اختر المورد...</option>}
+              {goods.map(g => (
+                <option key={g.id} value={g.id}>
+                  {[g.name, g.city].filter(Boolean).join(' - ')}
+                </option>
+              ))}
+            </Select>
+            <IconButton
+              type="button"
+              label="مورد جديد"
+              className="!h-9 !w-9 shrink-0 border border-line-2"
+              onClick={() => setNewSupplier(true)}
+            >
+              <Plus className="h-4 w-4" />
+            </IconButton>
+          </div>
         </Field>
         <Field label="تغطية (أيام)">
           <NumberInput
             value={cover}
             onValue={v => {
               setCover(v);
-              if (v) setLines(suggest(sup, Number(v)));
+              if (v) setLines(lines.map(l => ({ ...l, qty: refill(pm.get(l.productId)!, Number(v)).qty })));
             }}
           />
         </Field>
@@ -193,6 +211,23 @@ function NewPO({ onClose }: { onClose: () => void }) {
             })}
           </tbody>
         </table>
+        {others.length > 0 && (
+          <div className="border-t border-line p-2 first:border-0">
+            <Select
+              className="md:!w-80"
+              aria-label="إضافة صنف"
+              value=""
+              onChange={e => setLines([...lines, refill(pm.get(e.target.value)!, Number(cover || 45))])}
+            >
+              <option value="">أضف صنفاً...</option>
+              {others.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.name} · {p.id}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
       </div>
       <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
         {(
@@ -200,28 +235,32 @@ function NewPO({ onClose }: { onClose: () => void }) {
             ['وزن الشاحنة', kg, TRUCK_KG, 'كغ'],
             ['حجم الشاحنة', cbm, TRUCK_CBM, 'م³'],
           ] as const
-        ).map(([t, v, max, u]) => (
-          <div key={t} className="rounded-xl bg-canvas p-3">
-            <div className="flex justify-between text-xs">
-              <span className="flex items-center gap-1.5 text-ink-2">
-                <Truck className="h-3.5 w-3.5" />
-                {t}
-              </span>
-              <b className="tabular-nums">
-                {num(v)} / {num(max)} {u}
-              </b>
-            </div>
-            <Progress className="mt-2 !bg-white" value={v / max} tone={v > max ? 'bad' : v / max > 0.8 ? 'ok' : 'warn'} />
-            <div className="mt-1 text-2xs text-ink-3">
-              {v > max
-                ? `يحتاج ${Math.ceil(v / max)} شاحنات`
-                : v / max < 0.8
-                  ? `باقي ${Math.round((1 - v / max) * 100)}% فارغة، يمكن دمج مورد آخر`
-                  : 'شاحنة ممتلئة بشكل جيد'}
-            </div>
-          </div>
-        ))}
+        ).map(
+          ([t, v, max, u]) =>
+            v > 0 && (
+              <div key={t} className="rounded-xl bg-canvas p-3">
+                <div className="flex justify-between text-xs">
+                  <span className="flex items-center gap-1.5 text-ink-2">
+                    <Truck className="h-3.5 w-3.5" />
+                    {t}
+                  </span>
+                  <b className="tabular-nums">
+                    {num(v)} / {num(max)} {u}
+                  </b>
+                </div>
+                <Progress className="mt-2 !bg-white" value={v / max} tone={v > max ? 'bad' : v / max > 0.8 ? 'ok' : 'warn'} />
+                <div className="mt-1 text-2xs text-ink-3">
+                  {v > max
+                    ? `يحتاج ${Math.ceil(v / max)} شاحنات`
+                    : v / max < 0.8
+                      ? `باقي ${Math.round((1 - v / max) * 100)}% فارغة، يمكن دمج مورد آخر`
+                      : 'شاحنة ممتلئة بشكل جيد'}
+                </div>
+              </div>
+            ),
+        )}
       </div>
+      {newSupplier && <SupplierForm onClose={() => setNewSupplier(false)} onSaved={choose} />}
     </Modal>
   );
 }
@@ -231,7 +270,8 @@ export default function PurchaseOrders() {
     act = useAct(),
     nav = useNavigate(),
     pm = productMap(db),
-    sm = supplierMap(db);
+    sm = supplierMap(db),
+    own = db.mode === 'company';
   const [sp, setSp] = useSearchParams();
   const [f, setF] = useState<'all' | 'open' | 'pending' | 'received'>('all');
   const [openId, setOpen] = useState<string | null>(null);
@@ -310,6 +350,7 @@ export default function PurchaseOrders() {
         <DataTable
           rows={rows}
           columns={cols}
+          empty="لا توجد أوامر شراء هنا"
           rowKey={p => p.id}
           onRow={p => setOpen(p.id)}
           search={p => `${p.id} ${sm.get(p.supplierId)?.name} ${p.shipmentId}`}
@@ -371,11 +412,22 @@ export default function PurchaseOrders() {
               {po.status === 'approved' && (
                 <Button
                   size="sm"
-                  variant="primary"
+                  variant={own ? 'outline' : 'primary'}
                   icon={<Truck className="h-3.5 w-3.5" />}
                   onClick={() => act('poStatus', { id: po.id, status: 'loading' })}
                 >
                   بدء التحميل
+                </Button>
+              )}
+              {/* The demo's trucks arrive as shipments; a company writes in what came off the truck */}
+              {own && ['approved', 'loading'].includes(po.status) && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<PackagePlus className="h-3.5 w-3.5" />}
+                  onClick={() => nav(`/inventory/receive?po=${po.id}`)}
+                >
+                  استلام البضاعة
                 </Button>
               )}
             </>
@@ -404,7 +456,7 @@ export default function PurchaseOrders() {
               <KV k="التاريخ" v={fmtDate(po.date)} />
               <KV k="الوصول المتوقع" v={fmtDate(po.expectedDate)} />
               <KV k="شرط التسليم" v={po.incoterm} />
-              <KV k="الدفع" v={po.paymentTerms} />
+              <KV k="الدفع" v={po.paymentTerms || '—'} />
               <KV k="سعر الصرف" v={money(po.rate)} />
               <KV k="اعتمده" v={po.approvedBy ?? '—'} />
             </div>

@@ -24,6 +24,15 @@ export const diffDays = (a: string, b: string) => Math.round((parse(a).getTime()
 export const daysFromToday = (s: string) => diffDays(s, TODAY);
 export const weekday = (s: string) => parse(s).getDay(); // 5 = Friday
 export const monthKey = (s: string) => s.slice(0, 7);
+export const monthStart = (month: string) => `${month}-01`;
+export const monthEnd = (month: string) => {
+  const [y, m] = month.split('-').map(Number);
+  return iso(new Date(y, m, 0));
+};
+export const addMonths = (month: string, n: number) => {
+  const [y, m] = month.split('-').map(Number);
+  return monthKey(iso(new Date(y, m - 1 + n, 1)));
+};
 export const yearOf = (s: string) => Number(s.slice(0, 4));
 
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];

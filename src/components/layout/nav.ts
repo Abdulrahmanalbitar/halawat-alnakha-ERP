@@ -12,6 +12,7 @@ import {
   BarChart3,
   Sparkles,
   Settings,
+  FileSpreadsheet,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -60,6 +61,8 @@ export const NAV: NavGroup[] = [
       { to: '/inventory/warehouse', label: 'خريطة المستودع' },
       { to: '/inventory/movements', label: 'حركة المخزون' },
       { to: '/inventory/stocktake', label: 'الجرد' },
+      { to: '/inventory/turnover', label: 'الدوران وحد التنبيه' },
+      { to: '/inventory/receive', label: 'استلام بضاعة' },
     ],
   },
   {
@@ -74,13 +77,25 @@ export const NAV: NavGroup[] = [
       { to: '/sales/promotions', label: 'العروض والأسعار' },
     ],
   },
-  { key: 'cust', label: 'العملاء والذمم', icon: Users, to: '/customers' },
+  {
+    key: 'cust',
+    label: 'العملاء والذمم',
+    icon: Users,
+    items: [
+      { to: '/customers', label: 'كل العملاء' },
+      { to: '/customers/leads', label: 'العملاء المحتملون' },
+      { to: '/customers/branches', label: 'معارض العملاء وفروعهم' },
+      { to: '/customers/collection', label: 'التحصيل والتذكير' },
+    ],
+  },
   {
     key: 'dist',
     label: 'التوزيع والمناديب',
     icon: MapPinned,
     items: [
       { to: '/distribution', label: 'المناديب مباشر' },
+      { to: '/distribution/plan', label: 'خطة المبيعات والأهداف' },
+      { to: '/distribution/visits', label: 'الزيارات والمتابعة' },
       { to: '/distribution/fleet', label: 'الأسطول' },
     ],
   },
@@ -112,6 +127,7 @@ export const NAV: NavGroup[] = [
   { key: 'comp', label: 'الامتثال والوثائق', icon: ShieldCheck, to: '/compliance' },
   { key: 'rep', label: 'التقارير', icon: BarChart3, to: '/reports' },
   { key: 'ai', label: 'المساعد الذكي', icon: Sparkles, to: '/assistant' },
+  { key: 'imp', label: 'استيراد من إكسل', icon: FileSpreadsheet, to: '/import' },
   { key: 'set', label: 'الإعدادات والصلاحيات', icon: Settings, to: '/settings' },
 ];
 export const ALL_PAGES = NAV.flatMap(g =>

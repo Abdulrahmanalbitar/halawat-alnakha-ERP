@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { AlertTriangle, Fuel, Gauge, Snowflake, Wrench } from 'lucide-react';
+import { AlertTriangle, Fuel, Gauge, Plus, Snowflake, Wrench } from 'lucide-react';
 import type { Vehicle } from '../../data/types';
 import { useDB } from '../../data/store';
 import {
   Avatar,
   Badge,
+  Button,
   Card,
   CardHeader,
   cn,
   Drawer,
+  Empty,
   KV,
   PageHeader,
   Progress,
@@ -21,6 +23,7 @@ import { docExpiry, repMap } from '../../lib/selectors';
 import { TODAY, addDays, fmtDate, fmtDateShort } from '../../lib/dates';
 import { money0, num, pct } from '../../lib/format';
 import { arDays } from '../../lib/ar';
+import { VehicleForm } from './VehicleForm';
 
 const ST = {
   active: { l: 'يعمل', t: 'ok' },
@@ -33,7 +36,9 @@ const DOCS = [
   ['inspectionExpiry', 'الفحص الدوري'],
   ['opCardExpiry', 'كرت التشغيل'],
 ] as const;
-const docs = (v: Vehicle) => DOCS.map(([k, l]) => ({ l, date: v[k], ...docExpiry({ expiryDate: v[k] }) }));
+const docs = (v: Vehicle) => DOCS.filter(([k]) => v[k]).map(([k, l]) => ({ l, date: v[k], ...docExpiry({ expiryDate: v[k] }) }));
+/** Kilometres to the next service, when both readings are known. */
+const toService = (v: Vehicle) => (v.nextServiceKm && v.odometer ? v.nextServiceKm - v.odometer : undefined);
 
 function VehicleArt({ v }: { v: Vehicle }) {
   const kind = v.type.includes('رافعة') ? 'lift' : v.type.includes('إدارية') ? 'car' : v.type.includes('دينا') ? 'truck' : 'van',
@@ -126,8 +131,10 @@ export default function Fleet() {
   const db = useDB(),
     rm = repMap(db);
   const [f, setF] = useState<'all' | 'alert'>('all'),
-    [open, setOpen] = useState<Vehicle | null>(null);
-  const alert = (v: Vehicle) => docs(v).some(d => d.days <= 30) || v.nextServiceKm - v.odometer < 1000;
+    [sel, setOpen] = useState<string | null>(null),
+    [form, setForm] = useState<Vehicle | true | null>(null);
+  const open = db.vehicles.find(v => v.id === sel);
+  const alert = (v: Vehicle) => docs(v).some(d => d.days <= 30) || (toService(v) ?? 1000) < 1000;
   const m0 = addDays(TODAY, -30),
     fuel = db.vehicles.map(v => ({
       v,
@@ -142,17 +149,42 @@ export default function Fleet() {
         title="الأسطول"
         sub="الوثائق والصيانة والوقود لكل مركبة"
         actions={
-          <Segmented
-            value={f}
-            onChange={setF}
-            items={[
-              { value: 'all', label: 'الكل' },
-              { value: 'alert', label: `تحتاج متابعة (${db.vehicles.filter(alert).length})` },
-            ]}
-          />
+          <>
+            {db.vehicles.length > 0 && (
+              <Segmented
+                value={f}
+                onChange={setF}
+                items={[
+                  { value: 'all', label: 'الكل' },
+                  { value: 'alert', label: `تحتاج متابعة (${db.vehicles.filter(alert).length})` },
+                ]}
+              />
+            )}
+            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+              مركبة
+            </Button>
+          </>
         }
       />
-      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+      {!db.vehicles.length && (
+        <Card>
+          <Empty
+            title="لا توجد مركبات بعد"
+            sub="أضف سيارات التوزيع ليصلك تنبيه قبل انتهاء الاستمارة والتأمين والفحص وكرت التشغيل"
+            action={
+              <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+                إضافة مركبة
+              </Button>
+            }
+          />
+        </Card>
+      )}
+      <div
+        className={cn(
+          'mb-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]',
+          !db.vehicles.length && 'hidden',
+        )}
+      >
         <Card className="grid grid-cols-2 content-center gap-5">
           <Stat
             label="المركبات"
@@ -171,11 +203,12 @@ export default function Fleet() {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {rows.map(v => {
           const r = v.assignedTo ? rm.get(v.assignedTo) : undefined,
-            left = v.nextServiceKm - v.odometer;
+            left = toService(v),
+            log = v.fuelLog.length > 0;
           return (
             <button
               key={v.id}
-              onClick={() => setOpen(v)}
+              onClick={() => setOpen(v.id)}
               className="rounded-2xl border border-line bg-white p-4 text-right hover:shadow-card"
             >
               <div className="flex items-start justify-between">
@@ -207,22 +240,24 @@ export default function Fleet() {
                     <Fuel className="h-3 w-3" />
                     الوقود
                   </span>
-                  <b className="text-sm text-ink">{pct(v.fuelPct, 0)}</b>
-                  <Progress height={3} className="mt-1" value={v.fuelPct} tone={v.fuelPct < 0.25 ? 'bad' : 'plum'} />
+                  <b className="text-sm text-ink">{log ? pct(v.fuelPct, 0) : '—'}</b>
+                  {log && <Progress height={3} className="mt-1" value={v.fuelPct} tone={v.fuelPct < 0.25 ? 'bad' : 'plum'} />}
                 </div>
                 <div>
                   <span className="flex items-center gap-1">
                     <Gauge className="h-3 w-3" />
                     العداد
                   </span>
-                  <b className="text-sm text-ink">{num(v.odometer)}</b>
+                  <b className="text-sm text-ink">{v.odometer ? num(v.odometer) : '—'}</b>
                 </div>
                 <div>
                   <span className="flex items-center gap-1">
                     <Wrench className="h-3 w-3" />
                     الصيانة بعد
                   </span>
-                  <b className={cn('text-sm', left < 1000 ? 'text-bad' : 'text-ink')}>{num(left)} كم</b>
+                  <b className={cn('text-sm', left !== undefined && left < 1000 ? 'text-bad' : 'text-ink')}>
+                    {left === undefined ? '—' : `${num(left)} كم`}
+                  </b>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
@@ -244,10 +279,17 @@ export default function Fleet() {
         })}
       </div>
       {open && (
-        <Drawer open onClose={() => setOpen(null)} title={open.model} sub={open.plate}>
+        <Drawer
+          open
+          onClose={() => setOpen(null)}
+          title={open.model}
+          sub={open.plate}
+          footer={<Button onClick={() => setForm(open)}>تعديل البيانات</Button>}
+        >
           <VehicleArt v={open} />
           <CardHeader className="mt-4" title="تواريخ الوثائق" />
           <div className="divide-y divide-line text-sm">
+            {!docs(open).length && <div className="py-2 text-ink-3">لم تُسجل تواريخ بعد، أضفها من زر التعديل</div>}
             {docs(open).map(d => (
               <KV
                 key={d.l}
@@ -263,6 +305,7 @@ export default function Fleet() {
           </div>
           <CardHeader className="mt-5" title="سجل الصيانة" />
           <div className="divide-y divide-line">
+            {!open.maintenance.length && <div className="py-2 text-sm text-ink-3">لا توجد صيانة مسجلة</div>}
             {open.maintenance
               .slice()
               .reverse()
@@ -281,15 +324,20 @@ export default function Fleet() {
                 </div>
               ))}
           </div>
-          <CardHeader className="mt-5" title="آخر تعبئات الوقود (لتر)" />
-          <HBars
-            rows={open.fuelLog
-              .slice(-6)
-              .reverse()
-              .map(x => ({ label: fmtDateShort(x.date), value: x.liters, sub: `${money0(x.cost)} ر.س` }))}
-          />
+          {open.fuelLog.length > 0 && (
+            <>
+              <CardHeader className="mt-5" title="آخر تعبئات الوقود (لتر)" />
+              <HBars
+                rows={open.fuelLog
+                  .slice(-6)
+                  .reverse()
+                  .map(x => ({ label: fmtDateShort(x.date), value: x.liters, sub: `${money0(x.cost)} ر.س` }))}
+              />
+            </>
+          )}
         </Drawer>
       )}
+      {form && <VehicleForm vehicle={form === true ? undefined : form} onClose={() => setForm(null)} />}
     </div>
   );
 }

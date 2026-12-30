@@ -1,11 +1,16 @@
 import { arDays } from '../lib/ar';
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Download, Printer } from 'lucide-react';
+import { Banknote, Download, Printer } from 'lucide-react';
 import type { Batch, BatchStatus, Product } from '../data/types';
+import { ACC } from '../data/engine';
+import { useDB } from '../data/store';
 import { ProductIcon } from './brand';
-import { Badge, Button, type Tone } from './ui';
-import { BUCKET_TONE, expiryInfo } from '../lib/selectors';
+import { Badge, Button, Select, type Tone } from './ui';
+import { bankAccounts } from '../lib/accounts';
+import { barcodeBits } from '../lib/barcode';
+import { BUCKET_TONE, accountMap, balances, expiryInfo } from '../lib/selectors';
+import { money0 } from '../lib/format';
 import { fmtDate, fmtHijri } from '../lib/dates';
 import { downloadCSV, printPage } from '../lib/export';
 
@@ -56,13 +61,13 @@ export function CsvButton({
   rows: () => (string | number | undefined | null)[][];
 }) {
   return (
-    <Button icon={<Download className="h-4 w-4" />} onClick={() => downloadCSV(name, header, rows())}>
+    <Button className="no-print" icon={<Download className="h-4 w-4" />} onClick={() => downloadCSV(name, header, rows())}>
       تصدير Excel
     </Button>
   );
 }
 export const PrintButton = ({ label = 'طباعة' }: { label?: string }) => (
-  <Button icon={<Printer className="h-4 w-4" />} onClick={printPage}>
+  <Button className="no-print" icon={<Printer className="h-4 w-4" />} onClick={printPage}>
     {label}
   </Button>
 );
@@ -90,27 +95,48 @@ export function QR({ text, size = 96 }: { text: string; size?: number }) {
   );
 }
 
-const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
-const PAR = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
-/** EAN-13 barcode drawn from its first 12 digits (the check digit is recomputed). */
+/** The barcode on the pack, or the company's own item number when there is none. */
 export function Barcode({ code, height = 48, scale = 1.5 }: { code: string; height?: number; scale?: number }) {
-  const d = code.replace(/\D/g, '').padStart(12, '0').slice(0, 12).split('').map(Number);
-  const chk = (10 - (d.reduce((s, x, i) => s + x * (i % 2 ? 3 : 1), 0) % 10)) % 10;
-  const all = [...d, chk];
-  const inv = (s: string) => s.replace(/[01]/g, c => (c === '0' ? '1' : '0'));
-  let bits = '101';
-  for (let i = 1; i <= 6; i++) bits += PAR[all[0]][i - 1] === 'L' ? L[all[i]] : inv(L[all[i]]).split('').reverse().join('');
-  bits += '01010';
-  for (let i = 7; i <= 12; i++) bits += inv(L[all[i]]);
-  bits += '101';
+  const bits = barcodeBits(code);
+  if (!bits) return null;
   return (
     <div className="inline-flex flex-col items-center" dir="ltr">
-      <svg width={bits.length * scale} height={height} shapeRendering="crispEdges">
-        {bits
-          .split('')
-          .map((b, i) => b === '1' && <rect key={i} x={i * scale} y={0} width={scale} height={height} fill="#1E1A21" />)}
+      <svg width={bits.length * scale} height={height} shapeRendering="crispEdges" role="img" aria-label={`باركود ${code}`}>
+        {[...bits].map((b, i) => b === '1' && <rect key={i} x={i * scale} y={0} width={scale} height={height} fill="#1E1A21" />)}
       </svg>
-      <span className="mt-1 text-[10px] tracking-[0.2em] tabular-nums text-ink-2">{all.join('')}</span>
+      <span className="mt-1 text-[10px] tracking-[0.2em] tabular-nums text-ink-2">{code}</span>
     </div>
+  );
+}
+
+/** Pays one amount from a bank account or the cash box, and does not let it go below zero. */
+export function PayButton({ amount, label, onPay }: { amount: number; label: string; onPay: (account: string) => void }) {
+  const db = useDB(),
+    am = accountMap(db),
+    bal = balances(db),
+    codes = [...bankAccounts(db).map(a => a.code), ACC.cash],
+    has = (code: string) => (bal.get(code) ?? 0) + 0.005 >= amount;
+  const [pick, setPick] = useState(''),
+    from = pick || (codes.find(has) ?? codes[0]),
+    ok = has(from);
+  return (
+    <>
+      <Select
+        className={`!h-8 !w-60 ${ok ? '' : '!border-bad'}`}
+        aria-label="الصرف من"
+        title={ok ? undefined : 'الرصيد لا يكفي'}
+        value={from}
+        onChange={e => setPick(e.target.value)}
+      >
+        {codes.map(a => (
+          <option key={a} value={a}>
+            {am.get(a)!.name} ({money0(bal.get(a) ?? 0)})
+          </option>
+        ))}
+      </Select>
+      <Button variant="primary" icon={<Banknote className="h-4 w-4" />} disabled={!ok} onClick={() => onPay(from)}>
+        {ok ? label : 'الرصيد لا يكفي'}
+      </Button>
+    </>
   );
 }

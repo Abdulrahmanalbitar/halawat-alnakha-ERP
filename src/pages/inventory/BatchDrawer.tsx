@@ -1,4 +1,3 @@
-import { arDays } from '../../lib/ar';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -31,9 +30,11 @@ import {
 } from '../../components/ui';
 import { BATCH_STATUS, Barcode, daysText, ProductCell, QR } from '../../components/common';
 import { Logo } from '../../components/brand';
-import { BUCKET_TONE, customerMap, expiryInfo, productMap, supplierMap, velocity } from '../../lib/selectors';
+import { BUCKET_TONE, customerMap, expiryInfo, madeOn, productMap, velocity } from '../../lib/selectors';
 import { TODAY, addDays, fmtDate, fmtHijri } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
+import { arCartons, arCustomers, arDays, arInvoices } from '../../lib/ar';
+import { batchOrigin, batchSupplier } from '../../lib/stock';
 import { leftoverAtExpiry, whoReceived } from './shared';
 import { printPage } from '../../lib/export';
 
@@ -70,7 +71,7 @@ export function PromoModal({ batch, onClose }: { batch: Batch; onClose: () => vo
                 to: addDays(TODAY, Number(days)),
                 target,
                 status: 'active',
-                soldCartons: 0,
+                replies: [],
                 reason: `قرب انتهاء الدفعة ${batch.lot}`,
               });
               if (r.ok) onClose();
@@ -166,8 +167,71 @@ export function DisposeModal({ batch, onClose }: { batch: Batch; onClose: () => 
     </Modal>
   );
 }
+/** Fixes a date that was typed wrong. The reason and the old date go to the activity log. */
+function DatesModal({ batch, onClose }: { batch: Batch; onClose: () => void }) {
+  const db = useDB(),
+    act = useAct();
+  const p = productMap(db).get(batch.productId)!,
+    got = whoReceived(db, batch.id);
+  const [made, setMade] = useState(batch.productionUnknown ? '' : batch.productionDate),
+    [exp, setExp] = useState(batch.expiryDate),
+    [reason, setReason] = useState('');
+  const bad = !!made && !!exp && made >= exp,
+    same = exp === batch.expiryDate && made === (batch.productionUnknown ? '' : batch.productionDate);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="تصحيح تواريخ الدفعة"
+      sub={`${p.name} · الدفعة ${batch.lot}`}
+      width={480}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button
+            variant="primary"
+            disabled={!exp || bad || same || !reason.trim() || made > TODAY}
+            onClick={() =>
+              act('batchDates', { id: batch.id, expiryDate: exp, productionDate: made || undefined, reason }).ok && onClose()
+            }
+          >
+            حفظ التصحيح
+          </Button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3">
+        <Field
+          label="تاريخ الإنتاج"
+          hint={made ? undefined : 'اتركه فارغاً إذا لم يكن على الكرتونة'}
+          error={bad ? 'يجب أن يسبق الانتهاء' : made > TODAY ? 'لم يأت بعد' : undefined}
+        >
+          <Input type="date" max={TODAY} value={made} onChange={e => setMade(e.target.value)} />
+        </Field>
+        <Field label="تاريخ الانتهاء" hint={exp && exp <= TODAY ? 'منتهية: لن تُباع' : undefined}>
+          <Input type="date" value={exp} onChange={e => setExp(e.target.value)} />
+        </Field>
+        <Field label="سبب التصحيح" className="col-span-2">
+          <Input
+            value={reason}
+            onChange={e => setReason(e.target.value)}
+            placeholder="مثال: خطأ في الإدخال، التاريخ من الكرتونة"
+          />
+        </Field>
+      </div>
+      {got.length > 0 && (
+        <div className="mt-3 rounded-xl bg-warn-bg px-3 py-2 text-xs leading-5 text-warn">
+          خرج من هذه الدفعة {arCartons(got.reduce((a, x) => a + x.qty, 0))} إلى {arCustomers(got.length, 'of')}. أبلغهم بالتاريخ
+          الصحيح من صفحة التتبع.
+        </div>
+      )}
+    </Modal>
+  );
+}
 export function LabelModal({ batch, onClose }: { batch: Batch; onClose: () => void }) {
-  const p = productMap(useDB()).get(batch.productId)!;
+  const db = useDB(),
+    p = productMap(db).get(batch.productId)!,
+    from = batchSupplier(db, batch)?.country;
   return (
     <Modal
       open
@@ -200,16 +264,14 @@ export function LabelModal({ batch, onClose }: { batch: Batch; onClose: () => vo
           <span>
             العبوة: <b>{p.pack}</b>
           </span>
-          <span>
-            الإنتاج: <b className="num">{batch.productionDate}</b>
-          </span>
+          <span>الإنتاج: {batch.productionUnknown ? <b>غير مسجل</b> : <b className="num">{batch.productionDate}</b>}</span>
           <span className="text-sm font-bold">
             الانتهاء: <span className="num">{batch.expiryDate}</span>
           </span>
-          <span className="col-span-2">بلد المنشأ: الجمهورية العربية السورية · الحفظ: {p.storage}</span>
+          <span className="col-span-2">{[from && `بلد المنشأ: ${from}`, `الحفظ: ${p.storage}`].filter(Boolean).join(' · ')}</span>
         </div>
         <div className="mt-3 flex justify-center">
-          <Barcode code={p.barcode} />
+          <Barcode code={p.barcode || p.id} />
         </div>
       </div>
     </Modal>
@@ -230,12 +292,13 @@ export function BatchDrawer({
     act = useAct(),
     nav = useNavigate();
   const [tab, setTab] = useState<'info' | 'trace'>(initialTab);
-  const [m, setM] = useState<'' | 'promo' | 'dispose' | 'label'>('');
+  const [m, setM] = useState<'' | 'promo' | 'dispose' | 'label' | 'dates'>('');
   const p = productMap(db).get(batch.productId)!,
     e = expiryInfo(batch),
     st = BATCH_STATUS[batch.status];
   const ship = db.shipments.find(s => s.id === batch.shipmentId),
-    sup = supplierMap(db).get(p.supplierId);
+    origin = batchOrigin(batch.shipmentId),
+    sup = batchSupplier(db, batch);
   const got = whoReceived(db, batch.id),
     left = leftoverAtExpiry(db).get(batch.id) ?? 0,
     v = velocity(db).get(p.id) ?? 0;
@@ -323,9 +386,19 @@ export function BatchDrawer({
         </div>
         <Progress className="mt-3 !bg-white/70" value={e.consumed} tone={BUCKET_TONE[e.bucket] as 'bad'} height={8} />
         <div className="mt-1.5 flex justify-between text-2xs text-ink-3">
-          <span>الإنتاج {fmtDate(batch.productionDate)}</span>
+          <span>
+            الإنتاج {madeOn(batch)} ·{' '}
+            <button
+              type="button"
+              className="font-medium underline underline-offset-2 hover:text-ink"
+              onClick={() => setM('dates')}
+            >
+              تصحيح التواريخ
+            </button>
+          </span>
           <span>
             مضى {Math.round(e.consumed * 100)}% من {arDays(e.shelfDays)}
+            {batch.productionUnknown ? ' (تقدير)' : ''}
           </span>
         </div>
       </div>
@@ -376,8 +449,8 @@ export function BatchDrawer({
               <KV k="التكلفة الواصلة للكرتونة" v={`${money(batch.unitCost)} ر.س`} />
               <KV k="سعر الجملة" v={`${money(p.priceWholesale)} ر.س`} />
               <KV k="ظروف التخزين" v={p.storage} />
-              <KV k="تسجيل الغذاء والدواء" v={<span className="num">{p.sfdaReg}</span>} />
-              <KV k="شهادة الحلال" v={<span className="num">{p.halalCert}</span>} />
+              <KV k="تسجيل الغذاء والدواء" v={<span className="num">{p.sfdaReg || '—'}</span>} />
+              <KV k="شهادة الحلال" v={<span className="num">{p.halalCert || '—'}</span>} />
             </div>
           </Section>
         </div>
@@ -387,15 +460,17 @@ export function BatchDrawer({
             {[
               {
                 i: <Factory className="h-3.5 w-3.5" />,
-                t: sup?.name,
-                s: `إنتاج ${fmtDate(batch.productionDate)} · ${sup?.city}، ${sup?.country}`,
+                t: sup?.name ?? 'المصنع غير محدد',
+                s: [`الإنتاج: ${madeOn(batch)}`, sup && [sup.city, sup.country].filter(Boolean).join('، ')]
+                  .filter(Boolean)
+                  .join(' · '),
                 go: '/purchasing/suppliers',
               },
               {
                 i: <Truck className="h-3.5 w-3.5" />,
-                t: `الشحنة ${batch.shipmentId}`,
+                t: ship ? `الشحنة ${origin.label}` : origin.label,
                 s: ship ? `غادرت ${fmtDate(ship.departDate)} · بيان جمركي ${ship.declarationNo ?? '—'}` : '',
-                go: `/shipments/${batch.shipmentId}`,
+                go: origin.to,
               },
               {
                 i: <WhIcon className="h-3.5 w-3.5" />,
@@ -404,11 +479,16 @@ export function BatchDrawer({
                 go: '/inventory/warehouse',
               },
             ].map(x => (
-              <button key={x.t} onClick={() => nav(x.go)} className="relative block w-full text-right">
+              <button
+                key={x.t}
+                disabled={!x.go}
+                onClick={() => x.go && nav(x.go)}
+                className="group relative block w-full text-right"
+              >
                 <span className="absolute -start-9 flex h-7 w-7 items-center justify-center rounded-full bg-plum-50 text-plum-800">
                   {x.i}
                 </span>
-                <div className="text-sm font-semibold hover:underline">{x.t}</div>
+                <div className="text-sm font-semibold group-enabled:hover:underline">{x.t}</div>
                 <div className="text-xs text-ink-3">{x.s}</div>
               </button>
             ))}
@@ -417,7 +497,7 @@ export function BatchDrawer({
                 <Users className="h-3.5 w-3.5" />
               </span>
               <div className="text-sm font-semibold">
-                {got.length} عميل استلموا {num(soldQty)} كرتونة
+                {got.length ? `وصل منها ${arCartons(soldQty)} إلى ${arCustomers(got.length, 'of')}` : 'لم تصل لأي عميل بعد'}
               </div>
               {batch.status === 'recalled' && (
                 <div className="mt-1 rounded-lg bg-bad-bg px-2 py-1.5 text-xs text-bad">
@@ -438,7 +518,7 @@ export function BatchDrawer({
                   <span>
                     <span className="font-medium">{c.name}</span>
                     <span className="ms-2 text-2xs text-ink-3">
-                      {c.district} · {g.invoices.length} فاتورة · آخرها {fmtDate(g.last)}
+                      {c.district || c.city} · {arInvoices(g.invoices.length)} · آخرها {fmtDate(g.last)}
                     </span>
                   </span>
                   <b className="tabular-nums">{num(g.qty)}</b>
@@ -452,6 +532,7 @@ export function BatchDrawer({
       {m === 'promo' && <PromoModal batch={batch} onClose={() => setM('')} />}
       {m === 'dispose' && <DisposeModal batch={batch} onClose={() => setM('')} />}
       {m === 'label' && <LabelModal batch={batch} onClose={() => setM('')} />}
+      {m === 'dates' && <DatesModal batch={batch} onClose={() => setM('')} />}
     </Drawer>
   );
 }

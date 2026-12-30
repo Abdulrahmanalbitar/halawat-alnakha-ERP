@@ -113,15 +113,29 @@ body {
   tfoot {
     display: table-row-group;
   }
-  .print-wide {
+  /* A screen that is no paper of its own prints on its side too, so its tables keep all their columns. */
+  .print-wide,
+  main:not(:has(.print-sheet)) {
     page: wide;
   }
   .print-receipt {
     page: receipt;
   }
-  /* Goes away with the demo data: until then no printed paper may pass for a real document. */
-  .print-sheet::after {
-    content: 'نسخة عرض ببيانات تجريبية، لا يُعتد بهذا المستند';
+  /* Lists are packed closer on paper than on the screen. */
+  .print-wide td {
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  /* Goes away with the demo data: until then no printed paper may pass for a real document. Lists carry it under
+     their title (PrintSheet) and documents at the end. */
+  :root {
+    --paper-note: 'نسخة عرض ببيانات تجريبية، لا يُعتد بهذا المستند';
+  }
+  :root[data-mode='company'] {
+    --paper-note: 'صادر من النسخة التجريبية للنظام قبل الربط مع هيئة الزكاة والضريبة والجمارك';
+  }
+  .print-sheet:not(.print-titled)::after {
+    content: var(--paper-note);
     display: block;
     margin-top: 10px;
     padding-top: 6px;
@@ -129,6 +143,9 @@ body {
     text-align: center;
     font-size: 10px;
     color: #6b6570;
+  }
+  .print-note::before {
+    content: var(--paper-note);
   }
   * {
     -webkit-print-color-adjust: exact;

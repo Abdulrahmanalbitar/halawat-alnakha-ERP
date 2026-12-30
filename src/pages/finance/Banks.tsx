@@ -1,6 +1,6 @@
 import { arDays } from '../../lib/ar';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeftRight,
   Banknote,
@@ -8,10 +8,12 @@ import {
   CheckCheck,
   CreditCard,
   FileCheck2,
+  Flag,
   Link2,
   Sparkles,
   UsersRound,
 } from 'lucide-react';
+import type { Voucher } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import { ACC } from '../../data/engine';
 import {
@@ -21,6 +23,7 @@ import {
   CardHeader,
   cn,
   DataTable,
+  Empty,
   Field,
   Modal,
   NumberInput,
@@ -29,20 +32,20 @@ import {
   Tabs,
 } from '../../components/ui';
 import { Sparkline } from '../../components/charts';
+import { bankAccounts } from '../../lib/accounts';
 import { accountMap, balances, cashPosition, custBalances, customerMap } from '../../lib/selectors';
 import { TODAY, addDays, daysFromToday, fmtDate, fmtDateShort } from '../../lib/dates';
 import { money, money0 } from '../../lib/format';
 import { r2 } from '../../lib/num';
+import { ChequeActions, ChequeBadge } from './Cheque';
+import { OpeningBalances } from './OpeningBalances';
 
 const ICON: Record<string, typeof Banknote> = {
   [ACC.cash]: Banknote,
   [ACC.repCash]: UsersRound,
-  [ACC.bankNcb]: Building2,
-  [ACC.bankRajhi]: Building2,
   [ACC.cheques]: FileCheck2,
   [ACC.mada]: CreditCard,
 };
-const BANKS = [ACC.bankNcb, ACC.bankRajhi];
 export default function Banks() {
   const db = useDB(),
     act = useAct(),
@@ -50,9 +53,11 @@ export default function Banks() {
     am = accountMap(db),
     pos = cashPosition(db),
     bal = balances(db),
-    cm = customerMap(db);
-  const [tab, setTab] = useState<'recon' | 'cheques'>('recon'),
-    [bank, setBank] = useState<string>(ACC.bankNcb),
+    cm = customerMap(db),
+    own = db.mode === 'company',
+    [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'cheques' ? 'cheques' : 'recon';
+  const [bank, setBank] = useState<string>(ACC.bankNcb),
     [tr, setTr] = useState(false);
   const [f, setF] = useState<string>(ACC.cash),
     [t, setT] = useState<string>(ACC.bankNcb),
@@ -87,7 +92,8 @@ export default function Banks() {
         .reverse(),
     [db, bank, from],
   );
-  // Bank feed is simulated here: everything in the books except today's entries, plus two lines the books do not have yet.
+  // The demo plays a bank feed: everything in the books except today's entries, plus two lines the books do not have yet. A company
+  // types the balance of its real statement instead.
   const payer = [...custBalances(db)]
       .filter(([, v]) => v > 6000 && v < 30000)
       .map(([id]) => id)
@@ -95,8 +101,9 @@ export default function Banks() {
     pRef = 'TRF880142';
   const feeDone = db.journal.some(j => j.memo.includes(feeRef)),
     inDone = db.vouchers.some(v => v.ref === pRef);
-  const extra =
-    bank === ACC.bankNcb
+  const extra = own
+    ? []
+    : bank === ACC.bankNcb
       ? feeDone
         ? []
         : [{ id: 'x1', date: addDays(TODAY, -1), desc: `رسوم خدمات بنكية ${feeRef}`, v: -57.5, kind: 'fee' as const }]
@@ -114,15 +121,12 @@ export default function Banks() {
   const stmt = r2(
     (bal.get(bank) ?? 0) - book.filter(b => b.date === TODAY).reduce((s, b) => s + b.v, 0) + extra.reduce((s, x) => s + x.v, 0),
   );
+  const waiting = (v: Voucher) => v.chequeStatus === 'collecting' && v.kind === 'receipt';
   const chq = db.vouchers
     .filter(v => v.method === 'cheque')
     .slice()
-    .sort(
-      (a, b) =>
-        (a.chequeStatus === 'collecting' ? 0 : 1) - (b.chequeStatus === 'collecting' ? 0 : 1) ||
-        (a.chequeDue ?? '').localeCompare(b.chequeDue ?? ''),
-    );
-  const coll = chq.filter(v => v.chequeStatus === 'collecting' && v.kind === 'receipt');
+    .sort((a, b) => Number(waiting(b)) - Number(waiting(a)) || (a.chequeDue ?? '').localeCompare(b.chequeDue ?? ''));
+  const coll = chq.filter(waiting);
   return (
     <div>
       <PageHeader
@@ -130,14 +134,21 @@ export default function Banks() {
         title="البنوك والصندوق والشيكات"
         sub={`إجمالي السيولة ${money0(pos.total)} ر.س`}
         actions={
-          <Button variant="primary" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => setTr(true)}>
-            تحويل أو إيداع
-          </Button>
+          <>
+            {own && (
+              <Button icon={<Flag className="h-4 w-4" />} onClick={() => setParams({ open: '1' })}>
+                أرصدة البداية
+              </Button>
+            )}
+            <Button variant="primary" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => setTr(true)}>
+              تحويل أو إيداع
+            </Button>
+          </>
         }
       />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
         {pos.rows.map(r => {
-          const I = ICON[r.code];
+          const I = ICON[r.code] ?? Building2;
           return (
             <button
               key={r.code}
@@ -159,10 +170,10 @@ export default function Banks() {
       <Tabs
         className="mb-4"
         value={tab}
-        onChange={setTab}
+        onChange={x => setParams(x === 'cheques' ? { tab: x } : {}, { replace: true })}
         items={[
           { value: 'recon', label: 'المطابقة البنكية' },
-          { value: 'cheques', label: 'الشيكات', count: coll.length },
+          { value: 'cheques', label: 'الشيكات', count: coll.length || undefined },
         ]}
       />
       {tab === 'recon' ? (
@@ -170,15 +181,19 @@ export default function Banks() {
           <Card pad={false} className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
               <Select className="!h-9 !w-64" aria-label="البنك" value={bank} onChange={e => setBank(e.target.value)}>
-                {BANKS.map(b => (
-                  <option key={b} value={b}>
-                    {am.get(b)!.name}
+                {bankAccounts(db).map(b => (
+                  <option key={b.code} value={b.code}>
+                    {b.name}
                   </option>
                 ))}
               </Select>
-              <Badge tone={extra.length ? 'gold' : 'ok'} dot>
-                {extra.length ? `${extra.length} حركة تحتاج قراراً` : 'كل الحركات مطابقة'}
-              </Badge>
+              {own ? (
+                <span className="text-xs text-ink-3">حركة آخر 10 أيام في الدفاتر</span>
+              ) : (
+                <Badge tone={extra.length ? 'gold' : 'ok'} dot>
+                  {extra.length ? `${extra.length} حركة تحتاج قراراً` : 'كل الحركات مطابقة'}
+                </Badge>
+              )}
             </div>
             {extra.map(x => (
               <div key={x.id} className="border-b border-line bg-ai-bg/50 px-5 py-4">
@@ -234,7 +249,7 @@ export default function Banks() {
                   onClick={() => nav(`/finance/journal?je=${b.je}`)}
                   className="flex w-full items-center gap-3 border-b border-line/70 px-5 py-2.5 text-right text-sm hover:bg-canvas/60"
                 >
-                  {b.date === TODAY ? (
+                  {own ? null : b.date === TODAY ? (
                     <Badge>لم يظهر في الكشف بعد</Badge>
                   ) : (
                     <Badge tone="ok">
@@ -249,9 +264,11 @@ export default function Banks() {
                   </b>
                 </button>
               ))}
+              {!book.length && <Empty title="لا توجد حركة على هذا الحساب" sub="تظهر هنا التحويلات والشيكات وسندات الصرف" />}
             </div>
           </Card>
-          <Card>
+          {own && <StatementCheck key={bank} book={bal.get(bank) ?? 0} />}
+          <Card className={cn(own && 'hidden')}>
             <CardHeader title="ملخص المطابقة" sub="كشف البنك هنا محاكاة، ويُربط لاحقاً بالبنك أو بملف الكشف" />
             <div className="space-y-2.5 text-sm">
               {(
@@ -284,13 +301,14 @@ export default function Banks() {
       ) : (
         <DataTable
           rows={chq}
+          empty="لا توجد شيكات"
           rowKey={v => v.id}
           onRow={v => nav(`/finance/vouchers/${v.id}`)}
           pageSize={15}
           search={v => `${v.chequeNo} ${v.partyName}`}
           columns={[
             { key: 'n', header: 'رقم الشيك', cell: v => <span className="num font-semibold">{v.chequeNo}</span> },
-            { key: 'p', header: 'الساحب', cell: v => v.partyName },
+            { key: 'p', header: 'الطرف', cell: v => v.partyName },
             {
               key: 'b',
               header: 'البنك',
@@ -304,7 +322,7 @@ export default function Banks() {
                 return (
                   <span>
                     {fmtDate(v.chequeDue)}
-                    {v.chequeStatus === 'collecting' && (
+                    {waiting(v) && (
                       <Badge className="ms-2" tone={d <= 0 ? 'bad' : d <= 5 ? 'gold' : 'neutral'}>
                         {d <= 0 ? 'مستحق الآن' : `بعد ${arDays(d)}`}
                       </Badge>
@@ -318,27 +336,17 @@ export default function Banks() {
             {
               key: 's',
               header: 'الحالة',
-              cell: v => (
-                <Badge tone={v.chequeStatus === 'cleared' ? 'ok' : v.chequeStatus === 'bounced' ? 'bad' : 'gold'} dot>
-                  {v.chequeStatus === 'cleared' ? 'محصّل' : v.chequeStatus === 'bounced' ? 'مرتجع' : 'تحت التحصيل'}
-                </Badge>
-              ),
+              cell: v => <ChequeBadge v={v} />,
             },
             {
               key: 'x',
               header: '',
-              cell: v =>
-                v.chequeStatus === 'collecting' && v.kind === 'receipt' && v.status === 'posted' ? (
-                  <span onClick={e => e.stopPropagation()}>
-                    <Button size="sm" variant="soft" onClick={() => act('clearCheque', { id: v.id })}>
-                      تم التحصيل
-                    </Button>
-                  </span>
-                ) : null,
+              cell: v => waiting(v) && <ChequeActions v={v} size="sm" />,
             },
           ]}
         />
       )}
+      {params.get('open') && <OpeningBalances onClose={() => setParams({})} />}
       {tr && (
         <Modal
           open
@@ -380,7 +388,7 @@ export default function Banks() {
             ).map(([l, v, s]) => (
               <Field key={l} label={l}>
                 <Select value={v} onChange={e => s(e.target.value)}>
-                  {[ACC.cash, ACC.bankNcb, ACC.bankRajhi].map(c => (
+                  {[ACC.cash, ...bankAccounts(db).map(a => a.code)].map(c => (
                     <option key={c} value={c}>
                       {am.get(c)!.name} ({money0(bal.get(c) ?? 0)})
                     </option>
@@ -395,5 +403,34 @@ export default function Banks() {
         </Modal>
       )}
     </div>
+  );
+}
+
+/** Compares the books with the balance the bank shows, typed by hand until a statement can be read. */
+function StatementCheck({ book }: { book: number }) {
+  const [stmt, setStmt] = useState<number | ''>(''),
+    diff = r2(Number(stmt || 0) - book);
+  return (
+    <Card>
+      <CardHeader title="مطابقة مع كشف البنك" sub="اكتب الرصيد الظاهر في تطبيق البنك" />
+      <Field label="رصيد كشف البنك">
+        <NumberInput value={stmt} onValue={setStmt} placeholder="0.00" />
+      </Field>
+      <div className="mt-4 flex justify-between text-sm">
+        <span className="text-ink-3">الرصيد في الدفاتر</span>
+        <b className="tabular-nums" dir="ltr">
+          {money(book)}
+        </b>
+      </div>
+      {stmt !== '' && (
+        <div className={cn('mt-3 rounded-xl p-3 text-sm leading-6', diff ? 'bg-warn-bg text-warn' : 'bg-ok-bg text-ok')}>
+          {!diff
+            ? 'الرصيدان متطابقان'
+            : diff > 0
+              ? `في البنك زيادة ${money(diff)} ر.س: قبض أو تحويل لم يُسجل في النظام، أو شيك كتبناه ولم يُصرف بعد`
+              : `في البنك نقص ${money(-diff)} ر.س: رسوم أو صرف لم يُسجل في النظام`}
+        </div>
+      )}
+    </Card>
   );
 }

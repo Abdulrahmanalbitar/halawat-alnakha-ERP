@@ -26,6 +26,7 @@ import {
   batchMap,
   expiryInfo,
   expiryRows,
+  madeOn,
   productMap,
   repMap,
   type ExpiryBucket,
@@ -108,7 +109,7 @@ export default function ExpiryCenter() {
       key: 'pd',
       header: 'الإنتاج',
       hideSm: true,
-      cell: r => <span className="whitespace-nowrap text-ink-3">{fmtDate(r.b.productionDate)}</span>,
+      cell: r => <span className="whitespace-nowrap text-ink-3">{madeOn(r.b)}</span>,
       sort: r => r.b.productionDate,
     },
     {
@@ -209,7 +210,7 @@ export default function ExpiryCenter() {
                 r.p.name,
                 r.p.id,
                 r.b.lot,
-                r.b.productionDate,
+                r.b.productionUnknown ? '' : r.b.productionDate,
                 r.b.expiryDate,
                 r.days,
                 r.b.location,
@@ -397,6 +398,7 @@ export default function ExpiryCenter() {
             <DataTable
               rows={shown}
               columns={cols}
+              empty="لا توجد دفعات في هذه القائمة"
               rowKey={r => r.b.id}
               onRow={r => setOpenId(r.b.id)}
               initialSort={{ key: 'ed', dir: 1 }}
@@ -435,13 +437,14 @@ export default function ExpiryCenter() {
           {where === 'van' && (
             <DataTable
               rows={van}
+              empty="لا توجد بضاعة في سيارات المناديب"
               rowKey={x => x.v.repId + x.v.batchId}
               onRow={x => setOpenId(x.b.id)}
               search={x => `${x.p.name} ${x.b.lot} ${x.rep.name}`}
               columns={[
                 { key: 'p', header: 'الصنف', cell: x => <ProductCell p={x.p} sub={<span className="num">{x.b.lot}</span>} /> },
                 { key: 'r', header: 'المندوب', cell: x => x.rep.name, sort: x => x.rep.name },
-                { key: 'pd', header: 'الإنتاج', cell: x => fmtDate(x.b.productionDate) },
+                { key: 'pd', header: 'الإنتاج', cell: x => madeOn(x.b) },
                 {
                   key: 'ed',
                   header: 'تاريخ الانتهاء',
@@ -455,6 +458,7 @@ export default function ExpiryCenter() {
           {where === 'road' && (
             <DataTable
               rows={road}
+              empty="لا توجد بضاعة في الطريق"
               rowKey={x => x.ship + x.lot}
               search={x => `${pm.get(x.productId)!.name} ${x.lot} ${x.ship}`}
               columns={[

@@ -58,3 +58,28 @@ export async function saveFile(filename: string, data: string, type: string): Pr
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   return 'saved';
 }
+
+/** Puts a text on the clipboard. The older way still works in windows that block the new one. */
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const t = document.createElement('textarea');
+    t.value = text;
+    t.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(t);
+    t.select();
+    const ok = document.execCommand('copy');
+    t.remove();
+    return ok;
+  }
+}
+/** Lets the person choose a file and reads it as JSON. */
+export const readJSON = async (f: File): Promise<unknown> => {
+  try {
+    return JSON.parse(await f.text());
+  } catch {
+    return undefined;
+  }
+};

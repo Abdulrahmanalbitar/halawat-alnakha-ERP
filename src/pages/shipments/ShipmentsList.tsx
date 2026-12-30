@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDB } from '../../data/store';
-import { Badge, Card, DataTable, PageHeader, Progress, Segmented, Stat, type Column } from '../../components/ui';
+import { Badge, Card, DataTable, Empty, PageHeader, Progress, Segmented, Stat, type Column } from '../../components/ui';
 import type { Shipment } from '../../data/types';
 import { SHIP_STATUS } from './shared';
 import { landedCost } from '../../data/engine';
@@ -83,7 +83,7 @@ export default function ShipmentsList() {
       <Card className="mb-4 grid grid-cols-2 gap-6 md:grid-cols-5">
         <Stat label="شحنات نشطة" value={db.shipments.filter(s => s.status !== 'delivered').length} />
         <Stat label="مستلمة منذ البداية" value={done.length} />
-        <Stat label="متوسط مدة الرحلة" value={avgDays.toFixed(1)} unit="يوم" />
+        <Stat label="متوسط مدة الرحلة" value={done.length ? avgDays.toFixed(1) : '—'} unit={done.length ? 'يوم' : undefined} />
         <Stat
           label="كراتين في الطريق"
           value={num(db.shipments.filter(s => s.status !== 'delivered').reduce((a, s) => a + s.cartons, 0))}
@@ -101,6 +101,12 @@ export default function ShipmentsList() {
         onRow={s => nav(`/shipments/${s.id}`)}
         search={s => `${s.id} ${s.origin} ${s.truckSa.driver}`}
         searchPlaceholder="رقم الشحنة أو السائق..."
+        empty={
+          <Empty
+            title="لا توجد شحنات"
+            sub="يظهر هنا سجل كل شحنة من المصنع في سوريا حتى الاستلام في المستودع مع تكلفتها الواصلة"
+          />
+        }
       />
     </div>
   );

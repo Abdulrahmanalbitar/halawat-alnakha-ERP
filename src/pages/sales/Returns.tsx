@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useDB } from '../../data/store';
-import { Badge, Button, Card, CardHeader, DataTable, Modal, PageHeader, SearchInput, Stat } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, DataTable, Empty, Modal, PageHeader, SearchInput, Stat } from '../../components/ui';
 import { HBars } from '../../components/charts';
 import { customerMap, productMap } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
@@ -20,7 +20,8 @@ export default function Returns() {
     [inv, setInv] = useState<string | null>(null);
   const rows = db.creditNotes.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   const total = rows.reduce((s, r) => s + r.net, 0),
-    sales = db.invoices.reduce((s, i) => s + i.net, 0);
+    sales = db.invoices.reduce((s, i) => s + i.net, 0),
+    linked = db.mode === 'demo';
   const reasons = useMemo(() => {
     const m = new Map<string, number>();
     for (const r of db.creditNotes) m.set(r.reason, (m.get(r.reason) ?? 0) + r.net);
@@ -31,6 +32,7 @@ export default function Returns() {
       db.invoices
         .slice()
         .reverse()
+        .filter(i => !i.opening)
         .filter(i => !q || `${i.id} ${cm.get(i.customerId)?.name}`.includes(q))
         .slice(0, 12),
     [db, q, cm],
@@ -41,9 +43,16 @@ export default function Returns() {
       <PageHeader
         crumbs={['المبيعات', 'المرتجعات']}
         title="المرتجعات والإشعارات الدائنة"
-        sub="كل مرتجع مربوط بفاتورته ودفعته ويُرسل لزاتكا"
+        sub={
+          linked ? 'كل مرتجع مربوط بفاتورته ودفعته ويُرسل لزاتكا' : 'كل مرتجع مربوط بفاتورته ودفعته، ويعدّل رصيد العميل والمخزون'
+        }
         actions={
-          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setPick(true)}>
+          <Button
+            variant="primary"
+            icon={<Plus className="h-4 w-4" />}
+            disabled={!db.invoices.some(i => !i.opening)}
+            onClick={() => setPick(true)}
+          >
             مرتجع
           </Button>
         }
@@ -52,11 +61,15 @@ export default function Returns() {
         <Card className="grid grid-cols-3 content-center gap-3 sm:gap-6">
           <Stat label="إشعارات دائنة" value={rows.length} />
           <Stat label="قيمة المرتجع" value={money0(total)} unit="ر.س" />
-          <Stat label="نسبة المرتجع" value={pct(total / sales, 2)} hint="من صافي المبيعات" />
+          <Stat label="نسبة المرتجع" value={pct(sales ? total / sales : 0, 2)} hint="من صافي المبيعات" />
         </Card>
         <Card>
           <CardHeader title="أسباب الإرجاع" />
-          <HBars rows={reasons.map(([l, v]) => ({ label: l, value: Math.round(v), sub: 'ر.س' }))} />
+          {reasons.length ? (
+            <HBars rows={reasons.map(([l, v]) => ({ label: l, value: Math.round(v), sub: 'ر.س' }))} />
+          ) : (
+            <div className="py-4 text-sm text-ink-3">تظهر هنا أسباب الإرجاع مرتبة حسب قيمتها</div>
+          )}
         </Card>
       </div>
       <DataTable
@@ -64,6 +77,7 @@ export default function Returns() {
         rowKey={r => r.id}
         onRow={r => nav(`/sales/invoices/${r.invoiceId}`)}
         search={r => `${r.id} ${r.invoiceId} ${cm.get(r.customerId)?.name}`}
+        empty={<Empty title="لا توجد مرتجعات" sub="سجّل المرتجع من هنا أو من صفحة الفاتورة نفسها" />}
         columns={[
           { key: 'id', header: 'الإشعار', cell: r => <span className="num font-semibold">{r.id}</span> },
           { key: 'd', header: 'التاريخ', cell: r => fmtDate(r.date), sort: r => r.date },

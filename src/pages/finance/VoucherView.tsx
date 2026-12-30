@@ -17,11 +17,12 @@ import {
   Textarea,
   LinkButton,
 } from '../../components/ui';
-import { LogoMark } from '../../components/brand';
+import { PaperHead } from '../../components/print/PaperHead';
 import { accountMap } from '../../lib/selectors';
 import { fmtDate, fmtDateShort, fmtHijri } from '../../lib/dates';
 import { money } from '../../lib/format';
 import { tafqit } from '../../lib/tafqit';
+import { ChequeActions, ChequeBadge } from './Cheque';
 import { JLines, METHOD } from './shared';
 import { printPage } from '../../lib/export';
 
@@ -57,13 +58,18 @@ export default function VoucherView() {
               <ArrowRight className="h-4 w-4" />
             </IconButton>
             <span className="num">{v.id}</span>
-            <Badge tone={dead ? 'bad' : 'ok'} dot>
-              {dead ? 'ملغي بقيد عكسي' : 'مرحّل'}
-            </Badge>
+            {v.method === 'cheque' ? (
+              <ChequeBadge v={v} />
+            ) : (
+              <Badge tone={dead ? 'bad' : 'ok'} dot>
+                {dead ? 'ملغي بقيد عكسي' : 'مرحّل'}
+              </Badge>
+            )}
           </span>
         }
         actions={
           <>
+            <ChequeActions v={v} />
             {!dead && (
               <Button variant="danger" icon={<Ban className="h-4 w-4" />} onClick={() => setCancel(true)}>
                 إلغاء السند
@@ -86,21 +92,7 @@ export default function VoucherView() {
       />
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="print-sheet relative overflow-hidden rounded-2xl border border-line bg-white p-8 shadow-card">
-          <div className="flex items-start justify-between border-b-2 border-plum-800 pb-5">
-            <div className="flex items-center gap-3">
-              <LogoMark size={54} />
-              <div>
-                <div className="text-lg font-bold text-plum-800">{db.company.name}</div>
-                <div className="text-2xs text-ink-3">
-                  {db.company.address}، {db.company.city} · الرقم الضريبي <span className="num">{db.company.vatNo}</span>
-                </div>
-              </div>
-            </div>
-            <div className="text-left">
-              <div className="text-2xl font-bold">{R ? 'سند قبض' : 'سند صرف'}</div>
-              <div className="text-xs text-ink-3">{R ? 'Receipt Voucher' : 'Payment Voucher'}</div>
-            </div>
-          </div>
+          <PaperHead title={R ? 'سند قبض' : 'سند صرف'} en={R ? 'Receipt Voucher' : 'Payment Voucher'} />
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1 text-sm">
               <div>
@@ -196,7 +188,7 @@ export default function VoucherView() {
               dead ? 'text-bad' : 'text-ok',
             )}
           >
-            {dead ? 'ملغي' : R ? 'مقبوض' : 'مدفوع'}
+            {v.chequeStatus === 'bounced' ? 'شيك مرتجع' : dead ? 'ملغي' : R ? 'مقبوض' : 'مدفوع'}
           </div>
         </div>
         <div className="no-print space-y-4">
@@ -251,7 +243,7 @@ export default function VoucherView() {
           <div className="space-y-3">
             <Field label="السبب">
               <Select value={why} onChange={e => setWhy(e.target.value)}>
-                {['خطأ في المبلغ', 'خطأ في اسم الطرف', 'سند مكرر', 'شيك مرتجع'].map(x => (
+                {['خطأ في المبلغ', 'خطأ في اسم الطرف', 'سند مكرر'].map(x => (
                   <option key={x}>{x}</option>
                 ))}
               </Select>

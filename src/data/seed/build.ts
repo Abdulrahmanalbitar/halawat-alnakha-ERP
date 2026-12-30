@@ -10,28 +10,34 @@ import type {
   ComplianceDoc,
   Suggestion,
   AuditEntry,
-  PayrollRun,
   Attendance,
   StageKey,
 } from '../types';
-import { CHART } from './coa';
-import {
-  COMPANY,
-  PRODUCT_LIST,
-  DEMAND,
-  SUPPLIERS,
-  WAREHOUSES,
-  REPS,
-  VEHICLES,
-  EMPLOYEES,
-  USERS,
-  ROLES,
-  buildCustomers,
-} from './master';
+import { PRODUCT_LIST, DEMAND, SUPPLIERS, REPS, VEHICLES, EMPLOYEES, USERS, buildCustomers } from './master';
+import { PLAN_RULES, emptyDB } from './empty';
+import { buildSales } from './sales';
+import { offerLine } from '../../lib/offers';
+import { commissionBase, computePerf } from '../../lib/plan';
+import { staffDocs, vehicleDocs } from '../../lib/docs';
+import { onPayroll, payLine } from '../../lib/payroll';
 import { makeRng } from '../../lib/rng';
-import { D, TODAY, addDays, weekday, diffDays, monthKey, parse, iso, fmtDate, relDays } from '../../lib/dates';
+import {
+  D,
+  TODAY,
+  addDays,
+  weekday,
+  diffDays,
+  monthEnd,
+  monthKey,
+  monthStart,
+  parse,
+  iso,
+  fmtDate,
+  relDays,
+} from '../../lib/dates';
 import { routeKm, bestOrder } from '../../lib/route';
 import { r2, sumBy, pad } from '../../lib/num';
+import { priceFor } from '../../lib/customers';
 import {
   ACC,
   postJE,
@@ -48,11 +54,33 @@ import {
   stockOf,
   nextSeq,
   clearCheque,
+  postCommission,
+  payCommission,
   SYSTEM_USER,
   ledgerTotals,
 } from '../engine';
 
 const START = -120;
+/** Position in the customer list, age of the account in days, and whether its credit request is still under review. */
+const NEW_ACCOUNTS: [number, number, boolean?][] = [
+  [41, 96],
+  [44, 81],
+  [47, 67],
+  [51, 54],
+  [54, 45, true],
+  [56, 37],
+  [58, 26],
+  [60, 19, true],
+  [62, 12],
+  [65, 6],
+];
+/** Position in the customer list and the days since the customer stopped buying. */
+const QUIET: [number, number][] = [
+  [22, 47],
+  [31, 38],
+  [36, 34],
+  [49, 55],
+];
 const STAGES: { key: StageKey; label: string; place: string; h: number }[] = [
   { key: 'loading', label: 'التحميل في المصنع', place: 'حلب - المدينة الصناعية', h: 0 },
   { key: 'nasib', label: 'الوصول إلى معبر نصيب', place: 'الحدود السورية', h: 9 },
@@ -76,67 +104,24 @@ const SA_DRIVERS = ['مشعل الرويلي', 'نايف الشمري', 'بند�
 export function buildDB(): DB {
   const rng = makeRng(20261226);
   const db: DB = {
-    company: { ...COMPANY },
-    accounts: CHART.map(a => ({ ...a })),
-    journal: [],
+    ...emptyDB(),
     products: PRODUCT_LIST.map(p => ({ ...p })),
-    batches: [],
-    warehouses: WAREHOUSES,
-    moves: [],
-    stocktakes: [],
     suppliers: SUPPLIERS.map(s => ({ ...s })),
-    pos: [],
-    shipments: [],
-    customers: [],
-    invoices: [],
-    creditNotes: [],
-    quotes: [],
-    orders: [],
-    promotions: [],
-    vouchers: [],
-    bills: [],
     reps: REPS.map(r => ({ ...r })),
     vehicles: VEHICLES.map(v => ({ ...v, maintenance: [], fuelLog: [] })),
-    vanStock: [],
-    visits: [],
     employees: EMPLOYEES.map(e => ({ ...e })),
-    payroll: [],
-    attendance: [],
-    leaves: [],
-    compliance: [],
-    suggestions: [],
-    audit: [],
-    users: USERS,
-    roles: ROLES,
-    seq: {},
+    plan: { ...PLAN_RULES, goal: 1500000 },
+    users: USERS.map(u => ({ ...u })),
   };
-  db.accountIndex = new Set(db.accounts.filter(a => !a.isGroup).map(a => a.code));
-  db.customers = [
-    {
-      id: 'C-0001',
-      name: 'عميل نقدي (معرض المستودع)',
-      type: 'بقالة',
-      city: 'الرياض',
-      district: 'المنطقة الصناعية',
-      lat: 24.6,
-      lon: 46.79,
-      repId: '',
-      creditLimit: 0,
-      termsDays: 0,
-      phone: '—',
-      contact: '—',
-      priceList: 'retail',
-      minShelfPct: 20,
-      status: 'active',
-      since: D(-900),
-      visitDays: [],
-    },
-    ...buildCustomers(rng.next),
-  ];
+  db.customers.push(...buildCustomers(rng.next));
   // a late payer the assistant can flag from real figures
   Object.assign(
     db.customers.find(c => c.id === 'C-0017')!,
     { creditLimit: 30000, termsDays: 30, since: D(-410) },
+  );
+  // accounts opened during the period the seed covers: the sales plan counts them for the reps
+  NEW_ACCOUNTS.forEach(([i, days, review]) =>
+    Object.assign(db.customers[i], { since: D(-days), ...(review ? { status: 'review' } : {}) }),
   );
   const prodById = new Map(db.products.map(p => [p.id, p]));
 
@@ -414,13 +399,10 @@ export function buildDB(): DB {
   const shipEvents = ships.filter(x => x.s.departDate >= openDate);
   const lateCustomer = 'C-0017';
   const slowPayers = new Set(custs.filter((_, i) => i % 7 === 3).map(c => c.id));
+  const quietSince = new Map(QUIET.map(([i, days]) => [db.customers[i].id, D(-days)]));
   const lastPaid: Record<string, string> = {};
   const custOpen = new Map<string, number>();
 
-  function priceFor(c: Customer, pid: string) {
-    const p = prodById.get(pid)!;
-    return c.priceList === 'key' ? p.priceKey : c.priceList === 'retail' ? p.priceRetail : p.priceWholesale;
-  }
   function makeItems(c: Customer, date: string) {
     const big = c.type === 'هايبر ماركت' || c.type === 'جملة',
       mid = c.type === 'سوبرماركت' || c.id === lateCustomer;
@@ -434,19 +416,28 @@ export function buildDB(): DB {
           ids.map(i => DEMAND[i]),
         ),
       );
-    const items = [] as { productId: string; qty: number; price: number; discPct?: number }[];
+    const items: Parameters<typeof postInvoice>[1]['items'] = [];
     for (const pid of picked) {
       let qty = big ? rng.int(3, 12) : mid ? rng.int(2, 5) : rng.int(1, 3);
       const avail = stockOf(db, pid);
       if (avail < qty + 5) continue;
-      const promo = db.promotions.find(
-        pr => pr.status !== 'ended' && pr.productIds.includes(pid) && pr.from <= date && pr.to >= date,
-      );
-      if (promo) {
-        qty += rng.int(1, 3);
-        promo.soldCartons += qty;
+      const promo = db.promotions.find(pr => pr.productIds.includes(pid) && pr.from <= date && pr.to >= date);
+      if (!promo) {
+        items.push({ productId: pid, qty, price: priceFor(prodById.get(pid), c), discPct: big && qty >= 15 ? 2 : 0 });
+        continue;
       }
-      items.push({ productId: pid, qty, price: priceFor(c, pid), discPct: promo ? promo.discPct : big && qty >= 15 ? 2 : 0 });
+      // a price offer sells a little more, a quantity offer pulls the larger customers up to its step
+      qty += rng.int(1, 3);
+      if (promo.bonus && (big || mid) && qty >= 4) qty = promo.bonus.buy;
+      const line = offerLine(promo, qty);
+      if (avail < line.qty + 5) continue;
+      items.push({
+        productId: pid,
+        qty: line.qty,
+        price: priceFor(prodById.get(pid), c),
+        discPct: line.discPct,
+        promoId: line.promoId,
+      });
     }
     return items;
   }
@@ -469,7 +460,7 @@ export function buildDB(): DB {
       to: D(-88),
       target: 'المقاصف المدرسية والبقالات',
       status: 'ended',
-      soldCartons: 0,
+      replies: [],
       reason: 'بداية العام الدراسي',
     },
     {
@@ -481,7 +472,7 @@ export function buildDB(): DB {
       to: D(14),
       target: 'البقالات والتموينات',
       status: 'active',
-      soldCartons: 0,
+      replies: [],
       reason: 'دفعات قريبة الانتهاء',
     },
     {
@@ -493,7 +484,7 @@ export function buildDB(): DB {
       to: D(20),
       target: 'السوبرماركت والهايبر',
       status: 'active',
-      soldCartons: 0,
+      replies: [],
       reason: 'موسم الشتاء',
     },
     {
@@ -505,8 +496,21 @@ export function buildDB(): DB {
       to: D(70),
       target: 'كل العملاء',
       status: 'scheduled',
-      soldCartons: 0,
+      replies: [],
       reason: 'موسم رمضان',
+    },
+    {
+      id: 'PR-017',
+      name: '10 + 1 على المصاصات والتوفي',
+      productIds: ['HN-101', 'HN-121', 'HN-111'],
+      discPct: 0,
+      bonus: { buy: 10, free: 1 },
+      from: D(-12),
+      to: D(18),
+      target: 'الجملة والهايبر والسوبرماركت',
+      status: 'active',
+      replies: [],
+      reason: 'رفع كمية الطلبية الواحدة',
     },
   );
 
@@ -693,7 +697,9 @@ export function buildDB(): DB {
     const dayQueue: { time: string; run: () => void }[] = [];
     if (wd !== 5) {
       // van and key-account sales
-      const todays = custs.filter(c => c.visitDays.includes(wd));
+      const todays = custs.filter(
+        c => c.visitDays.includes(wd) && c.since <= date && date < (quietSince.get(c.id) ?? '9999-12-31'),
+      );
       todays.forEach((c, k) => {
         if (!rng.chance(c.type === 'هايبر ماركت' || c.type === 'جملة' ? 0.72 : 0.6)) return;
         const hour = 8 + (k % 9) + rng.float(0, 0.9);
@@ -908,29 +914,25 @@ export function buildDB(): DB {
       exp(ACC.govFees, 'منصة أبشر/مقيم', r2(rng.int(3, 10) * 1000 + 650), 'تجديد إقامات ورسوم مكتب العمل', false);
     if (dom === 15) exp(ACC.marketing, 'مطبعة الإبداع', 3450, 'مطبوعات وعروض نقاط البيع');
 
+    // commissions of the closed month, checked by the finance manager and paid with the next bank run
+    if (dom === 3 && !isToday) {
+      const month = monthKey(addDays(date, -5)),
+        done = computePerf(db, monthStart(month), monthEnd(month)),
+        base = db.plan.commissionBase,
+        lines = reps.map(r => ({ repId: r.id, amount: commissionBase(db, done.get(r.id)!), pct: r.commissionPct }));
+      if (lines.some(l => l.amount > 0)) postCommission(db, { month, date, base, lines, user: 'نورة العتيبي' });
+    }
+    if (dom === 6 && !isToday)
+      for (const run of db.commissions)
+        if (run.status === 'approved') payCommission(db, run.month, date, ACC.bankNcb, 'نورة العتيبي');
+
     // month end: payroll, depreciation
     if (dom === 27 && !isToday) {
       const lines = db.employees
-        .filter(e => e.status !== 'terminated')
-        .map(e => {
-          const gosiBase = e.basic + e.housing;
-          const gosiEmp = e.saudi ? r2(gosiBase * 0.0975) : 0,
-            gosiCo = e.saudi ? r2(gosiBase * 0.1175) : r2(gosiBase * 0.02);
-          const overtime = e.dept === 'المستودع' ? rng.int(0, 6) * 50 : 0;
-          const deductions = rng.chance(0.08) ? rng.int(1, 4) * 100 : 0;
-          return {
-            employeeId: e.id,
-            basic: e.basic,
-            housing: e.housing,
-            transport: e.transport,
-            other: e.other,
-            overtime,
-            deductions,
-            gosiEmp,
-            gosiCo,
-            net: r2(e.basic + e.housing + e.transport + e.other + overtime - deductions - gosiEmp),
-          };
-        });
+        .filter(e => onPayroll(e, monthKey(date)))
+        .map(e =>
+          payLine(e, monthKey(date), e.dept === 'المستودع' ? rng.int(0, 6) * 50 : 0, rng.chance(0.08) ? rng.int(1, 4) * 100 : 0),
+        );
       const gross = sumBy(lines, l => l.basic + l.housing + l.transport + l.other + l.overtime);
       const ded = sumBy(lines, l => l.deductions),
         gEmp = sumBy(lines, l => l.gosiEmp),
@@ -1108,6 +1110,7 @@ export function buildDB(): DB {
 
   buildToday(db, rng);
   buildPeripheral(db, rng);
+  buildSales(db);
   return db;
 }
 
@@ -1133,10 +1136,13 @@ function buildToday(db: DB, rng: ReturnType<typeof makeRng>) {
       }
       if (!inv && k < 2 && rng.chance(0.3)) status = 'skipped';
       db.visits.push({
+        id: '',
         repId: r.id,
         customerId: c.id,
         date: TODAY,
         plannedTime: planned,
+        kind: 'visit',
+        goal: 'order',
         status,
         invoiceId: inv?.id,
         amount: inv?.total,
@@ -1348,73 +1354,11 @@ function buildPeripheral(db: DB, rng: ReturnType<typeof makeRng>) {
     cd('شهادات الموردين', 'شهادة حلال - العاصي', 'HL-SY-2026-0343', 'S-0010', -355, -4, 'هاني سليمان', 'هيئة الحلال السورية'),
     cd('شهادات الموردين', 'شهادة ISO 22000 - اللاذقية', 'ISO-XXXX', 'S-0011', -200, 530, 'هاني سليمان', 'جهة مانحة دولية'),
   );
-  for (const e of db.employees) {
-    if (!e.saudi)
-      db.compliance.push(
-        cd(
-          'إقامات',
-          `إقامة ${e.name}`,
-          e.idNo,
-          e.id,
-          diffDays(e.idExpiry, TODAY) - 365,
-          diffDays(e.idExpiry, TODAY),
-          'فيصل الحربي',
-          'الجوازات',
-        ),
-      );
-    if (e.healthCertExpiry)
-      db.compliance.push(
-        cd(
-          'شهادات صحية',
-          `شهادة صحية - ${e.name}`,
-          `HC-${e.id}`,
-          e.id,
-          diffDays(e.healthCertExpiry, TODAY) - 365,
-          diffDays(e.healthCertExpiry, TODAY),
-          'فيصل الحربي',
-          'أمانة منطقة الرياض (بلدي)',
-        ),
-      );
-  }
-  for (const v of db.vehicles) {
-    db.compliance.push(
-      cd(
-        'مركبات',
-        `استمارة ${v.model} (${v.plate})`,
-        v.plateEn,
-        v.id,
-        diffDays(v.istimaraExpiry, TODAY) - 1095,
-        diffDays(v.istimaraExpiry, TODAY),
-        'فيصل الحربي',
-        'المرور',
-      ),
-    );
-    db.compliance.push(
-      cd(
-        'مركبات',
-        `تأمين ${v.model} (${v.plate})`,
-        `INS-${v.plateEn}`,
-        v.id,
-        diffDays(v.insuranceExpiry, TODAY) - 365,
-        diffDays(v.insuranceExpiry, TODAY),
-        'فيصل الحربي',
-        'شركة التأمين',
-      ),
-    );
-    if (v.type !== 'رافعة شوكية' && v.type !== 'سيارة إدارية')
-      db.compliance.push(
-        cd(
-          'مركبات',
-          `بطاقة تشغيل ${v.plate}`,
-          `OPC-${v.plateEn}`,
-          v.id,
-          diffDays(v.opCardExpiry, TODAY) - 365,
-          diffDays(v.opCardExpiry, TODAY),
-          'فيصل الحربي',
-          'هيئة النقل العام',
-        ),
-      );
-  }
+  const addDocs = (list: Omit<ComplianceDoc, 'id'>[]) => {
+    for (const d of list) db.compliance.push({ ...d, id: `DOC-${pad(db.compliance.length + 1, 3)}` });
+  };
+  for (const e of db.employees) addDocs(staffDocs(e, 'فيصل الحربي'));
+  for (const v of db.vehicles) addDocs(vehicleDocs(v, 'فيصل الحربي'));
   // fleet logs
   for (const v of db.vehicles) {
     let km = v.odometer - 9000;
@@ -1474,23 +1418,7 @@ function buildPeripheral(db: DB, rng: ReturnType<typeof makeRng>) {
   );
   const cm = monthKey(TODAY);
   if (!db.payroll.find(p => p.month === cm)) {
-    const lines = db.employees.map(e => {
-      const g = e.basic + e.housing;
-      const gosiEmp = e.saudi ? r2(g * 0.0975) : 0;
-      return {
-        employeeId: e.id,
-        basic: e.basic,
-        housing: e.housing,
-        transport: e.transport,
-        other: e.other,
-        overtime: 0,
-        deductions: 0,
-        gosiEmp,
-        gosiCo: e.saudi ? r2(g * 0.1175) : r2(g * 0.02),
-        net: r2(e.basic + e.housing + e.transport + e.other - gosiEmp),
-      };
-    });
-    db.payroll.push({ month: cm, status: 'draft', lines } as PayrollRun);
+    db.payroll.push({ month: cm, status: 'draft', lines: db.employees.filter(e => onPayroll(e, cm)).map(e => payLine(e, cm)) });
   }
 
   // quotes & orders
@@ -1532,6 +1460,7 @@ function buildPeripheral(db: DB, rng: ReturnType<typeof makeRng>) {
     id: 'ST-2026-014',
     date: D(-26),
     zone: 'المنطقة A',
+    key: 'A',
     status: 'posted',
     lines: db.batches
       .filter(b => b.location.startsWith('A') && b.qty > 0)
@@ -1543,6 +1472,7 @@ function buildPeripheral(db: DB, rng: ReturnType<typeof makeRng>) {
     id: 'ST-2026-015',
     date: TODAY,
     zone: 'المنطقة C',
+    key: 'C',
     status: 'counting',
     lines: zoneC.map((b, i) => ({
       batchId: b.id,

@@ -2,20 +2,35 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { useAct, useDB } from '../../data/store';
-import { invoiceTotals, pickFEFO } from '../../data/engine';
+import { invoiceTotals, minExpiry, pickFEFO } from '../../data/engine';
 import { Badge, Button, Field, IconButton, Modal, NumberInput, Progress, Segmented, Select } from '../../components/ui';
 import { custBalances, productMap, stockByProduct } from '../../lib/selectors';
-import { TODAY, addDays, daysFromToday, fmtDate, fmtDateShort } from '../../lib/dates';
+import { TODAY, daysFromToday, fmtDate, fmtDateShort } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
+import { bestOffer, offerLabel, runningOffer, toNextBonus, type OfferLine } from '../../lib/offers';
+import { arCartons } from '../../lib/ar';
 import { hhmm } from './shared';
+import { customerLabel, priceFor, shelfRule } from '../../lib/customers';
 
 interface L {
   productId: string;
+  /** Cartons the customer pays for; free ones come from the offer. */
   qty: number | '';
   price: number | '';
-  disc: number | '';
+  /** null follows the running offers, a number is the seller's own discount. */
+  disc: number | '' | null;
 }
-export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; customerId?: string }) {
+const BLANK: L = { productId: '', qty: '', price: '', disc: null };
+export function InvoiceEditor({
+  onClose,
+  customerId,
+  visitId,
+}: {
+  onClose: () => void;
+  customerId?: string;
+  /** The visit this sale closes. */
+  visitId?: string;
+}) {
   const db = useDB(),
     act = useAct(),
     nav = useNavigate(),
@@ -23,20 +38,30 @@ export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; cu
     stock = stockByProduct(db);
   const custs = db.customers.filter(c => c.id !== 'C-0001').sort((a, b) => a.name.localeCompare(b.name, 'ar'));
   const [cid, setCid] = useState(customerId ?? '');
-  const [lines, setLines] = useState<L[]>([]);
+  const [lines, setLines] = useState<L[]>([BLANK]);
   const [pay, setPay] = useState<'credit' | 'cash' | 'mada'>('credit');
   const c = db.customers.find(x => x.id === cid);
-  const priceOf = (pid: string) => {
-    const p = pm.get(pid)!;
-    return c?.priceList === 'key' ? p.priceKey : c?.priceList === 'retail' ? p.priceRetail : p.priceWholesale;
+  /** Another customer can have another price list: prices the seller did not touch follow it. */
+  const pickCustomer = (id: string) => {
+    const to = db.customers.find(x => x.id === id);
+    setLines(
+      lines.map(l => {
+        const p = pm.get(l.productId);
+        return p && l.price === priceFor(p, c) ? { ...l, price: priceFor(p, to) } : l;
+      }),
+    );
+    setCid(id);
   };
-  const promoOf = (pid: string) =>
-    db.promotions.find(p => p.status === 'active' && p.productIds.includes(pid) && p.from <= TODAY && p.to >= TODAY)?.discPct ??
-    0;
+  const terms = (l: L): OfferLine =>
+    l.disc === null
+      ? bestOffer(db, l.productId, Number(l.qty))
+      : { qty: Number(l.qty), free: 0, discPct: Math.min(100, Number(l.disc)) };
   const good = lines.filter(l => l.productId && Number(l.qty) > 0);
-  const t = invoiceTotals(
-    good.map(l => ({ productId: l.productId, batchId: '', qty: Number(l.qty), price: Number(l.price), discPct: Number(l.disc) })),
-  );
+  const items = good.map(l => {
+    const { free: _free, ...x } = terms(l);
+    return { productId: l.productId, price: Number(l.price), ...x };
+  });
+  const t = invoiceTotals(items.map(x => ({ ...x, batchId: '' })));
   const bal = c ? (custBalances(db).get(c.id) ?? 0) : 0;
   const canCredit = !!c && c.creditLimit > 0 && c.status === 'active';
   const mode = canCredit ? pay : pay === 'credit' ? 'cash' : pay;
@@ -44,13 +69,12 @@ export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; cu
   const picks = useMemo(
     () =>
       new Map(
-        good.map(l => {
+        items.map(l => {
           const p = pm.get(l.productId)!;
-          const min = c ? addDays(TODAY, Math.ceil(p.shelfLifeMonths * 30.4 * (c.minShelfPct / 100) * 0.5)) : undefined;
-          return [l.productId, pickFEFO(db, l.productId, Number(l.qty), TODAY, min)];
+          return [l.productId, pickFEFO(db, l.productId, l.qty, TODAY, minExpiry(p, c, TODAY))];
         }),
       ),
-    [good, db, c, pm],
+    [items, db, c, pm],
   );
   const short = good.some(l => (picks.get(l.productId)?.short ?? 0) > 0);
   const set = (i: number, x: Partial<L>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...x } : l)));
@@ -62,7 +86,8 @@ export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; cu
       repId: c!.repId || undefined,
       channel: 'warehouse',
       payment: mode,
-      items: good.map(l => ({ productId: l.productId, qty: Number(l.qty), price: Number(l.price), discPct: Number(l.disc) })),
+      items,
+      visitId,
     });
     if (r.ok) {
       onClose();
@@ -74,7 +99,7 @@ export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; cu
       open
       onClose={onClose}
       width={900}
-      title="فاتورة ضريبية جديدة"
+      title={db.mode === 'demo' ? 'فاتورة ضريبية جديدة' : 'فاتورة جديدة'}
       sub={fmtDate(TODAY)}
       footer={
         <>
@@ -91,18 +116,18 @@ export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; cu
           </div>
           <Button onClick={onClose}>إلغاء</Button>
           <Button variant="primary" disabled={!c || !good.length || short || over} onClick={post}>
-            ترحيل وإرسال لزاتكا
+            {db.mode === 'demo' ? 'ترحيل وإرسال لزاتكا' : 'ترحيل الفاتورة'}
           </Button>
         </>
       }
     >
       <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
         <Field label="العميل">
-          <Select value={cid} onChange={e => setCid(e.target.value)}>
+          <Select value={cid} onChange={e => pickCustomer(e.target.value)}>
             <option value="">اختر العميل...</option>
             {custs.map(x => (
               <option key={x.id} value={x.id}>
-                {x.name} · {x.district}
+                {customerLabel(x)}
               </option>
             ))}
           </Select>
@@ -138,8 +163,17 @@ export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; cu
           </div>
           <div>
             <div className="text-ink-3">شرط الصلاحية</div>
-            <b>لا يقل عن {c.minShelfPct}% من العمر</b>
+            <b>{shelfRule(c.minShelfPct)}</b>
           </div>
+        </div>
+      )}
+      {c && !canCredit && c.creditLimit > 0 && (
+        <div className="mt-2 rounded-xl bg-warn-bg px-3 py-2 text-xs text-warn">
+          {c.status === 'review'
+            ? 'أوراق الحساب الآجل لم تكتمل، فيشتري نقداً حتى تكتمل'
+            : c.status === 'hold'
+              ? 'البيع الآجل موقوف لهذا العميل، فيشتري نقداً'
+              : 'يُفتح الآجل بعد تفعيل الحساب من بطاقة العميل'}
         </div>
       )}
       {over && (
@@ -150,17 +184,22 @@ export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; cu
       )}
       <div className="mt-4 space-y-2">
         {lines.map((l, i) => {
-          const pk = l.productId ? picks.get(l.productId) : undefined;
+          const pk = l.productId ? picks.get(l.productId) : undefined,
+            o = l.productId && Number(l.qty) > 0 ? terms(l) : undefined,
+            offer = l.productId && l.disc === null ? runningOffer(db, l.productId) : undefined,
+            step = offer && Number(l.qty) > 0 ? toNextBonus(db, l.productId, Number(l.qty)) : undefined;
           return (
-            <div key={i} className="overflow-x-auto rounded-xl border border-line p-2.5">
-              <div className="grid min-w-[600px] grid-cols-[minmax(0,1fr)_80px_100px_80px_110px_32px] items-center gap-2">
+            <div key={i} className="rounded-xl border border-line p-2.5">
+              <div className="grid grid-cols-[1fr_1fr_1fr_minmax(64px,auto)] items-center gap-2 md:grid-cols-[minmax(0,1fr)_80px_100px_80px_110px_32px]">
                 <Select
+                  className="col-span-3 md:col-span-1"
+                  disabled={!c}
                   value={l.productId}
                   onChange={e =>
                     set(i, {
                       productId: e.target.value,
-                      price: priceOf(e.target.value),
-                      disc: promoOf(e.target.value),
+                      price: priceFor(pm.get(e.target.value), c),
+                      disc: null,
                       qty: l.qty || 1,
                     })
                   }
@@ -176,16 +215,41 @@ export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; cu
                     </option>
                   ))}
                 </Select>
-                <NumberInput aria-label="الكمية" placeholder="الكمية" value={l.qty} onValue={v => set(i, { qty: v })} />
-                <NumberInput aria-label="السعر" placeholder="السعر" value={l.price} onValue={v => set(i, { price: v })} />
-                <NumberInput aria-label="خصم %" placeholder="خصم%" value={l.disc} onValue={v => set(i, { disc: v })} />
-                <div className="text-left font-semibold tabular-nums">
-                  {money(Number(l.qty) * Number(l.price) * (1 - Number(l.disc) / 100))}
+                <NumberInput
+                  className="order-1 md:order-none"
+                  aria-label="الكمية"
+                  placeholder="الكمية"
+                  value={l.qty}
+                  onValue={v => set(i, { qty: v })}
+                />
+                <NumberInput
+                  className="order-1 md:order-none"
+                  aria-label="السعر"
+                  placeholder="السعر"
+                  value={l.price}
+                  onValue={v => set(i, { price: v })}
+                />
+                <NumberInput
+                  className="order-1 md:order-none"
+                  aria-label="خصم %"
+                  placeholder="خصم%"
+                  value={l.disc ?? (o && !o.free ? o.discPct : '')}
+                  onValue={v => set(i, { disc: v })}
+                />
+                <div className="order-last text-left font-semibold tabular-nums md:order-none">
+                  {money(o ? o.qty * Number(l.price) * (1 - o.discPct / 100) : 0)}
                 </div>
                 <IconButton label="حذف" onClick={() => setLines(lines.filter((_, k) => k !== i))}>
                   <Trash2 className="h-4 w-4 text-ink-4" />
                 </IconButton>
               </div>
+              {offer && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs text-gold-700">
+                  <Badge tone="gold">{offerLabel(offer)}</Badge>
+                  {o?.free ? `تخرج ${arCartons(o.qty)}، منها ${arCartons(o.free)} مجاناً. ` : ''}
+                  {step && step.missing <= 5 && `أضف ${arCartons(step.missing)} ليأخذ ${arCartons(step.free)} مجاناً`}
+                </div>
+              )}
               {pk && Number(l.qty) > 0 && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs text-ink-3">
                   يُصرف من:{' '}
@@ -195,20 +259,30 @@ export function InvoiceEditor({ onClose, customerId }: { onClose: () => void; cu
                       {x.batch.expiryDate.slice(0, 4)}
                     </Badge>
                   ))}
-                  {pk.short > 0 && <Badge tone="bad">ناقص {pk.short} كرتونة بشرط صلاحية العميل</Badge>}
+                  {pk.short > 0 && (
+                    <Badge tone="bad">
+                      {c?.minShelfPct && !pickFEFO(db, l.productId, o!.qty, TODAY).short
+                        ? `${arCartons(pk.short)} صلاحيتها الباقية أقل من شرط العميل`
+                        : `ينقص ${arCartons(pk.short)}`}
+                    </Badge>
+                  )}
                 </div>
               )}
             </div>
           );
         })}
-        <Button
-          disabled={!c}
-          icon={<Plus className="h-4 w-4" />}
-          onClick={() => setLines([...lines, { productId: '', qty: '', price: '', disc: 0 }])}
-        >
+        <Button disabled={!c} icon={<Plus className="h-4 w-4" />} onClick={() => setLines([...lines, BLANK])}>
           إضافة صنف
         </Button>
-        {!c && <span className="ms-2 text-xs text-ink-3">اختر العميل أولاً ليظهر سعره</span>}
+        {!c && (
+          <span className="ms-2 text-xs text-ink-3">
+            {!custs.length
+              ? 'أضف عميلاً أولاً من شاشة العملاء'
+              : !db.batches.some(b => b.qty > 0)
+                ? 'لا يوجد مخزون للبيع بعد، سجّل استلام البضاعة أولاً'
+                : 'اختر العميل أولاً ليظهر سعره'}
+          </span>
+        )}
       </div>
     </Modal>
   );

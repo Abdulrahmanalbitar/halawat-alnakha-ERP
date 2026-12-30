@@ -29,6 +29,7 @@ export type SourceKind =
   | 'disposal'
   | 'pos'
   | 'depreciation'
+  | 'commission'
   | 'adjustment'
   | 'reversal';
 export interface JournalEntry {
@@ -77,6 +78,8 @@ export interface Product {
   priceRetail: number;
   priceKey: number;
   costUsd: number;
+  /** Landed cost of a carton in SAR as the owner knows it, used until a batch brings its own. */
+  cost?: number;
   minStock: number;
   icon: ProductIcon;
   color: string;
@@ -95,6 +98,8 @@ export interface Batch {
   lot: string;
   shipmentId: string;
   productionDate: string;
+  /** Nobody entered the production date: the one above is worked out from the shelf life, only to know how much life is left. */
+  productionUnknown?: boolean;
   expiryDate: string;
   receivedDate: string;
   qtyReceived: number;
@@ -226,7 +231,21 @@ export interface Shipment {
   risk: 'low' | 'medium' | 'high';
 }
 
-export type CustomerType = 'سوبرماركت' | 'هايبر ماركت' | 'بقالة' | 'تموينات' | 'جملة' | 'محطة وقود' | 'مقصف مدرسي' | 'صيدلية';
+export type CustomerType =
+  | 'سوبرماركت'
+  | 'هايبر ماركت'
+  | 'بقالة'
+  | 'تموينات'
+  | 'جملة'
+  | 'معرض حلويات'
+  | 'متجر إلكتروني'
+  | 'محطة وقود'
+  | 'مقصف مدرسي'
+  | 'صيدلية'
+  | 'شركة'
+  | 'مؤسسة';
+/** Papers a customer signs or hands over before buying on credit. */
+export type CreditPaper = 'cr' | 'vat' | 'attest' | 'promissory';
 export interface Customer {
   id: string;
   name: string;
@@ -244,19 +263,64 @@ export interface Customer {
   contact: string;
   priceList: 'wholesale' | 'retail' | 'key';
   minShelfPct: number;
-  status: 'active' | 'hold' | 'new';
+  status: 'active' | 'hold' | 'new' | 'review';
   since: string;
   visitDays: number[];
+  owner?: string;
+  accountant?: string;
+  accountantPhone?: string;
+  papers?: CreditPaper[];
+  note?: string;
+}
+/** A customer's own shop or showroom: the place a rep visits and where our goods are displayed. */
+export type ShelfState = 'good' | 'refill' | 'missing' | 'setup';
+export interface Branch {
+  id: string;
+  customerId: string;
+  name: string;
+  city: string;
+  district: string;
+  manager: string;
+  phone: string;
+  grade: 'A' | 'B' | 'C';
+  shelf: ShelfState;
+  note?: string;
+}
+export type LeadHeat = 'hot' | 'warm' | 'cold';
+export type LeadStage = 'contact' | 'samples' | 'quote' | 'account' | 'won' | 'lost';
+export interface Lead {
+  id: string;
+  date: string;
+  repId: string;
+  name: string;
+  type: CustomerType;
+  city: string;
+  district: string;
+  contact: string;
+  phone: string;
+  heat: LeadHeat;
+  stage: LeadStage;
+  /** Expected purchases a month, SAR before VAT. */
+  monthly: number;
+  action: string;
+  nextDate?: string;
+  note?: string;
+  closedAt?: string;
+  lostReason?: string;
+  customerId?: string;
 }
 export interface InvoiceLine {
   productId: string;
   batchId: string;
   qty: number;
   price: number;
+  /** Not rounded: a 10 + 1 offer is a discount of 100/11 on the eleven cartons. */
   discPct: number;
+  promoId?: string;
 }
 export interface ZatcaInfo {
-  status: 'cleared' | 'reported' | 'pending' | 'rejected';
+  /** `off`: issued before the system was connected to ZATCA, so nothing was sent. */
+  status: 'cleared' | 'reported' | 'pending' | 'rejected' | 'off';
   uuid: string;
   icv: number;
   pih: string;
@@ -286,6 +350,8 @@ export interface Invoice {
   jeId?: string;
   returnedOf?: string;
   note?: string;
+  /** An invoice from before the system: only what is still owed on it, with no items, no tax and no sale. */
+  opening?: boolean;
 }
 export interface CreditNote {
   id: string;
@@ -368,6 +434,51 @@ export interface Rep {
   lon: number;
   color: string;
   avatar: string;
+  /** The market segment this rep covers. */
+  sector: string;
+  weeklyVisits: number;
+  /** New accounts to open each month. */
+  newAccounts: number;
+  commissionPct: number;
+}
+/** Rules the whole sales plan follows. */
+export interface SalesPlan {
+  goal: number;
+  workDays: number;
+  /** Weekly review day, 0 = Sunday. */
+  reviewDay: number;
+  commissionBase: 'sales' | 'collected';
+  /** Days before the due date to call the customer. */
+  remindDays: number;
+  /** Share of the available stock sold in the period that makes an item fast or medium. */
+  fast: number;
+  medium: number;
+}
+export interface WeekNote {
+  repId: string;
+  /** Saturday the week starts on. */
+  week: string;
+  note: string;
+  user: string;
+}
+export interface PlanTask {
+  id: string;
+  phase: string;
+  title: string;
+  owner: string;
+  from: string;
+  to: string;
+  repeat?: string;
+  status: 'todo' | 'doing' | 'done';
+  note?: string;
+}
+export interface CommissionRun {
+  month: string;
+  base: SalesPlan['commissionBase'];
+  lines: { repId: string; amount: number; pct: number; commission: number }[];
+  total: number;
+  status: 'approved' | 'paid';
+  jeId: string;
 }
 export interface Vehicle {
   id: string;
@@ -395,12 +506,26 @@ export interface VanStock {
   batchId: string;
   qty: number;
 }
+export type VisitKind = 'visit' | 'call' | 'whatsapp' | 'meeting';
+export type VisitGoal = 'order' | 'collect' | 'display' | 'newItems' | 'activate' | 'open' | 'issue';
+/** One contact with a customer or a lead: planned first, then closed with what came out of it. */
 export interface Visit {
+  id: string;
   repId: string;
+  /** Empty when the contact is with a lead. */
   customerId: string;
+  leadId?: string;
+  branchId?: string;
   date: string;
   plannedTime: string;
+  kind: VisitKind;
+  goal: VisitGoal;
   status: 'done' | 'next' | 'planned' | 'skipped';
+  samples?: boolean;
+  result?: string;
+  /** What has to happen next, and when. A later contact with the same party closes it. */
+  action?: string;
+  nextDate?: string;
   invoiceId?: string;
   amount?: number;
   note?: string;
@@ -426,9 +551,13 @@ export interface Employee {
   iban: string;
   phone: string;
   status: 'active' | 'leave' | 'terminated';
+  /** Last day of work, once the service has ended. */
+  endDate?: string;
   leaveBalance: number;
   healthCertExpiry?: string;
   licenseExpiry?: string;
+  /** First joined social insurance after 3 July 2024, so the rates of the new law apply. */
+  gosiNew?: boolean;
 }
 export interface PayrollRun {
   month: string;
@@ -445,6 +574,8 @@ export interface PayrollRun {
     gosiEmp: number;
     gosiCo: number;
     net: number;
+    /** Days in service, when it was not the whole month. */
+    days?: number;
   }[];
 }
 export interface Attendance {
@@ -480,14 +611,17 @@ export interface Promotion {
   id: string;
   name: string;
   productIds: string[];
+  /** A price offer has a discount; a quantity offer has a bonus (buy 10, get 1 free) and no discount. */
   discPct: number;
+  bonus?: { buy: number; free: number };
   from: string;
   to: string;
   target: string;
   status: 'active' | 'scheduled' | 'ended';
   reason?: string;
-  soldCartons: number;
+  replies: { customerId: string; reply: OfferReply; date: string }[];
 }
+export type OfferReply = 'ordered' | 'interested' | 'later' | 'no';
 export interface Quote {
   id: string;
   date: string;
@@ -521,6 +655,8 @@ export interface Stocktake {
   id: string;
   date: string;
   zone: string;
+  /** Letter of the zone that is counted; missing when the count covers the whole warehouse. */
+  key?: string;
   status: 'open' | 'counting' | 'review' | 'posted';
   lines: { batchId: string; system: number; counted?: number }[];
   user: string;
@@ -528,7 +664,7 @@ export interface Stocktake {
 
 export interface Suggestion {
   id: string;
-  module: 'shipments' | 'inventory' | 'sales' | 'finance' | 'distribution' | 'purchasing' | 'hr' | 'compliance';
+  module: 'shipments' | 'inventory' | 'sales' | 'customers' | 'finance' | 'distribution' | 'purchasing' | 'hr' | 'compliance';
   title: string;
   body: string;
   impact: string;
@@ -578,9 +714,14 @@ export interface Company {
   usdRate: number;
   fiscalYearStart: string;
   zatcaEnv: 'sandbox' | 'simulation' | 'production';
+  /** Printed at the foot of every invoice, such as the return policy or the bank account. */
+  invoiceNote?: string;
 }
 
 export interface DB {
+  /** `demo` is the sample company; `company` starts empty and is filled from the owner's own files. */
+  mode: 'demo' | 'company';
+  me: { name: string; title: string; avatar: string };
   company: Company;
   accounts: Account[];
   journal: JournalEntry[];
@@ -604,6 +745,14 @@ export interface DB {
   vehicles: Vehicle[];
   vanStock: VanStock[];
   visits: Visit[];
+  branches: Branch[];
+  leads: Lead[];
+  plan: SalesPlan;
+  weekNotes: WeekNote[];
+  tasks: PlanTask[];
+  commissions: CommissionRun[];
+  /** Opening quantities that came without an expiry date: they stay out of the stock until someone enters it. */
+  pendingStock?: { productId: string; qty: number; unitCost: number }[];
   employees: Employee[];
   payroll: PayrollRun[];
   attendance: Attendance[];
@@ -613,6 +762,8 @@ export interface DB {
   audit: AuditEntry[];
   users: User[];
   roles: Role[];
+  /** The day a company began to work on the system. */
+  started?: string;
   seq: Record<string, number>;
   accountIndex?: Set<string>;
 }

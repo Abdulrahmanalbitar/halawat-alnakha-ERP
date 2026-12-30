@@ -1,9 +1,8 @@
-import { arDays } from '../../lib/ar';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import type { Customer, CustomerType } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import type { Customer } from '../../data/types';
+import { useDB } from '../../data/store';
 import {
   Avatar,
   Badge,
@@ -11,15 +10,11 @@ import {
   Card,
   CardHeader,
   DataTable,
-  Field,
+  Empty,
   initials,
-  Input,
-  Modal,
-  NumberInput,
   PageHeader,
   Progress,
   Segmented,
-  Select,
   Stat,
   type Column,
 } from '../../components/ui';
@@ -28,131 +23,18 @@ import { CsvButton } from '../../components/common';
 import { ModuleSuggestions } from '../../components/ai';
 import { agingBuckets } from '../../data/engine';
 import { custBalances, memo, outstanding, repMap } from '../../lib/selectors';
-import { isValidVatNo } from '../../lib/zatca';
+import { CUSTOMER_STATUS, realCustomers } from '../../lib/customers';
+import { arCount, arCustomers, arDays } from '../../lib/ar';
 import { TODAY, addDays, diffDays, fmtDateShort } from '../../lib/dates';
 import { compact, money, money0, num, pct } from '../../lib/format';
+import { CustomerForm } from './CustomerForm';
 
-const TYPES: CustomerType[] = ['بقالة', 'تموينات', 'سوبرماركت', 'هايبر ماركت', 'جملة', 'محطة وقود', 'مقصف مدرسي', 'صيدلية'];
-function AddCustomer({ onClose }: { onClose: () => void }) {
-  const db = useDB(),
-    act = useAct(),
-    nav = useNavigate();
-  const [f, setF] = useState({
-    name: '',
-    type: 'بقالة' as CustomerType,
-    district: 'العليا',
-    phone: '',
-    contact: '',
-    vatNo: '',
-    repId: 'R-02',
-  });
-  const [lim, setLim] = useState<number | ''>(0),
-    [terms, setTerms] = useState<number | ''>(30);
-  const dist = [...new Set(db.customers.map(c => c.district))].filter(d => d !== 'المنطقة الصناعية');
-  const vatBad = f.vatNo !== '' && !isValidVatNo(f.vatNo);
-  const save = () => {
-    const near = db.customers.find(c => c.district === f.district)!;
-    const id = `C-${String(Math.max(...db.customers.map(c => Number(c.id.slice(2)))) + 1).padStart(4, '0')}`;
-    const r = act('customerAdd', {
-      id,
-      ...f,
-      vatNo: f.vatNo || undefined,
-      city: near.city,
-      lat: near.lat + 0.002,
-      lon: near.lon + 0.002,
-      creditLimit: Number(lim || 0),
-      termsDays: Number(lim) ? Number(terms || 30) : 0,
-      priceList:
-        f.type === 'هايبر ماركت' || f.type === 'جملة'
-          ? 'key'
-          : f.type === 'بقالة' || f.type === 'محطة وقود'
-            ? 'retail'
-            : 'wholesale',
-      minShelfPct: f.type === 'هايبر ماركت' ? 66 : 40,
-      status: 'new',
-      since: TODAY,
-      visitDays: [0, 3],
-    });
-    if (r.ok) {
-      onClose();
-      nav(`/customers/${id}`);
-    }
-  };
-  const s = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title="عميل جديد"
-      width={560}
-      footer={
-        <>
-          <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" disabled={!f.name.trim() || vatBad} onClick={save}>
-            حفظ العميل
-          </Button>
-        </>
-      }
-    >
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="اسم المحل أو الشركة" className="col-span-2">
-          <Input autoFocus value={f.name} onChange={s('name')} />
-        </Field>
-        <Field label="النوع">
-          <Select value={f.type} onChange={s('type')}>
-            {TYPES.map(t => (
-              <option key={t}>{t}</option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="الحي">
-          <Select value={f.district} onChange={s('district')}>
-            {dist.map(t => (
-              <option key={t}>{t}</option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="المسؤول">
-          <Input value={f.contact} onChange={s('contact')} />
-        </Field>
-        <Field label="الجوال">
-          <Input dir="ltr" value={f.phone} onChange={s('phone')} placeholder="05X XXX XXXX" />
-        </Field>
-        <Field
-          label="الرقم الضريبي"
-          className="col-span-2"
-          error={vatBad ? '15 رقماً يبدأ وينتهي بـ 3' : undefined}
-          hint="اتركه فارغاً لفاتورة مبسطة"
-        >
-          <Input dir="ltr" value={f.vatNo} onChange={s('vatNo')} />
-        </Field>
-        <Field label="المندوب">
-          <Select value={f.repId} onChange={s('repId')}>
-            {db.reps.map(r => (
-              <option key={r.id} value={r.id}>
-                {r.name} - {r.territory}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="حد الائتمان">
-            <NumberInput value={lim} onValue={setLim} />
-          </Field>
-          <Field label="أيام السداد">
-            <NumberInput value={terms} onValue={setTerms} disabled={!Number(lim)} />
-          </Field>
-        </div>
-      </div>
-    </Modal>
-  );
-}
 export default function Customers() {
   const db = useDB(),
     nav = useNavigate(),
     rm = repMap(db);
   const [sp, setSp] = useSearchParams();
-  const [f, setF] = useState<'all' | 'overdue' | 'hold' | 'credit'>('all');
+  const [f, setF] = useState<'all' | 'overdue' | 'hold' | 'credit' | 'review'>('all');
   const bal = custBalances(db),
     out = outstanding(db),
     ag = agingBuckets(db);
@@ -161,7 +43,7 @@ export default function Customers() {
     const from = addDays(TODAY, -30);
     for (const i of db.invoices) {
       const x = m.get(i.customerId) ?? { sales: 0, last: '', overdue: 0, maxLate: 0, n: 0 };
-      if (i.date > from) {
+      if (i.date > from && !i.opening) {
         x.sales += i.net;
         x.n++;
       }
@@ -176,9 +58,10 @@ export default function Customers() {
     return m;
   });
   const g = (c: Customer) => info.get(c.id) ?? { sales: 0, last: '', overdue: 0, maxLate: 0, n: 0 };
-  const list = db.customers.filter(c => c.id !== 'C-0001');
+  const list = realCustomers(db),
+    cities = new Set(list.map(c => c.city)).size;
   const rows = list.filter(
-    c => f === 'all' || (f === 'overdue' ? g(c).overdue > 0.01 : f === 'hold' ? c.status === 'hold' : c.creditLimit > 0),
+    c => f === 'all' || (f === 'overdue' ? g(c).overdue > 0.01 : f === 'credit' ? c.creditLimit > 0 : c.status === f),
   );
   const seg = [
     { label: 'غير مستحق', value: ag.current, color: CAT[3] },
@@ -196,7 +79,7 @@ export default function Customers() {
           <div>
             <div className="font-medium">{c.name}</div>
             <div className="text-2xs text-ink-3">
-              {c.type} · {c.district}
+              {c.type} · {c.district || c.city}
             </div>
           </div>
         </div>
@@ -254,8 +137,8 @@ export default function Customers() {
       key: 'st',
       header: 'الحالة',
       cell: c => (
-        <Badge tone={c.status === 'hold' ? 'bad' : c.status === 'new' ? 'info' : 'ok'} dot>
-          {c.status === 'hold' ? 'موقوف آجل' : c.status === 'new' ? 'جديد' : 'نشط'}
+        <Badge tone={CUSTOMER_STATUS[c.status].tone} dot>
+          {CUSTOMER_STATUS[c.status].label}
         </Badge>
       ),
     },
@@ -265,18 +148,35 @@ export default function Customers() {
       <PageHeader
         crumbs={['العملاء']}
         title="العملاء والذمم"
-        sub={`${list.length} عميلاً في الرياض والقصيم والخرج`}
+        sub={
+          list.length
+            ? `${arCustomers(list.length)} في ${arCount(cities, ['مدينة واحدة', 'مدينتين', 'مدن', 'مدينة'])}`
+            : undefined
+        }
         actions={
           <>
             <CsvButton
               name={`العملاء-${TODAY}`}
-              header={['الرقم', 'الاسم', 'النوع', 'الحي', 'الرصيد', 'حد الائتمان', 'متأخر', 'مشتريات 30 يوم']}
+              header={[
+                'الرقم',
+                'الاسم',
+                'النوع',
+                'المدينة',
+                'الحي',
+                'الحالة',
+                'الرصيد',
+                'حد الائتمان',
+                'متأخر',
+                'مشتريات 30 يوم',
+              ]}
               rows={() =>
                 rows.map(c => [
                   c.id,
                   c.name,
                   c.type,
+                  c.city,
                   c.district,
+                  CUSTOMER_STATUS[c.status].label,
                   bal.get(c.id) ?? 0,
                   c.creditLimit,
                   Math.round(g(c).overdue * 100) / 100,
@@ -326,8 +226,14 @@ export default function Customers() {
         onRow={c => nav(`/customers/${c.id}`)}
         pageSize={15}
         initialSort={{ key: 'b', dir: -1 }}
-        search={c => `${c.name} ${c.id} ${c.district} ${c.type} ${c.phone}`}
-        searchPlaceholder="اسم أو حي أو نوع..."
+        search={c => `${c.name} ${c.id} ${c.city} ${c.district} ${c.type} ${c.phone}`}
+        searchPlaceholder="اسم أو مدينة أو حي..."
+        empty={
+          <Empty
+            title={list.length ? 'لا يوجد عملاء بهذه الشروط' : 'لا يوجد عملاء بعد'}
+            sub={list.length ? undefined : 'أضف أول عميل، أو استورد القائمة من ملف إكسل'}
+          />
+        }
         toolbar={
           <Segmented
             size="sm"
@@ -337,12 +243,13 @@ export default function Customers() {
               { value: 'all', label: 'الكل' },
               { value: 'credit', label: 'آجل' },
               { value: 'overdue', label: 'متأخرون' },
+              { value: 'review', label: 'قيد المراجعة' },
               { value: 'hold', label: 'موقوفون' },
             ]}
           />
         }
       />
-      {sp.get('new') && <AddCustomer onClose={() => setSp({})} />}
+      {sp.get('new') && <CustomerForm onClose={() => setSp({})} />}
     </div>
   );
 }

@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { CheckCircle2, Cloud, Database, Download, KeyRound, Lock, Plug, RotateCcw, ShieldCheck, UserPlus } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { CheckCircle2, KeyRound, Lock, Plug, ShieldCheck, UserPlus } from 'lucide-react';
 import type { User } from '../data/types';
-import { useAct, useDB, useStore } from '../data/store';
+import { MODULE_LABEL, PERM_LABEL } from '../data/labels';
+import { useAct, useDB } from '../data/store';
 import {
   Avatar,
   Badge,
@@ -13,7 +15,6 @@ import {
   Field,
   initials,
   Input,
-  KV,
   Modal,
   PageHeader,
   Select,
@@ -21,27 +22,11 @@ import {
   Tabs,
 } from '../components/ui';
 import { CsvButton } from '../components/common';
-import { Logo } from '../components/brand';
 import { TODAY } from '../lib/dates';
 import { num } from '../lib/format';
-import { downloadJSON } from '../lib/export';
+import { CompanyCard } from './settings/CompanyCard';
+import { DataCard } from './settings/DataCard';
 
-const MOD: Record<string, string> = {
-  dashboard: 'لوحة التحكم',
-  shipments: 'الشحنات',
-  purchasing: 'المشتريات',
-  inventory: 'المخزون',
-  sales: 'المبيعات',
-  pos: 'نقطة البيع',
-  customers: 'العملاء',
-  distribution: 'التوزيع',
-  finance: 'المالية',
-  hr: 'الموارد البشرية',
-  compliance: 'الوثائق',
-  reports: 'التقارير',
-  settings: 'الإعدادات',
-};
-const PERM = { view: 'عرض', create: 'إضافة', approve: 'اعتماد', delete: 'حذف' } as const;
 const INTEG: { n: string; d: string; s: 'sim' | 'plan' }[] = [
   { n: 'زاتكا - فاتورة المرحلة الثانية', d: 'اعتماد وإبلاغ الفواتير', s: 'sim' },
   { n: 'منصة فسح', d: 'متابعة البيان الجمركي', s: 'plan' },
@@ -65,17 +50,17 @@ const SEC: [string, string, boolean][] = [
   ['نسخ احتياطي يومي خارج الموقع', 'مع تجربة استرجاع شهرية', false],
   ['قفل الحساب بعد 5 محاولات', 'وتنبيه المدير', false],
 ];
+const TABS = ['users', 'roles', 'security', 'audit', 'integ', 'company', 'data'] as const;
 export default function Settings() {
   const db = useDB(),
     act = useAct(),
-    reset = useStore(s => s.reset),
-    ops = useStore(s => s.ops);
-  const [tab, setTab] = useState<'company' | 'users' | 'roles' | 'security' | 'audit' | 'integ' | 'data'>('users'),
-    [role, setRole] = useState('accountant'),
+    [q, setQ] = useSearchParams(),
+    tab = TABS.find(t => t === q.get('tab')) ?? 'users';
+  const [role, setRole] = useState('accountant'),
     [add, setAdd] = useState(false),
-    [sure, setSure] = useState(false),
     [nu, setNu] = useState({ name: '', email: '', role: 'accountant' });
   const R = db.roles.find(r => r.id === role)!,
+    own = db.mode === 'company',
     rn = (id: string) => db.roles.find(r => r.id === id)?.name ?? id;
   return (
     <div>
@@ -83,14 +68,14 @@ export default function Settings() {
       <Tabs
         className="mb-4"
         value={tab}
-        onChange={setTab}
+        onChange={t => setQ({ tab: t }, { replace: true })}
         items={[
           { value: 'users', label: 'المستخدمون', count: db.users.length },
           { value: 'roles', label: 'الأدوار والصلاحيات' },
           { value: 'security', label: 'الأمان' },
           { value: 'audit', label: 'سجل التدقيق' },
           { value: 'integ', label: 'الربط' },
-          { value: 'company', label: 'الشركة' },
+          { value: 'company', label: 'بيانات الشركة' },
           { value: 'data', label: 'البيانات' },
         ]}
       />
@@ -185,7 +170,7 @@ export default function Settings() {
               <thead>
                 <tr className="bg-canvas text-2xs text-ink-3">
                   <th className="px-5 py-2.5 text-right font-medium">الوحدة</th>
-                  {Object.values(PERM).map(p => (
+                  {Object.values(PERM_LABEL).map(p => (
                     <th key={p} className="w-24 text-center font-medium">
                       {p}
                     </th>
@@ -193,10 +178,10 @@ export default function Settings() {
                 </tr>
               </thead>
               <tbody>
-                {Object.entries(MOD).map(([k, l]) => (
+                {Object.entries(MODULE_LABEL).map(([k, l]) => (
                   <tr key={k} className="border-t border-line">
                     <td className="px-5 py-2.5">{l}</td>
-                    {(Object.keys(PERM) as (keyof typeof PERM)[]).map(p => {
+                    {(Object.keys(PERM_LABEL) as (keyof typeof PERM_LABEL)[]).map(p => {
                       const on = R.perms[k]?.includes(p);
                       return (
                         <td key={p} className="text-center">
@@ -204,7 +189,7 @@ export default function Settings() {
                             disabled={role === 'admin'}
                             role="checkbox"
                             aria-checked={!!on}
-                            aria-label={`${l} ${PERM[p]}`}
+                            aria-label={`${l} ${PERM_LABEL[p]}`}
                             onClick={() => act('rolePerm', { role, module: k, perm: p })}
                             className={cn(
                               'inline-flex h-6 w-6 items-center justify-center rounded-lg border',
@@ -228,7 +213,11 @@ export default function Settings() {
           <Card>
             <CardHeader
               title="ضوابط الأمان"
-              sub="هذه نسخة عرض بدون تسجيل دخول، وباقي الضوابط تُطبّق عند ربط الخادم"
+              sub={
+                own
+                  ? 'النظام يعمل على هذا الجهاز بدون تسجيل دخول، فلا تفتحه على جهاز يستخدمه غيرك. باقي الضوابط تُطبّق عند ربط الخادم'
+                  : 'هذه نسخة عرض بدون تسجيل دخول، وباقي الضوابط تُطبّق عند ربط الخادم'
+              }
               icon={<ShieldCheck className="h-4 w-4" />}
             />
             <div className="divide-y divide-line">
@@ -306,7 +295,7 @@ export default function Settings() {
               <span
                 className={cn(
                   'flex h-11 w-11 items-center justify-center rounded-2xl',
-                  x.s === 'sim' ? 'bg-ok-bg text-ok' : 'bg-canvas text-ink-3',
+                  x.s === 'sim' && !own ? 'bg-ok-bg text-ok' : 'bg-canvas text-ink-3',
                 )}
               >
                 <Plug className="h-5 w-5" />
@@ -315,94 +304,17 @@ export default function Settings() {
                 <div className="text-sm font-semibold">{x.n}</div>
                 <div className="text-xs text-ink-3">{x.d}</div>
               </div>
-              <Badge tone={x.s === 'sim' ? 'info' : 'neutral'}>{x.s === 'sim' ? 'محاكاة' : 'مخطط'}</Badge>
+              {own ? (
+                <Badge tone="neutral">لم يُربط بعد</Badge>
+              ) : (
+                <Badge tone={x.s === 'sim' ? 'info' : 'neutral'}>{x.s === 'sim' ? 'محاكاة' : 'مخطط'}</Badge>
+              )}
             </Card>
           ))}
         </div>
       )}
-      {tab === 'company' && (
-        <Card className="max-w-2xl">
-          <div className="mb-4 flex items-center justify-between border-b border-line pb-4">
-            <Logo />
-            <Badge tone="info">بيئة المحاكاة</Badge>
-          </div>
-          <div className="divide-y divide-line">
-            <KV k="الاسم" v={db.company.name} />
-            <KV k="الاسم بالإنجليزي" v={<span className="num">{db.company.nameEn}</span>} />
-            <KV k="الرقم الضريبي" v={<span className="num">{db.company.vatNo}</span>} />
-            <KV k="السجل التجاري" v={<span className="num">{db.company.crNo}</span>} />
-            <KV k="العنوان" v={`${db.company.address}، ${db.company.city}`} />
-            <KV k="العملة الأساسية" v="ريال سعودي" />
-            <KV k="سعر صرف الدولار" v={db.company.usdRate} />
-            <KV k="السنة المالية" v="تبدأ 1 يناير" />
-          </div>
-          <p className="mt-4 text-xs text-ink-3">الأرقام الرسمية هنا قوالب، وتُعبأ ببيانات الشركة الفعلية قبل التشغيل.</p>
-        </Card>
-      )}
-      {tab === 'data' && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader
-              title="البيانات التجريبية"
-              sub="كل الأسماء والأرقام في هذه النسخة وهمية"
-              icon={<Database className="h-4 w-4" />}
-            />
-            <div className="grid grid-cols-3 gap-4">
-              <Stat label="فواتير" value={num(db.invoices.length)} />
-              <Stat label="قيود" value={num(db.journal.length)} />
-              <Stat label="عمليات أدخلتها" value={num(ops.length)} />
-            </div>
-            <p className="mt-4 text-sm text-ink-2">
-              ما تدخله يُحفظ في متصفحك فقط. إعادة الضبط تمسح عملياتك وترجع البيانات الأصلية.
-            </p>
-            <Button
-              className="mt-3"
-              variant="danger"
-              disabled={!ops.length}
-              icon={<RotateCcw className="h-4 w-4" />}
-              onClick={() => setSure(true)}
-            >
-              إعادة الضبط
-            </Button>
-          </Card>
-          <Card>
-            <CardHeader title="التصدير" icon={<Cloud className="h-4 w-4" />} />
-            <p className="text-sm text-ink-2">نسخة كاملة من قاعدة البيانات بصيغة JSON، تفيد عند نقلها للخادم.</p>
-            <Button
-              className="mt-3"
-              icon={<Download className="h-4 w-4" />}
-              onClick={() => downloadJSON(`halawat-erp-${TODAY}`, db)}
-            >
-              تنزيل نسخة كاملة
-            </Button>
-          </Card>
-        </div>
-      )}
-      {sure && (
-        <Modal
-          open
-          onClose={() => setSure(false)}
-          title="مسح عملياتك التجريبية؟"
-          sub={`${ops.length} عملية ستُمسح ولا يمكن استرجاعها`}
-          width={380}
-          footer={
-            <>
-              <Button onClick={() => setSure(false)}>إلغاء</Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  reset();
-                  setSure(false);
-                }}
-              >
-                مسح وإعادة الضبط
-              </Button>
-            </>
-          }
-        >
-          <p className="text-sm text-ink-2">ترجع الفواتير والسندات والمخزون كما كانت أول مرة.</p>
-        </Modal>
-      )}
+      {tab === 'company' && <CompanyCard />}
+      {tab === 'data' && <DataCard />}
       {add && (
         <Modal
           open

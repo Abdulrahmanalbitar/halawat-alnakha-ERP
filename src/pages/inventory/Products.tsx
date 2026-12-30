@@ -1,13 +1,15 @@
-import { arDays } from '../../lib/ar';
+import { arDays, arItems } from '../../lib/ar';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LayoutGrid, List } from 'lucide-react';
+import { LayoutGrid, List, Plus } from 'lucide-react';
 import type { Product } from '../../data/types';
 import { useDB } from '../../data/store';
 import {
   Badge,
+  Button,
   Card,
   DataTable,
+  Empty,
   PageHeader,
   Progress,
   SearchInput,
@@ -19,17 +21,21 @@ import {
 import { CsvButton, ProductCell } from '../../components/common';
 import { ProductIcon } from '../../components/brand';
 import { stockByProduct, velocity } from '../../lib/selectors';
+import { productCosts } from '../../lib/stock';
 import { TODAY, fmtDate } from '../../lib/dates';
 import { money, num, pct } from '../../lib/format';
+import { ProductForm } from './ProductForm';
 
 export default function Products() {
   const db = useDB(),
     nav = useNavigate();
   const [mode, setMode] = useState<'grid' | 'list'>('grid');
   const [cat, setCat] = useState('');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(''),
+    [add, setAdd] = useState(false);
   const stock = stockByProduct(db),
-    vel = velocity(db);
+    vel = velocity(db),
+    costs = productCosts(db);
   const cats = [...new Set(db.products.map(p => p.category))];
   const info = useMemo(
     () =>
@@ -40,10 +46,7 @@ export default function Products() {
             .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
           const s = stock.get(p.id)!,
             v = vel.get(p.id) ?? 0;
-          const last = db.batches
-            .filter(b => b.productId === p.id)
-            .sort((a, b) => b.receivedDate.localeCompare(a.receivedDate))[0];
-          const cost = s.qty ? s.value / s.qty : (last?.unitCost ?? p.costUsd * 3.75 * 1.18);
+          const cost = costs.get(p.id)!;
           return [
             p.id,
             {
@@ -57,7 +60,7 @@ export default function Products() {
           ] as const;
         }),
       ),
-    [db, stock, vel],
+    [db, stock, vel, costs],
   );
   const rows = db.products.filter(
     p =>
@@ -115,7 +118,7 @@ export default function Products() {
       <PageHeader
         crumbs={['المخزون', 'الأصناف']}
         title="الأصناف"
-        sub={`${db.products.length} صنفاً من ${new Set(db.products.map(p => p.supplierId)).size} مصانع سورية`}
+        sub={db.products.length ? `${arItems(db.products.length)} في ${num(cats.length)} فئات` : undefined}
         actions={
           <>
             <CsvButton
@@ -142,6 +145,9 @@ export default function Products() {
                 { value: 'list', label: <List className="h-4 w-4" /> },
               ]}
             />
+            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAdd(true)}>
+              صنف
+            </Button>
           </>
         }
       />
@@ -150,7 +156,7 @@ export default function Products() {
         <Stat label="تغطي أقل من 14 يوماً" value={db.products.filter(p => info.get(p.id)!.cover < 14).length} />
         <Stat
           label="متوسط هامش الجملة"
-          value={pct(db.products.reduce((s, p) => s + info.get(p.id)!.margin, 0) / db.products.length)}
+          value={db.products.length ? pct(db.products.reduce((s, p) => s + info.get(p.id)!.margin, 0) / db.products.length) : '—'}
         />
         <Stat label="كراتين متاحة" value={num(db.products.reduce((s, p) => s + info.get(p.id)!.s.sellable, 0))} />
       </Card>
@@ -163,8 +169,22 @@ export default function Products() {
           ))}
         </Select>
       </div>
-      {mode === 'list' ? (
-        <DataTable rows={rows} columns={cols} rowKey={p => p.id} onRow={p => nav(`/inventory/products/${p.id}`)} pageSize={24} />
+      {!rows.length ? (
+        <Card>
+          <Empty
+            title={db.products.length ? 'لا توجد أصناف بهذه الشروط' : 'لا توجد أصناف بعد'}
+            sub={db.products.length ? undefined : 'أضف أول صنف، أو استورد القائمة من ملف إكسل'}
+          />
+        </Card>
+      ) : mode === 'list' ? (
+        <DataTable
+          empty="لا توجد أصناف بهذا الاختيار"
+          rows={rows}
+          columns={cols}
+          rowKey={p => p.id}
+          onRow={p => nav(`/inventory/products/${p.id}`)}
+          pageSize={24}
+        />
       ) : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-5 xl:grid-cols-4">
           {rows.map(p => {
@@ -211,6 +231,7 @@ export default function Products() {
           })}
         </div>
       )}
+      {add && <ProductForm onClose={() => setAdd(false)} onSaved={id => nav(`/inventory/products/${encodeURIComponent(id)}`)} />}
     </div>
   );
 }

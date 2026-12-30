@@ -13,7 +13,6 @@ import {
   inTransit,
   invoiceOutstanding,
   landedCost,
-  ledgerTotals,
   partyBalances,
   pickFEFO,
   postCreditNote,
@@ -24,21 +23,8 @@ import {
   stockOf,
 } from '../src/data/engine';
 import { TODAY } from '../src/lib/dates';
+import { bal, expectHealthy, sum } from './helpers';
 
-const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
-const bal = (db: DB, code: string) => {
-  const t = ledgerTotals(db).get(code);
-  return t ? t.debit - t.credit : 0;
-};
-/** The three rules every operation must keep: balanced books, stock equal to the ledger, sub-ledgers equal to their control accounts. */
-function expectHealthy(db: DB) {
-  const t = [...ledgerTotals(db).values()];
-  expect(sum(t.map(x => x.debit))).toBeCloseTo(sum(t.map(x => x.credit)), 1);
-  for (const j of db.journal) expect(Math.abs(sum(j.lines.map(l => l.debit - l.credit)))).toBeLessThan(0.006);
-  expect(sum(db.batches.map(b => b.qty * b.unitCost))).toBeCloseTo(bal(db, ACC.inventory), 0);
-  expect(sum([...invoiceOutstanding(db).values()].filter(v => v > 0))).toBeCloseTo(bal(db, ACC.ar), 0);
-  expect(sum([...billOutstanding(db).values()])).toBeCloseTo(-bal(db, ACC.ap), 0);
-}
 let db: DB;
 beforeEach(() => {
   db = buildDB();
@@ -189,6 +175,27 @@ describe('vouchers', () => {
     expect(v.cashAccount).toBe(ACC.cheques);
     clearCheque(db, v.id, TODAY);
     expect(bal(db, ACC.bankNcb) - b).toBeCloseTo(100, 2);
+    expectHealthy(db);
+  });
+  it('takes a cheque back out of the bank when it is returned after it cleared', () => {
+    const { i, due } = owing(),
+      bank = bal(db, ACC.bankNcb),
+      held = bal(db, ACC.cheques),
+      v = rv(100, { method: 'cheque', chequeNo: '2' });
+    clearCheque(db, v.id, TODAY);
+    cancelVoucher(db, v.id, 'شيك مرتجع', TODAY, true);
+    expect(bal(db, ACC.bankNcb)).toBeCloseTo(bank, 2);
+    expect(bal(db, ACC.cheques)).toBeCloseTo(held, 2);
+    expect(invoiceOutstanding(db).get(i.id)).toBeCloseTo(due, 2);
+    expect(v).toMatchObject({ status: 'cancelled', chequeStatus: 'bounced' });
+    expect(() => clearCheque(db, v.id, TODAY)).toThrow(PostingError);
+    expectHealthy(db);
+  });
+  it('drops a cancelled cheque from those waiting to be collected', () => {
+    const v = rv(100, { method: 'cheque', chequeNo: '3' });
+    cancelVoucher(db, v.id, 'خطأ في المبلغ');
+    expect(v.chequeStatus).toBeUndefined();
+    expect(() => clearCheque(db, v.id, TODAY)).toThrow(PostingError);
     expectHealthy(db);
   });
   it('converts a dollar payment at the given rate', () => {

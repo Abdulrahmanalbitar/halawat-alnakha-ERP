@@ -8,37 +8,44 @@ import { Badge, Card, CardHeader, cn, PageHeader, Segmented, Stat, Tabs } from '
 import { BarChart } from '../../components/charts';
 import { Logo } from '../../components/brand';
 import { PrintButton } from '../../components/common';
-import { accountMap } from '../../lib/selectors';
+import { moneyAccounts } from '../../lib/accounts';
+import { accountMap, firstDay } from '../../lib/selectors';
 import { TODAY, addDays, diffDays, fmtDate, fmtMonth, monthKey } from '../../lib/dates';
 import { compact, money0, pct } from '../../lib/format';
-import { r2 } from '../../lib/num';
+import { r2, sumBy } from '../../lib/num';
 
 type T = Map<string, { debit: number; credit: number }>;
-const CASH: Set<string> = new Set([ACC.cash, ACC.repCash, ACC.bankNcb, ACC.bankRajhi, ACC.cheques, ACC.mada]);
 const net = (t: T, code: string, debit: boolean) => {
   const b = t.get(code);
   return b ? r2(debit ? b.debit - b.credit : b.credit - b.debit) : 0;
 };
 function pnl(db: DB, from: string, to: string) {
-  const t = ledgerTotals(db, { from, to }),
-    opex = db.accounts.filter(a => a.parent === '52').map(a => ({ code: a.code, name: a.name, v: net(t, a.code, true) }));
+  const t = ledgerTotals(db, { from, to });
+  /** The accounts of a group, besides the ones that have a line of their own. */
+  const rest = (parent: string, debit: boolean, own: string[] = []) =>
+      db.accounts
+        .filter(a => a.parent === parent && !a.isGroup && !own.includes(a.code))
+        .map(a => ({ code: a.code, name: a.name, v: net(t, a.code, debit) })),
+    sum = (list: { v: number }[]) => r2(sumBy(list, x => x.v));
   const sales = net(t, ACC.sales, false),
     ret = net(t, ACC.salesRet, true) + net(t, ACC.salesDisc, true),
     rev = r2(sales - ret),
     cogs = net(t, ACC.cogs, true),
-    dmg = net(t, ACC.damage, true),
-    gross = r2(rev - cogs - dmg),
-    ox = r2(opex.reduce((s, x) => s + x.v, 0)),
-    oth = net(t, ACC.otherInc, false);
-  return { sales, ret, rev, cogs, dmg, gross, opex, ox, oth, profit: r2(gross - ox + oth) };
+    direct = rest('51', true, [ACC.cogs]),
+    gross = r2(rev - cogs - sum(direct)),
+    opex = rest('52', true),
+    ox = sum(opex),
+    income = rest('4', false, [ACC.sales, ACC.salesRet, ACC.salesDisc]);
+  return { sales, ret, rev, cogs, direct, gross, opex, ox, income, profit: r2(gross - ox + sum(income)) };
 }
 function cashflow(db: DB, from: string, to: string) {
   const m = new Map<string, number>(),
-    vk = new Map(db.vouchers.map(v => [v.id, v.partyType]));
+    vk = new Map(db.vouchers.map(v => [v.id, v.partyType])),
+    money = new Set(moneyAccounts(db).map(a => a.code));
   let opening = 0;
   for (const j of db.journal) {
     if (j.date > to) continue;
-    const d = j.lines.reduce((s, l) => s + (CASH.has(l.account) ? l.debit - l.credit : 0), 0);
+    const d = j.lines.reduce((s, l) => s + (money.has(l.account) ? l.debit - l.credit : 0), 0);
     if (j.date < from) {
       opening += d;
       continue;
@@ -60,14 +67,14 @@ function cashflow(db: DB, from: string, to: string) {
               : pt === 'employee'
                 ? 'سلف الموظفين'
                 : 'مصروفات تشغيلية'
-            : k === 'payroll'
-              ? 'رواتب وتأمينات'
+            : k === 'payroll' || k === 'commission'
+              ? 'رواتب وتأمينات وعمولات'
               : ref === 'VAT'
                 ? 'سداد ضريبة القيمة المضافة'
                 : k === 'opening'
                   ? 'رأس المال والرصيد الافتتاحي'
                   : j.lines.some(l => l.account === ACC.salaries || l.account === ACC.gosi || l.account === ACC.wages)
-                    ? 'رواتب وتأمينات'
+                    ? 'رواتب وتأمينات وعمولات'
                     : j.lines.some(l => l.account.startsWith('15'))
                       ? 'شراء أصول ثابتة'
                       : j.lines.some(l => l.account.startsWith('3'))
@@ -146,12 +153,12 @@ const Row = ({
 export default function Statements() {
   const db = useDB(),
     am = accountMap(db);
-  const [tab, setTab] = useState<'pl' | 'bs' | 'cf'>('pl'),
-    [p, setP] = useState<'month' | 'last' | 'all'>('last');
-  const first = db.journal[0].date,
+  const first = firstDay(db),
     m0 = `${TODAY.slice(0, 7)}-01`,
     le = addDays(m0, -1),
     l0 = `${le.slice(0, 7)}-01`;
+  const [tab, setTab] = useState<'pl' | 'bs' | 'cf'>('pl'),
+    [p, setP] = useState<'month' | 'last' | 'all'>(first < m0 ? 'last' : 'month');
   const [from, to] = p === 'month' ? [m0, TODAY] : p === 'last' ? [l0, le] : [first, TODAY];
   const len = diffDays(to, from) + 1,
     prev = p === 'last' ? [`${addDays(l0, -1).slice(0, 7)}-01`, addDays(l0, -1)] : [addDays(from, -len), addDays(from, -1)],
@@ -183,8 +190,14 @@ export default function Statements() {
     eq.push({ code: '', name: 'أرباح الفترة الحالية', v: pr });
     return { ca, fa, cl, nl, eq, A: r2(s(ca) + s(fa)), L: r2(s(cl) + s(nl)), E: s(eq), s };
   }, [db, am, first]);
-  const w = (x: number) => (hasPrev ? x : undefined),
-    title = tab === 'pl' ? 'قائمة الدخل' : tab === 'bs' ? 'الميزانية العمومية' : 'قائمة التدفقات النقدية';
+  const w = (x: number) => (hasPrev ? x : undefined);
+  /** The accounts that moved in either period; `sign` shows an expense in brackets. */
+  const lines = (now: typeof a.opex, before: typeof a.opex, sign: 1 | -1) =>
+    now
+      .map((x, k) => ({ ...x, old: before[k].v }))
+      .filter(x => x.v || x.old)
+      .map(x => <Row key={x.code} l={x.name} v={sign * x.v} w={w(sign * x.old)} ind code={x.code} />);
+  const title = tab === 'pl' ? 'قائمة الدخل' : tab === 'bs' ? 'الميزانية العمومية' : 'قائمة التدفقات النقدية';
   return (
     <div>
       <PageHeader
@@ -241,15 +254,11 @@ export default function Statements() {
               <Row l="ناقص: مردودات وخصومات" v={-a.ret} w={w(-b.ret)} ind code={ACC.salesRet} />
               <Row l="صافي المبيعات" v={a.rev} w={w(b.rev)} strong />
               <Row l="تكلفة البضاعة المباعة" v={-a.cogs} w={w(-b.cogs)} ind code={ACC.cogs} />
-              {(a.dmg > 0 || b.dmg > 0) && <Row l="تالف وإتلاف" v={-a.dmg} w={w(-b.dmg)} ind code={ACC.damage} />}
+              {lines(a.direct, b.direct, -1)}
               <Row l={`مجمل الربح (${pct(a.rev ? a.gross / a.rev : 0)})`} v={a.gross} w={w(b.gross)} strong />
-              {a.opex
-                .filter((x, i) => x.v || b.opex[i].v)
-                .map(x => (
-                  <Row key={x.code} l={x.name} v={-x.v} w={w(-b.opex.find(y => y.code === x.code)!.v)} ind code={x.code} />
-                ))}
+              {lines(a.opex, b.opex, -1)}
               <Row l="إجمالي المصروفات التشغيلية" v={-a.ox} w={w(-b.ox)} strong />
-              {(a.oth !== 0 || b.oth !== 0) && <Row l="إيرادات أخرى" v={a.oth} w={w(b.oth)} code={ACC.otherInc} />}
+              {lines(a.income, b.income, 1)}
               <Row l="صافي الربح قبل الزكاة" v={a.profit} w={w(b.profit)} big />
             </>
           )}
@@ -315,8 +324,12 @@ export default function Statements() {
                 الأصول = الخصوم + حقوق الملكية
               </div>
               <div className="mt-4 grid grid-cols-2 gap-4">
-                <Stat label="نسبة التداول" value={(bs.s(bs.ca) / Math.max(1, bs.s(bs.cl))).toFixed(2)} hint="الجيد فوق 1.5" />
-                <Stat label="المديونية" value={pct(bs.L / bs.A, 0)} hint="خصوم إلى أصول" />
+                <Stat
+                  label="نسبة التداول"
+                  value={bs.s(bs.cl) > 0 ? (bs.s(bs.ca) / bs.s(bs.cl)).toFixed(2) : '—'}
+                  hint="الجيد فوق 1.5"
+                />
+                <Stat label="المديونية" value={bs.A ? pct(bs.L / bs.A, 0) : '—'} hint="خصوم إلى أصول" />
               </div>
             </Card>
           ) : (

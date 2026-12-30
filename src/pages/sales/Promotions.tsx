@@ -1,28 +1,33 @@
-import { arDays } from '../../lib/ar';
 import { useState } from 'react';
 import { CalendarRange, Pencil, Plus, Target } from 'lucide-react';
-import type { Product } from '../../data/types';
+import type { DB, Product, Promotion } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import {
   Badge,
   Button,
   Card,
   DataTable,
+  Empty,
   Field,
   Input,
   Modal,
   NumberInput,
   PageHeader,
   Progress,
+  Segmented,
   Select,
   Tabs,
   cn,
 } from '../../components/ui';
 import { ProductCell } from '../../components/common';
 import { ProductIcon } from '../../components/brand';
-import { productMap, stockByProduct } from '../../lib/selectors';
+import { productMap } from '../../lib/selectors';
+import { productCosts } from '../../lib/stock';
+import { offerLabel, offerResults } from '../../lib/offers';
 import { TODAY, addDays, daysFromToday, diffDays, fmtDateShort } from '../../lib/dates';
-import { money, num, pct } from '../../lib/format';
+import { compact, money, num, pct } from '../../lib/format';
+import { arCustomers, arDays } from '../../lib/ar';
+import { OfferDrawer } from './OfferDrawer';
 
 const ST = {
   active: { label: 'فعّال', tone: 'ok' },
@@ -80,30 +85,232 @@ function PriceModal({ p, cost, onClose }: { p: Product; cost: number; onClose: (
     </Modal>
   );
 }
-export default function Promotions() {
+const costOf = (db: DB, p: Product) => productCosts(db).get(p.id)!;
+const TARGETS = [
+  'كل العملاء',
+  'البقالات والتموينات',
+  'السوبرماركت والهايبر',
+  'تجار الجملة',
+  'معارض الحلويات',
+  'المقاصف المدرسية',
+];
+
+export function NewOffer({
+  onClose,
+  products = [],
+  reason = 'عرض يدوي',
+}: {
+  onClose: () => void;
+  products?: string[];
+  reason?: string;
+}) {
+  const db = useDB(),
+    act = useAct();
+  const [kind, setKind] = useState<'price' | 'bonus'>('price'),
+    [name, setName] = useState(''),
+    [ids, setIds] = useState<string[]>(products),
+    [disc, setDisc] = useState<number | ''>(10),
+    [buy, setBuy] = useState<number | ''>(10),
+    [free, setFree] = useState<number | ''>(1),
+    [days, setDays] = useState<number | ''>(14),
+    [target, setTarget] = useState(TARGETS[0]);
+  const b = Number(buy),
+    f = Number(free),
+    off = kind === 'price' ? Number(disc) : b && f ? (100 * f) / (b + f) : 0;
+  const label = kind === 'price' ? `خصم ${Number(disc)}%` : `${b} + ${f} مجاناً`;
+  const valid = ids.length > 0 && Number(days) > 0 && off > 0 && off < 100;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="عرض جديد"
+      width={580}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button
+            variant="primary"
+            disabled={!valid}
+            onClick={() => {
+              const r = act('promoAdd', {
+                id: `PR-${String(20 + db.promotions.length).padStart(3, '0')}`,
+                name: name.trim() || label,
+                productIds: ids,
+                discPct: kind === 'price' ? Number(disc) : 0,
+                ...(kind === 'bonus' ? { bonus: { buy: b, free: f } } : {}),
+                from: TODAY,
+                to: addDays(TODAY, Number(days)),
+                target,
+                status: 'active',
+                replies: [],
+                reason,
+              });
+              if (r.ok) onClose();
+            }}
+          >
+            تفعيل العرض
+          </Button>
+        </>
+      }
+    >
+      <Segmented
+        value={kind}
+        onChange={setKind}
+        items={[
+          { value: 'price', label: 'خصم على السعر' },
+          { value: 'bonus', label: 'كراتين مجانية' },
+        ]}
+      />
+      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Field label="اسم العرض" className="col-span-2 sm:col-span-4">
+          <Input value={name} onChange={e => setName(e.target.value)} placeholder={label} />
+        </Field>
+        {kind === 'price' ? (
+          <Field label="الخصم %">
+            <NumberInput value={disc} onValue={setDisc} />
+          </Field>
+        ) : (
+          <>
+            <Field label="يشتري (كرتونة)">
+              <NumberInput value={buy} onValue={setBuy} />
+            </Field>
+            <Field label="يأخذ مجاناً">
+              <NumberInput value={free} onValue={setFree} />
+            </Field>
+          </>
+        )}
+        <Field label="المدة (أيام)">
+          <NumberInput value={days} onValue={setDays} />
+        </Field>
+        <Field label="الفئة" className={kind === 'price' ? 'col-span-2' : undefined}>
+          <Select value={target} onChange={e => setTarget(e.target.value)}>
+            {TARGETS.map(t => (
+              <option key={t}>{t}</option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      {kind === 'bonus' && off > 0 && (
+        <div className="mt-3 rounded-xl bg-canvas px-3 py-2 text-xs leading-5 text-ink-2">
+          يعادل خصم {off.toFixed(1)}% على كامل الكمية. تظهر الكراتين المجانية في الفاتورة ضمن نفس الصنف كخصم، حتى تُحسب الضريبة على
+          المبلغ المدفوع فقط.
+        </div>
+      )}
+      <div className="mt-3 text-xs font-medium text-ink-2">الأصناف ({ids.length})</div>
+      <div className="mt-1.5 grid max-h-56 grid-cols-1 gap-1.5 overflow-auto sm:grid-cols-2">
+        {db.products.map(p => {
+          const margin = 1 - costOf(db, p) / (p.priceWholesale * (1 - off / 100));
+          return (
+            <button
+              key={p.id}
+              onClick={() => setIds(ids.includes(p.id) ? ids.filter(x => x !== p.id) : [...ids, p.id])}
+              className={cn(
+                'rounded-xl border p-1.5 text-right',
+                ids.includes(p.id) ? 'border-plum-800 bg-plum-50' : 'border-line',
+              )}
+            >
+              <ProductCell
+                p={p}
+                size={26}
+                sub={<span className={margin < 0.1 ? 'text-bad' : ''}>هامش بعد العرض {pct(margin, 0)}</span>}
+              />
+            </button>
+          );
+        })}
+      </div>
+    </Modal>
+  );
+}
+
+function OfferCard({ p, onOpen }: { p: Promotion; onOpen: () => void }) {
   const db = useDB(),
     act = useAct(),
     pm = productMap(db),
-    stock = stockByProduct(db);
+    res = offerResults(db).get(p.id);
+  const len = Math.max(1, diffDays(p.to, p.from)),
+    gone = Math.min(1, Math.max(0, diffDays(TODAY, p.from) / len));
+  return (
+    <Card className={cn('flex flex-col', p.status === 'ended' && 'opacity-70')}>
+      <div className="flex items-start justify-between">
+        <Badge tone={ST[p.status].tone} dot>
+          {ST[p.status].label}
+        </Badge>
+        <span className="rounded-xl bg-gold-50 px-3 py-1 text-base font-bold text-gold-700">{offerLabel(p)}</span>
+      </div>
+      <button className="mt-1 text-right text-base font-semibold hover:text-plum-700" onClick={onOpen}>
+        {p.name}
+      </button>
+      <div className="mt-0.5 text-xs text-ink-3">{p.reason}</div>
+      <div className="mt-3 flex -space-x-2 space-x-reverse">
+        {p.productIds.map(i => (
+          <span key={i} title={pm.get(i)!.name} className="rounded-xl ring-2 ring-white">
+            <ProductIcon icon={pm.get(i)!.icon} color={pm.get(i)!.color} color2={pm.get(i)!.color2} size={36} />
+          </span>
+        ))}
+      </div>
+      <div className="mt-3 space-y-1 text-xs text-ink-2">
+        <div className="flex items-center gap-1.5">
+          <Target className="h-3.5 w-3.5 text-ink-4" />
+          {p.target}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <CalendarRange className="h-3.5 w-3.5 text-ink-4" />
+          {fmtDateShort(p.from)} - {fmtDateShort(p.to)}
+          {p.status === 'active' && <span className="text-ink-3">(باقي {arDays(daysFromToday(p.to))})</span>}
+        </div>
+      </div>
+      <Progress className="mt-3" height={4} value={gone} />
+      <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-canvas p-2.5 text-center">
+        {(
+          [
+            [num(res?.cartons ?? 0), p.bonus ? `كرتونة، منها ${num(res?.free ?? 0)} مجاناً` : 'كرتونة'],
+            [compact(res?.net ?? 0), 'صافي المبيعات'],
+            [num(res?.customers ?? 0), 'عميل اشترى'],
+          ] as const
+        ).map(([v, l]) => (
+          <div key={l}>
+            <div className="text-sm font-semibold tabular-nums">{v}</div>
+            <div className="text-2xs leading-4 text-ink-3">{l}</div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex items-center justify-between pt-1">
+        <Button size="sm" onClick={onOpen}>
+          النتائج وردود العملاء
+        </Button>
+        {p.status === 'active' && (
+          <Button size="sm" variant="danger" onClick={() => act('promoEnd', { id: p.id })}>
+            إيقاف
+          </Button>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+export default function Promotions() {
+  const db = useDB(),
+    pm = productMap(db);
   const [tab, setTab] = useState<'promo' | 'prices'>('promo'),
     [add, setAdd] = useState(false),
+    [open, setOpen] = useState<string | null>(null),
     [edit, setEdit] = useState<string | null>(null);
-  const [name, setName] = useState(''),
-    [ids, setIds] = useState<string[]>([]),
-    [disc, setDisc] = useState<number | ''>(10),
-    [days, setDays] = useState<number | ''>(14),
-    [target, setTarget] = useState('كل العملاء');
-  const cost = (p: Product) => {
-    const s = stock.get(p.id)!;
-    return s.qty ? s.value / s.qty : (db.batches.filter(b => b.productId === p.id).pop()?.unitCost ?? 0);
-  };
-  const ep = edit ? pm.get(edit) : undefined;
+  const cost = (p: Product) => costOf(db, p);
+  const ep = edit ? pm.get(edit) : undefined,
+    cur = db.promotions.find(p => p.id === open);
+  const live = db.promotions.filter(p => p.status === 'active'),
+    res = offerResults(db),
+    replies = live.flatMap(p => p.replies);
   return (
     <div>
       <PageHeader
         crumbs={['المبيعات', 'العروض']}
-        title="العروض والأسعار"
-        sub="العرض الفعّال يُطبق تلقائياً في الفاتورة ونقطة البيع وتطبيق المندوب"
+        title="العروض وتنشيط المبيعات"
+        sub={
+          live.length
+            ? `${num(live.reduce((s, p) => s + (res.get(p.id)?.cartons ?? 0), 0))} كرتونة بيعت بالعروض الفعّالة، ورد عليها ${arCustomers(replies.length)}`
+            : 'العرض الفعّال يُطبق تلقائياً في الفاتورة ونقطة البيع وتطبيق المندوب'
+        }
         actions={
           <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAdd(true)}>
             عرض
@@ -115,63 +322,25 @@ export default function Promotions() {
         value={tab}
         onChange={setTab}
         items={[
-          { value: 'promo', label: 'العروض', count: db.promotions.filter(p => p.status === 'active').length },
+          { value: 'promo', label: 'العروض', count: live.length },
           { value: 'prices', label: 'قوائم الأسعار' },
         ]}
       />
       {tab === 'promo' ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {db.promotions
-            .slice()
-            .sort((a, b) => ORD[a.status] - ORD[b.status])
-            .map(p => {
-              const len = Math.max(1, diffDays(p.to, p.from)),
-                gone = Math.min(1, Math.max(0, diffDays(TODAY, p.from) / len));
-              return (
-                <Card key={p.id} className={cn(p.status === 'ended' && 'opacity-60')}>
-                  <div className="flex items-start justify-between">
-                    <Badge tone={ST[p.status].tone} dot>
-                      {ST[p.status].label}
-                    </Badge>
-                    <span className="rounded-xl bg-gold-50 px-3 py-1 text-lg font-bold text-gold-700">
-                      <span dir="ltr">-{p.discPct}%</span>
-                    </span>
-                  </div>
-                  <div className="mt-1 text-base font-semibold">{p.name}</div>
-                  <div className="mt-0.5 text-xs text-ink-3">{p.reason}</div>
-                  <div className="mt-3 flex -space-x-2 space-x-reverse">
-                    {p.productIds.map(i => (
-                      <span key={i} title={pm.get(i)!.name} className="rounded-xl ring-2 ring-white">
-                        <ProductIcon icon={pm.get(i)!.icon} color={pm.get(i)!.color} color2={pm.get(i)!.color2} size={36} />
-                      </span>
-                    ))}
-                  </div>
-                  <div className="mt-3 space-y-1 text-xs text-ink-2">
-                    <div className="flex items-center gap-1.5">
-                      <Target className="h-3.5 w-3.5 text-ink-4" />
-                      {p.target}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <CalendarRange className="h-3.5 w-3.5 text-ink-4" />
-                      {fmtDateShort(p.from)} - {fmtDateShort(p.to)}
-                      {p.status === 'active' && <span className="text-ink-3">(باقي {arDays(daysFromToday(p.to))})</span>}
-                    </div>
-                  </div>
-                  <Progress className="mt-3" height={4} value={gone} />
-                  <div className="mt-3 flex items-center justify-between">
-                    <span className="text-xs text-ink-3">
-                      بيع <b className="text-ink">{num(p.soldCartons)}</b> كرتونة
-                    </span>
-                    {p.status === 'active' && (
-                      <Button size="sm" variant="danger" onClick={() => act('promoEnd', { id: p.id })}>
-                        إيقاف
-                      </Button>
-                    )}
-                  </div>
-                </Card>
-              );
-            })}
-        </div>
+        db.promotions.length ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {db.promotions
+              .slice()
+              .sort((a, b) => ORD[a.status] - ORD[b.status] || b.from.localeCompare(a.from))
+              .map(p => (
+                <OfferCard key={p.id} p={p} onOpen={() => setOpen(p.id)} />
+              ))}
+          </div>
+        ) : (
+          <Card>
+            <Empty title="لا توجد عروض بعد" sub="أنشئ عرض خصم أو كراتين مجانية ليظهر هنا مع نتائجه" />
+          </Card>
+        )
       ) : (
         <DataTable
           rows={db.products}
@@ -180,7 +349,7 @@ export default function Promotions() {
           search={p => p.name}
           columns={[
             { key: 'p', header: 'الصنف', cell: p => <ProductCell p={p} /> },
-            { key: 'c', header: 'التكلفة الواصلة', align: 'end', cell: p => money(cost(p)), sort: cost },
+            { key: 'c', header: 'تكلفة الكرتونة', align: 'end', cell: p => money(cost(p)), sort: cost },
             ...(
               [
                 ['priceKey', 'الهايبر والجملة'],
@@ -215,82 +384,8 @@ export default function Promotions() {
         />
       )}
       {ep && <PriceModal p={ep} cost={cost(ep)} onClose={() => setEdit(null)} />}
-      {add && (
-        <Modal
-          open
-          onClose={() => setAdd(false)}
-          title="عرض جديد"
-          width={560}
-          footer={
-            <>
-              <Button onClick={() => setAdd(false)}>إلغاء</Button>
-              <Button
-                variant="primary"
-                disabled={!name || !ids.length || !disc || !days}
-                onClick={() => {
-                  const r = act('promoAdd', {
-                    id: `PR-${String(20 + db.promotions.length).padStart(3, '0')}`,
-                    name,
-                    productIds: ids,
-                    discPct: Number(disc),
-                    from: TODAY,
-                    to: addDays(TODAY, Number(days)),
-                    target,
-                    status: 'active',
-                    soldCartons: 0,
-                    reason: 'عرض يدوي',
-                  });
-                  if (r.ok) {
-                    setAdd(false);
-                    setName('');
-                    setIds([]);
-                  }
-                }}
-              >
-                تفعيل
-              </Button>
-            </>
-          }
-        >
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="اسم العرض" className="col-span-2">
-              <Input value={name} onChange={e => setName(e.target.value)} placeholder="مثال: عرض نهاية الأسبوع" />
-            </Field>
-            <Field label="الخصم %">
-              <NumberInput value={disc} onValue={setDisc} />
-            </Field>
-            <Field label="المدة (أيام)">
-              <NumberInput value={days} onValue={setDays} />
-            </Field>
-            <Field label="الفئة" className="col-span-2">
-              <Select value={target} onChange={e => setTarget(e.target.value)}>
-                {['كل العملاء', 'البقالات والتموينات', 'السوبرماركت والهايبر', 'تجار الجملة', 'المقاصف المدرسية'].map(t => (
-                  <option key={t}>{t}</option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-          <div className="mt-3 text-xs font-medium text-ink-2">الأصناف ({ids.length})</div>
-          <div className="mt-1.5 grid max-h-56 grid-cols-2 gap-1.5 overflow-auto">
-            {db.products.map(p => (
-              <button
-                key={p.id}
-                onClick={() => setIds(ids.includes(p.id) ? ids.filter(x => x !== p.id) : [...ids, p.id])}
-                className={cn(
-                  'rounded-xl border p-1.5 text-right',
-                  ids.includes(p.id) ? 'border-plum-800 bg-plum-50' : 'border-line',
-                )}
-              >
-                <ProductCell
-                  p={p}
-                  size={26}
-                  sub={`هامش بعد الخصم ${pct(1 - cost(p) / (p.priceWholesale * (1 - Number(disc || 0) / 100)))}`}
-                />
-              </button>
-            ))}
-          </div>
-        </Modal>
-      )}
+      {add && <NewOffer onClose={() => setAdd(false)} />}
+      {cur && <OfferDrawer p={cur} onClose={() => setOpen(null)} />}
     </div>
   );
 }

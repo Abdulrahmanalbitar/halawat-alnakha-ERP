@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useDB } from '../../data/store';
 import { Badge, Card, DataTable, PageHeader, Segmented, Select, Stat, type Tone } from '../../components/ui';
 import { CsvButton, ProductCell } from '../../components/common';
-import { batchMap, customerMap, memo, productMap } from '../../lib/selectors';
+import { batchMap, customerMap, memo, productMap, supplierMap } from '../../lib/selectors';
+import { batchOrigin } from '../../lib/stock';
 import { TODAY, addDays, fmtDate } from '../../lib/dates';
 import { num } from '../../lib/format';
 import type { DB } from '../../data/types';
@@ -20,7 +21,7 @@ interface Mv {
   to?: string;
 }
 const KIND: Record<string, { label: string; tone: Tone }> = {
-  in: { label: 'استلام شحنة', tone: 'ok' },
+  in: { label: 'وارد', tone: 'ok' },
   out: { label: 'بيع', tone: 'plum' },
   return: { label: 'مرتجع', tone: 'info' },
   transfer: { label: 'تحويل', tone: 'neutral' },
@@ -32,7 +33,9 @@ const KIND: Record<string, { label: string; tone: Tone }> = {
 const allMoves = (db: DB) =>
   memo(db, 'moves', (): Mv[] => {
     const out: Mv[] = [],
-      cm = customerMap(db);
+      cm = customerMap(db),
+      pm = productMap(db),
+      sm = supplierMap(db);
     for (const b of db.batches)
       out.push({
         id: `IN-${b.id}`,
@@ -41,9 +44,9 @@ const allMoves = (db: DB) =>
         productId: b.productId,
         batchId: b.id,
         qty: b.qtyReceived,
-        ref: b.shipmentId,
-        who: 'جمال الكردي',
-        to: `/shipments/${b.shipmentId}`,
+        ref: batchOrigin(b.shipmentId).label,
+        who: sm.get(pm.get(b.productId)?.supplierId ?? '')?.name ?? '',
+        to: batchOrigin(b.shipmentId).to,
       });
     for (const i of db.invoices)
       i.lines.forEach((l, k) =>
@@ -83,7 +86,7 @@ const allMoves = (db: DB) =>
         batchId: m.batchId,
         qty: m.qty,
         ref: m.ref,
-        who: m.user,
+        who: m.from && m.to ? `${m.from} ← ${m.to}` : m.user,
       });
     return out.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   });
@@ -126,6 +129,7 @@ export default function Movements() {
       </Card>
       <DataTable
         rows={rows}
+        empty="لا توجد حركة في هذه الفترة"
         rowKey={m => m.id}
         onRow={m => m.to && nav(m.to)}
         pageSize={15}

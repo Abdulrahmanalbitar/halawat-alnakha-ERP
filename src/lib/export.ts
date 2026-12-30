@@ -13,9 +13,11 @@ export function toCSV(header: string[], rows: Cell[][]) {
   return '\uFEFF' + [header, ...rows].map(r => r.map(esc).join(',')).join('\r\n');
 }
 
+/** Answers whether the file is on the device now. */
 async function save(filename: string, data: string, type: string) {
-  if ((await saveFile(filename, data, type)) === 'blocked')
-    useStore.getState().toast('التنزيل غير متاح داخل هذه النافذة، ويعمل عند فتح النظام في المتصفح', 'bad');
+  const r = await saveFile(filename, data, type);
+  if (r === 'blocked') useStore.getState().toast('التنزيل غير متاح داخل هذه النافذة، ويعمل عند فتح النظام في المتصفح', 'bad');
+  return r === 'saved';
 }
 export const downloadCSV = (name: string, header: string[], rows: Cell[][]) =>
   save(`${name}.csv`, toCSV(header, rows), 'text/csv;charset=utf-8');

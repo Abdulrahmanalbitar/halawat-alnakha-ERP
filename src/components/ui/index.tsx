@@ -134,7 +134,11 @@ export function IconButton({ children, className, label, ...rest }: ButtonHTMLAt
 }
 
 export function Card({ children, className, pad = true }: { children: ReactNode; className?: string; pad?: boolean }) {
-  return <div className={cn('rounded-2xl border border-line bg-white shadow-card', pad && 'p-4', className)}>{children}</div>;
+  return (
+    <div className={cn('rounded-2xl border border-line bg-white shadow-card print:break-inside-avoid', pad && 'p-4', className)}>
+      {children}
+    </div>
+  );
 }
 export function CardHeader({
   title,
@@ -529,12 +533,23 @@ export function Drawer({
   );
 }
 
-export function Empty({ title = 'لا توجد بيانات', sub, icon }: { title?: string; sub?: string; icon?: ReactNode }) {
+export function Empty({
+  title = 'لا توجد بيانات',
+  sub,
+  icon,
+  action,
+}: {
+  title?: string;
+  sub?: ReactNode;
+  icon?: ReactNode;
+  action?: ReactNode;
+}) {
   return (
     <div className="flex flex-col items-center justify-center py-10 text-center">
       <div className="mb-2 text-ink-4">{icon ?? <Inbox className="h-8 w-8" />}</div>
       <div className="text-sm font-medium text-ink-2">{title}</div>
-      {sub && <div className="mt-1 text-xs text-ink-3">{sub}</div>}
+      {sub && <div className="mt-1 max-w-md text-xs leading-5 text-ink-3">{sub}</div>}
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -587,6 +602,7 @@ export function DataTable<T>({
   search?: (r: T) => string;
   searchPlaceholder?: string;
   toolbar?: ReactNode;
+  /** Shown when there are no rows: a sentence, or an <Empty> with more to say. */
   empty?: ReactNode;
   rowKey: (r: T, i: number) => string;
   dense?: boolean;
@@ -629,80 +645,95 @@ export function DataTable<T>({
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:justify-end">{toolbar}</div>
         </div>
       )}
-      <div className="overflow-x-auto rounded-xl border border-line bg-white">
-        <table className="w-full text-sm">
-          <thead className="bg-canvas/70 text-2xs font-medium text-ink-3">
-            <tr>
-              {columns.map(c => (
-                <th
-                  key={c.key}
-                  style={{ width: c.width }}
-                  className={cn(
-                    'whitespace-nowrap px-3 py-2 font-medium',
-                    c.align === 'end' ? 'text-left' : c.align === 'center' ? 'text-center' : 'text-right',
-                    c.hideSm && 'hidden lg:table-cell',
-                  )}
-                >
-                  {c.sort && !printing ? (
-                    <button
-                      className="inline-flex items-center gap-1 hover:text-ink"
-                      onClick={() =>
-                        setSort(s => (s?.key === c.key ? { key: c.key, dir: s.dir === 1 ? -1 : 1 } : { key: c.key, dir: -1 }))
-                      }
-                    >
-                      {c.header}
-                      {sort?.key === c.key ? (
-                        sort.dir === 1 ? (
-                          <ArrowUp className="no-print h-3 w-3" />
-                        ) : (
-                          <ArrowDown className="no-print h-3 w-3" />
-                        )
-                      ) : (
-                        <ArrowUpDown className="no-print h-3 w-3 opacity-40" />
-                      )}
-                    </button>
-                  ) : (
-                    c.header
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {view.map((r, i) => (
-              <tr
-                key={rowKey(r, i)}
-                onClick={onRow ? () => onRow(r) : undefined}
-                className={cn(
-                  'border-t border-line transition-colors',
-                  onRow && 'cursor-pointer hover:bg-plum-50/40',
-                  rowClass?.(r),
-                )}
-              >
+      <div className="overflow-hidden rounded-xl border border-line bg-white print:overflow-visible">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-canvas/70 text-2xs font-medium text-ink-3">
+              <tr>
                 {columns.map(c => (
-                  <td
+                  <th
                     key={c.key}
+                    style={{ width: c.width }}
                     className={cn(
-                      'whitespace-nowrap px-3',
-                      dense ? 'py-1.5' : 'py-2.5',
-                      c.align === 'end' ? 'text-left tabular-nums' : c.align === 'center' ? 'text-center' : 'text-right',
+                      'whitespace-nowrap px-3 py-2 font-medium',
+                      c.align === 'end' ? 'text-left' : c.align === 'center' ? 'text-center' : 'text-right',
                       c.hideSm && 'hidden lg:table-cell',
-                      c.className,
                     )}
                   >
-                    {c.cell(r, p * pageSize + i)}
-                  </td>
+                    {c.sort && !printing ? (
+                      <button
+                        className="inline-flex items-center gap-1 hover:text-ink"
+                        onClick={() =>
+                          setSort(s => (s?.key === c.key ? { key: c.key, dir: s.dir === 1 ? -1 : 1 } : { key: c.key, dir: -1 }))
+                        }
+                      >
+                        {c.header}
+                        {sort?.key === c.key ? (
+                          sort.dir === 1 ? (
+                            <ArrowUp className="no-print h-3 w-3" />
+                          ) : (
+                            <ArrowDown className="no-print h-3 w-3" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="no-print h-3 w-3 opacity-40" />
+                        )}
+                      </button>
+                    ) : (
+                      c.header
+                    )}
+                  </th>
                 ))}
               </tr>
-            ))}
-            {!view.length && (
-              <tr>
-                <td colSpan={columns.length}>{empty ?? <Empty />}</td>
-              </tr>
+            </thead>
+            <tbody>
+              {view.map((r, i) => (
+                <tr
+                  key={rowKey(r, i)}
+                  onClick={onRow ? () => onRow(r) : undefined}
+                  className={cn(
+                    'border-t border-line transition-colors',
+                    onRow && 'cursor-pointer hover:bg-plum-50/40',
+                    rowClass?.(r),
+                  )}
+                >
+                  {columns.map(c => (
+                    <td
+                      key={c.key}
+                      className={cn(
+                        'whitespace-nowrap px-3',
+                        dense ? 'py-1.5' : 'py-2.5',
+                        c.align === 'end' ? 'text-left tabular-nums' : c.align === 'center' ? 'text-center' : 'text-right',
+                        c.hideSm && 'hidden lg:table-cell',
+                        c.className,
+                      )}
+                    >
+                      {c.cell(r, p * pageSize + i)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+            {footer}
+          </table>
+        </div>
+        {!view.length && (
+          <div className="border-t border-line px-3">
+            {rows.length ? (
+              <Empty
+                title="لا توجد نتيجة لهذا البحث"
+                action={
+                  <Button size="sm" onClick={() => setQ('')}>
+                    مسح البحث
+                  </Button>
+                }
+              />
+            ) : typeof empty === 'string' ? (
+              <Empty title={empty} />
+            ) : (
+              (empty ?? <Empty />)
             )}
-          </tbody>
-          {footer}
-        </table>
+          </div>
+        )}
       </div>
       {pages > 1 && (
         <div className="no-print mt-2 flex items-center justify-between text-xs text-ink-3">
