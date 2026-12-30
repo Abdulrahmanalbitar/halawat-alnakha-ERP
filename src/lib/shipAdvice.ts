@@ -7,7 +7,7 @@ import { borderName } from './shipMove';
 import {
   COSTS,
   arPallets,
-  hoursAfter,
+  expectedAt,
   hoursBetween,
   isLate,
   isLoading,
@@ -21,11 +21,6 @@ import {
 
 const RANK = { bad: 0, warn: 1, info: 2, ok: 3 };
 const index = (s: Shipment, key: StageKey) => s.stages.findIndex(x => x.key === key);
-/** When the truck should be at a stop, counted back from the arrival that is expected now. */
-export const expectedAt = (s: Shipment, key: StageKey) => {
-  const x = s.stages[index(s, key)];
-  return x.actual ?? hoursAfter(`${s.eta}T${s.etaTime}`, -hoursBetween(x.planned, s.stages.at(-1)!.planned));
-};
 /** The customs declaration goes in two days before the truck gets to the Saudi border. A day more leaves time to put the papers together. */
 const DECLARE_HOURS = 48,
   WARN_HOURS = 96;
@@ -109,7 +104,7 @@ function onTheRoad(db: DB, s: Shipment): Check[] {
         key: 'declare',
         tone: hours <= DECLARE_HOURS ? 'bad' : 'warn',
         text: 'قدّم البيان الجمركي على منصة فسح الآن',
-        sub: `تصل الشاحنة إلى منفذ الحديثة ${fmtDate(at.slice(0, 10))} تقريباً، والبيان يُقدَّم قبل وصولها بيومين على الأقل`,
+        sub: `${hours > 0 ? 'تصل الشاحنة' : 'كان متوقعاً أن تصل الشاحنة'} إلى منفذ الحديثة ${fmtDate(at.slice(0, 10))}${hours > 0 ? ' تقريباً' : ''}، والبيان يُقدَّم قبل وصولها بيومين على الأقل`,
       });
   }
   if (!s.truckSa.driver && s.truckSy && index(s, 'transship') <= s.cur)

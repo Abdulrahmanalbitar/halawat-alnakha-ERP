@@ -85,7 +85,7 @@ export function PackingList({ s, count = false, onClose }: { s: Shipment; count?
           </Select>
         )}
       </div>
-      <div className="print-sheet print-wide min-w-0">
+      <div className="print-sheet print-goods print-wide min-w-0">
         {kind === 'border' ? (
           <div className="flex items-end justify-between border-b-2 border-ink pb-2">
             <div className="text-xl font-bold">قائمة التعبئة</div>
@@ -102,9 +102,9 @@ export function PackingList({ s, count = false, onClose }: { s: Shipment; count?
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3 print:grid-cols-3">
           <Box ar="المُصدِّر" en="Shipper">
             <b>{from?.name}</b>
-            <div className="text-xs text-ink-3">
-              {[from?.city, from?.country].filter(Boolean).join('، ')}
-              {from?.phone && <span className="num ms-2">{from.phone}</span>}
+            <div className="flex flex-wrap gap-x-3 text-xs text-ink-3">
+              <span>{[from?.city, from?.country].filter(Boolean).join('، ')}</span>
+              {from?.phone && <span className="num">{from.phone}</span>}
             </div>
           </Box>
           <Box ar="المستورد" en="Consignee">

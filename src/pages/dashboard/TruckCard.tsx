@@ -23,7 +23,7 @@ import {
   truckOf,
   undated,
 } from '../../lib/shipments';
-import { arCartons, arItems } from '../../lib/ar';
+import { arCartons, arCount, arItems } from '../../lib/ar';
 import { daysFromToday, fmtDate, fmtDateShort } from '../../lib/dates';
 import { num } from '../../lib/format';
 
@@ -243,7 +243,11 @@ function Parked({ className }: { className?: string }) {
           <div className="text-xl font-semibold">لا توجد شحنة في الطريق</div>
           <div className="mt-1 text-sm text-ink-3">
             {ready.length
-              ? `أمر الشراء ${ready[0].id} معتمد وينتظر شاحنة. افتح له شحنة، فتظهر هنا بحمولتها وتواريخ صلاحيتها.`
+              ? `${
+                  ready.length === 1
+                    ? `أمر الشراء ${ready[0].id} معتمد وينتظر`
+                    : arCount(ready.length, ['', 'أمرا شراء معتمدان ينتظران', 'أوامر شراء معتمدة تنتظر', 'أمر شراء معتمداً تنتظر'])
+                } شاحنة. افتح شحنة، فتظهر هنا بحمولتها وتواريخ صلاحيتها.`
               : 'تظهر هنا الشاحنة بحمولتها وتواريخ صلاحيتها وموعد وصولها.'}
           </div>
         </div>

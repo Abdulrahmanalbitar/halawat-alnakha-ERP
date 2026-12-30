@@ -6,6 +6,7 @@ import { applyOp } from '../src/data/ops';
 import { companyDB } from '../src/data/seed/empty';
 import { blankCustomer } from '../src/lib/customers';
 import { blankProduct, blankSupplier } from '../src/lib/products';
+import { r2 } from '../src/lib/num';
 import { blankRep } from '../src/lib/reps';
 
 export const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
@@ -22,6 +23,20 @@ export function expectHealthy(db: DB) {
   expect(sum([...invoiceOutstanding(db).values()].filter(v => v > 0))).toBeCloseTo(bal(db, ACC.ar), 0);
   expect(sum([...billOutstanding(db).values()])).toBeCloseTo(-bal(db, ACC.ap), 0);
 }
+/** What a company reads off its books: balances, stock, what is owed, and its shipments. */
+export const figures = (db: DB) => {
+  const owed = (m: Map<string, number>) => Object.fromEntries([...m].filter(([, v]) => v));
+  return {
+    accounts: Object.fromEntries(
+      [...ledgerTotals(db)].sort(([a], [b]) => a.localeCompare(b)).map(([code, t]) => [code, [r2(t.debit), r2(t.credit)]]),
+    ),
+    stock: db.batches.map(b => [b.id, b.productId, b.lot, b.qty, b.unitCost, b.expiryDate, b.status].join(' ')),
+    customers: owed(invoiceOutstanding(db)),
+    suppliers: owed(billOutstanding(db)),
+    shipments: db.shipments.map(s => [s.id, s.status, s.cartons, s.eta, s.costs.length].join(' ')),
+    records: { journal: db.journal.length, invoices: db.invoices.length, vouchers: db.vouchers.length, audit: db.audit.length },
+  };
+};
 
 // ---------- a made-up company ----------
 export const product = (id: string, x: Partial<Product> = {}): Product => ({

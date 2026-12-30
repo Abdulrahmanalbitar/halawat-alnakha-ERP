@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { afterAll, expect, it, vi } from 'vitest';
 import type { DB } from '../src/data/types';
 import type { Op } from '../src/data/ops';
@@ -510,5 +511,14 @@ it('gives the same books whenever the log is opened', async () => {
   for (const file of ['salesOps', 'companyOps', 'adminOps', 'shipOps'] as const) {
     const ops = Object.values(await import(`../src/data/${file}.ts`)).find(x => typeof x === 'object') as object;
     for (const t of Object.keys(ops)) expect(done, `${file}: ${t}`).toContain(t);
+  }
+  // At a release: RELEASED=2027-01-31 npx vitest run tests/replay.test.ts   keeps this month for released.test.ts
+  if (process.env.RELEASED) {
+    const app = await openOn('2027-02-08', saved),
+      show = JSON.stringify((await import('./helpers')).figures(app.db()), null, 1);
+    writeFileSync(
+      new URL(`released/${process.env.RELEASED}.json`, import.meta.url),
+      `{"log": [\n${app.log.map(o => JSON.stringify(o)).join(',\n')}\n],\n"figures": ${show}}\n`,
+    );
   }
 });

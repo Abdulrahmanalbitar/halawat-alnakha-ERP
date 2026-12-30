@@ -28,11 +28,11 @@ import { money, money0, pct } from '../../lib/format';
 import { arCount } from '../../lib/ar';
 import { r2, sumBy } from '../../lib/num';
 import { isHeld } from '../../lib/selectors';
-import { expectedAt } from '../../lib/shipAdvice';
 import {
   PAPERS,
   PAPER_STATE,
   costGroup,
+  expectedAt,
   fmtAt,
   hoursAfter,
   hoursBetween,
@@ -105,7 +105,7 @@ export default function Customs() {
           label="رسوم جمركية"
           value={money0(sumBy(paid, s => sumBy(dutyOf(s), c => inSar(c, s.rate))))}
           unit="ر.س"
-          hint={arCount(paid.length, ['شحنة', 'شحنتان', 'شحنات', 'شحنة'])}
+          hint={arCount(paid.length, ['شحنة واحدة', 'شحنتان', 'شحنات', 'شحنة'])}
         />
         <Stat label="مستندات ناقصة الآن" value={missing} />
       </Card>

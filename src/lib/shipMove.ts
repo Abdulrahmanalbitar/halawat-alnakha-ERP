@@ -50,7 +50,8 @@ export function spots(s: Shipment): Spot[] {
               ...w,
               id: key,
               leg: key,
-              progress: stopProgress(key),
+              // The next leg is drawn from القريات on, and a truck that just left the border is not there yet
+              progress: key === 'onroad' ? (stopProgress('haditha') + stopProgress(key)) / 2 : stopProgress(key),
               kind: STOPS[key].status === 'in_transit' ? 'road' : 'border',
               country: LAND[key],
             },

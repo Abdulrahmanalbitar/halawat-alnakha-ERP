@@ -11,7 +11,7 @@ import type {
   Supplier,
   Truck,
 } from '../data/types';
-import { STOP_KEYS, TOWNS } from '../data/geo/places';
+import { STOP_KEYS, TOWNS, originProgress } from '../data/geo/places';
 import { arCartons, arCount, arDays, arItems } from './ar';
 import { TODAY, diffDays, fmtDate, fmtDateShort, iso } from './dates';
 import { num } from './format';
@@ -84,6 +84,16 @@ export const stopName = (s: Shipment, i: number) =>
 /** Where the goods go. */
 export const destination = (s: Shipment) => stopName(s, s.stages.length - 1);
 export const stageAt = (s: Shipment, key: StageKey) => s.stages.find(x => x.key === key);
+/** When the truck was at a stop, or should be there, counted back from the arrival that is expected now. */
+export function expectedAt(s: Shipment, key: StageKey) {
+  const x = stageAt(s, key)!;
+  return x.actual ?? hoursAfter(`${s.eta}T${s.etaTime}`, -hoursBetween(x.planned, s.stages.at(-1)!.planned));
+}
+/** The part of its own way that a truck has behind it, from 0 to 1: a trip from Damascus does not begin in Aleppo. */
+export function travelled(s: Shipment) {
+  const from = originProgress(s.stages[0].place);
+  return s.status === 'delivered' ? 1 : Math.max(0, (s.progress - from) / (1 - from));
+}
 /** Has not left the factory yet, so its load can still change. */
 export const isLoading = (s: Shipment) => s.status === 'planned' || s.status === 'loading';
 /** Past its day, and not because a border holds it. */

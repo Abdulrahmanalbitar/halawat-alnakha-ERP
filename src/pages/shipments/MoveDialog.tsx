@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check, MapPin } from 'lucide-react';
 import type { Shipment } from '../../data/types';
 import { useAct } from '../../data/store';
@@ -9,6 +9,39 @@ import { TruckFields } from './TruckFields';
 import { When } from './When';
 
 const LANDS: Spot['country'][] = ['سوريا', 'الأردن', 'السعودية'];
+function Place({
+  on,
+  passed,
+  strong,
+  onClick,
+  children,
+}: {
+  on: boolean;
+  passed?: boolean;
+  strong?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn(
+        'inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition-colors',
+        on
+          ? 'border-plum-800 bg-plum-800 text-white'
+          : passed
+            ? 'border-line bg-canvas text-ink-3 hover:border-plum-200'
+            : 'border-line-2 hover:border-plum-300',
+        strong && 'font-semibold',
+      )}
+    >
+      {passed && !on && <Check className="h-3 w-3" />}
+      {children}
+    </button>
+  );
+}
 
 /** Writes down where the truck is, as the driver says it on the phone. */
 export function MoveDialog({ s, onClose }: { s: Shipment; onClose: () => void }) {
@@ -68,6 +101,12 @@ export function MoveDialog({ s, onClose }: { s: Shipment; onClose: () => void })
       }
     >
       <div className="space-y-2.5">
+        <div className="flex gap-2">
+          <span className="w-14 shrink-0 pt-1.5 text-2xs text-ink-3">لم تتحرك</span>
+          <Place on={!f.spot} onClick={() => set({ spot: '' })}>
+            {whereIs(s)}
+          </Place>
+        </div>
         {LANDS.map(land => (
           <div key={land} className="flex gap-2">
             <span className="w-14 shrink-0 pt-1.5 text-2xs text-ink-3">{land}</span>
@@ -75,30 +114,21 @@ export function MoveDialog({ s, onClose }: { s: Shipment; onClose: () => void })
               {list
                 .filter(x => x.country === land)
                 .map(x => (
-                  <button
+                  <Place
                     key={x.id}
-                    type="button"
-                    aria-pressed={f.spot === x.id}
-                    onClick={() => set({ spot: f.spot === x.id ? '' : x.id })}
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition-colors',
-                      f.spot === x.id
-                        ? 'border-plum-800 bg-plum-800 text-white'
-                        : passed(x)
-                          ? 'border-line bg-canvas text-ink-3 hover:border-plum-200'
-                          : 'border-line-2 hover:border-plum-300',
-                      x.kind === 'border' && 'font-semibold',
-                    )}
+                    on={f.spot === x.id}
+                    passed={passed(x)}
+                    strong={x.kind === 'border'}
+                    onClick={() => set({ spot: x.id })}
                   >
-                    {passed(x) && f.spot !== x.id && <Check className="h-3 w-3" />}
                     {x.label}
-                  </button>
+                  </Place>
                 ))}
             </div>
           </div>
         ))}
       </div>
-      {!spot && <p className="mt-2 text-2xs text-ink-3">لم تختر مكاناً، فتبقى الشاحنة حيث هي ويُحفظ الباقي فقط.</p>}
+      {!spot && <p className="mt-2 text-2xs text-ink-3">تبقى الشاحنة حيث هي، ويُحفظ الموعد أو الملاحظة فقط.</p>}
       {back && (
         <p className="mt-2 rounded-xl bg-warn-bg/70 px-3 py-2 text-xs">
           هذا المكان قبل آخر مكان مسجل. اختره للتصحيح فقط، لأن أوقات المحطات التي بعده تُمسح.

@@ -6,6 +6,7 @@ import { arCustomers, arDays, arItems } from './ar';
 import { TODAY, addDays, diffDays, fmtDate } from './dates';
 import { money, num, pct } from './format';
 import { r2, sumBy } from './num';
+import { restDue } from './orders';
 import { memo, productMap, supplierMap } from './selectors';
 import {
   TRUCK_CBM,
@@ -393,6 +394,8 @@ function priceBefore(db: DB, productId: string, poId?: string) {
 export interface BillForm {
   supplierId: string;
   name: string;
+  /** What was agreed about paying him. */
+  terms: string;
   ref: string;
   dueDate: string;
   usd: number;
@@ -406,15 +409,19 @@ export const billForms = (db: DB, s: Shipment, date: string): BillForm[] =>
     .filter(x => x.usd > 0)
     .map(x => {
       const sar = r2(x.usd * s.rate),
+        seller = supplierMap(db).get(x.supplierId),
+        terms =
+          db.pos.find(o => s.poIds.includes(o.id) && o.supplierId === x.supplierId)?.paymentTerms || seller?.paymentTerms || '',
         paidBefore = Math.min(
           sar,
           sumBy(openAdvances(db, x.supplierId), v => v.unallocated),
         );
       return {
         supplierId: x.supplierId,
-        name: supplierMap(db).get(x.supplierId)?.name ?? '',
+        name: seller?.name ?? '',
+        terms,
         ref: '',
-        dueDate: addDays(date, 30),
+        dueDate: restDue(terms, date, s.eta),
         usd: x.usd,
         sar,
         paidBefore,

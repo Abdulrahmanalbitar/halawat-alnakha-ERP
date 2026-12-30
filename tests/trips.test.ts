@@ -6,10 +6,11 @@ import { ACC, inTransit, landedCost } from '../src/data/engine';
 import { stopProgress } from '../src/data/geo/places';
 import { buildDB } from '../src/data/seed/build';
 import { alerts } from '../src/lib/alerts';
-import { aheadPart, orderReady, orderText } from '../src/lib/orders';
-import { expectedAt, shipChecks } from '../src/lib/shipAdvice';
+import { aheadPart, orderReady, orderText, restDue } from '../src/lib/orders';
+import { shipChecks } from '../src/lib/shipAdvice';
 import { costProblems, costRow, costTotal, importVat, nextCost, toCost, type CostForm } from '../src/lib/shipCost';
 import {
+  billForms,
   claimBills,
   countForm,
   countProblem,
@@ -22,7 +23,7 @@ import {
   type ShipForm,
 } from '../src/lib/shipForm';
 import { newArrival, nextSpot, saysSomething, spots, toMove, type MoveForm } from '../src/lib/shipMove';
-import { arrivesIn, usualCosts, whereIs } from '../src/lib/shipments';
+import { arrivesIn, expectedAt, travelled, usualCosts, whereIs } from '../src/lib/shipments';
 import { bal, run, sum } from './helpers';
 import { A, B, DAY, buyer, cost, leave, open } from './shipping';
 
@@ -90,10 +91,21 @@ describe('where the truck is', () => {
     expect([s.status, s.stages[s.cur].key, whereIs(s)]).toEqual(['in_transit', 'transit', 'في الأزرق']);
     move(s, 'haditha');
     expect([nextSpot(s)!.id, arrivesIn(s)]).toEqual(['onroad', 'تصل بعد 4 أيام']);
+    move(s, 'onroad');
+    expect([s.status, whereIs(s)]).toEqual(['in_transit', 'الطريق إلى الرياض']);
     // Back to an earlier place, because the last news was wrong
     move(s, 'omari', { date: '2027-01-13', time: '20:00' });
     expect([s.stages[s.cur].key, s.stages.find(x => x.key === 'haditha')!.actual]).toEqual(['omari', undefined]);
     expect(s.stages.filter(x => x.actual).map(x => x.key)).toEqual(['loading', 'nasib', 'transit', 'omari']);
+  });
+  it('counts the way from the factory it left, not from Aleppo', () => {
+    const s = gone('2027-01-11', '2027-01-18', f => Object.assign(f, { origin: 'دمشق - عدرا' }));
+    expect(travelled(s)).toBeCloseTo(0, 2);
+    move(s, 'nasib', { date: '2027-01-12' });
+    expect([travelled(s) > 0, travelled(s) < s.progress]).toEqual([true, true]);
+    move(s, 'بريدة', { date: '2027-01-13' });
+    expect([travelled(s) > 0.7, travelled(s) < 1]).toEqual([true, true]);
+    expect(travelled({ ...s, status: 'delivered' })).toBe(1);
   });
   it('is held at a border and let go again', () => {
     const s = gone('2027-01-12', '2027-01-19');
@@ -319,6 +331,17 @@ describe('orders to the factory', () => {
       undefined,
       undefined,
     ]);
+  });
+  it('reads from them when the rest is due', () => {
+    const due = (terms: string) => restDue(terms, '2027-01-14', '2027-01-21');
+    expect(
+      ['آجل 60 يوماً', 'آجل ١٠ أيام', '30% مقدم والباقي عند التحميل', '30% مقدماً و70% عند الوصول', '15 يوماً بعد التسليم', ''].map(
+        due,
+      ),
+    ).toEqual(['2027-03-15', '2027-01-24', '2027-01-14', '2027-01-21', '2027-02-05', '2027-02-13']);
+    const s = open(db);
+    db.pos.find(o => o.id === A)!.paymentTerms = '30% مقدم والباقي عند التحميل';
+    expect(billForms(db, s, DAY).map(b => b.dueDate)).toEqual([DAY, '2027-02-13']);
   });
   it('becomes a message that asks for the dates', () => {
     const o = db.pos.find(x => x.id === A)!,

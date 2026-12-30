@@ -44,9 +44,10 @@ import {
   parse,
   weekday,
 } from '../../lib/dates';
+import { arBatches, batchWord } from '../../lib/ar';
 import { compact, money0, num, pct } from '../../lib/format';
 import { lifeLeft, lotsOf } from '../../lib/shipments';
-import { leftoverAtExpiry } from './shared';
+import { leftoverAtExpiry, paceKnown } from './shared';
 import { BatchDrawer } from './BatchDrawer';
 
 const HEX: Record<ExpiryBucket, string> = { expired: '#8E1F1F', d30: '#C83A3A', d60: '#C2740A', d90: '#E0A645', ok: '#14855A' };
@@ -88,7 +89,7 @@ export default function ExpiryCenter() {
         return {
           label: fmtDateShort(from).split(' ')[0] + '/' + (parse(from).getMonth() + 1),
           value: Math.round(x.reduce((s, r) => s + r.b.qty * r.b.unitCost, 0)),
-          sub: `${fmtDateShort(from)} - ${fmtDateShort(to)} · ${x.length} دفعات`,
+          sub: `${fmtDateShort(from)} - ${fmtDateShort(to)} · ${arBatches(x.length)}`,
           color: HEX[dayBucket(i * 7 + 1)],
         };
       }),
@@ -151,7 +152,8 @@ export default function ExpiryCenter() {
       header: 'متوقع أن يبقى',
       align: 'end',
       cell: r => {
-        const l = left.get(r.b.id) ?? 0;
+        const l = left.get(r.b.id);
+        if (l === undefined) return <span className="text-ink-4">—</span>;
         return l > 0 ? <span className="font-medium text-bad">{num(l)}</span> : <span className="text-ok">يُباع كاملاً</span>;
       },
       sort: r => left.get(r.b.id) ?? 0,
@@ -202,7 +204,7 @@ export default function ExpiryCenter() {
                 r.b.location,
                 r.b.qty,
                 Math.round(r.b.qty * r.b.unitCost),
-                left.get(r.b.id) ?? 0,
+                left.get(r.b.id) ?? '',
               ])
             }
           />
@@ -228,7 +230,7 @@ export default function ExpiryCenter() {
             </div>
             <div className="mt-1.5 text-2xl font-semibold tabular-nums">
               {s.n}
-              <span className="ms-1 text-xs font-normal text-ink-3">دفعة</span>
+              <span className="ms-1 text-xs font-normal text-ink-3">{batchWord(s.n)}</span>
             </div>
             <div className="mt-0.5 text-2xs text-ink-3 tabular-nums">
               {num(s.qty)} كرتونة · {compact(s.value)} ر.س
@@ -245,7 +247,9 @@ export default function ExpiryCenter() {
             <span className="ms-1 text-xs font-normal text-lilac-200">ر.س</span>
           </div>
           <div className="mt-0.5 text-2xs text-lilac-200">
-            {pct(risk / Math.max(1, totalValue))} من المخزون بمعدل البيع الحالي
+            {paceKnown(db)
+              ? `${pct(risk / Math.max(1, totalValue))} من المخزون بمعدل البيع الحالي`
+              : 'المنتهي فقط. يبدأ التوقع بعد أسبوعين من المبيعات'}
           </div>
         </div>
       </div>
@@ -331,7 +335,7 @@ export default function ExpiryCenter() {
                   <span>{i + 1}</span>
                   {x && (
                     <span className="text-[9px] font-normal opacity-90">
-                      {x.length > 1 ? `${x.length} دفعات` : `${num(x[0].b.qty)} ك`}
+                      {x.length > 1 ? arBatches(x.length) : `${num(x[0].b.qty)} ك`}
                     </span>
                   )}
                 </button>

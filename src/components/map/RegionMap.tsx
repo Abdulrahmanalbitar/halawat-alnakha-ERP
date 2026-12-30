@@ -29,7 +29,6 @@ export function RegionMap({
   trucks,
   selected,
   onSelect,
-  proposal,
   height = 480,
   initial,
   points,
@@ -40,7 +39,6 @@ export function RegionMap({
   trucks: MapTruck[];
   selected?: string;
   onSelect?: (id: string) => void;
-  proposal?: { lon: number; lat: number }[];
   height?: number;
   initial?: View;
   points?: MapPoint[];
@@ -184,16 +182,6 @@ export function RegionMap({
                 )
               );
             })}
-          {proposal && (
-            <path
-              d={pathD(proposal.map(p => project(p.lon, p.lat)))}
-              fill="none"
-              stroke="#6C3FC5"
-              strokeWidth={s(3)}
-              strokeDasharray={`${s(1)} ${s(6)}`}
-              strokeLinecap="round"
-            />
-          )}
           {BORDERS.map(b => {
             const [x, y] = project(b.lon, b.lat);
             return (
@@ -219,21 +207,23 @@ export function RegionMap({
           PLACES.filter(p => p.kind === 'capital' || v.k > 1.15).map(p => {
             const [x, y] = toScreen(p.lon, p.lat);
             if (x < -40 || y < -20 || x > size.w + 40 || y > size.h + 20) return null;
+            // A truck standing in the city covers the dot, so the name moves aside for it
+            const gap = placed.some(q => Math.hypot(q.x - x, q.y - y) < 20) ? 20 : 8;
             return (
-              <div
-                key={p.name}
-                className="absolute flex items-center gap-1"
-                style={{ left: x, top: y, transform: 'translate(-3px,-50%)' }}
-              >
+              <div key={p.name} className="absolute" style={{ left: x, top: y }}>
                 <span
                   className={cn(
-                    'block rounded-full bg-white ring-[1.5px] ring-ink-2',
+                    'absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-[1.5px] ring-ink-2',
                     p.kind === 'capital' ? 'h-2 w-2' : 'h-1.5 w-1.5',
                   )}
+                  style={{ left: 0 }}
                 />
                 <span
-                  className={cn('text-ink-2', p.kind === 'capital' ? 'text-[11px] font-semibold' : 'text-[10px]')}
-                  style={{ textShadow: '0 0 3px #fff, 0 0 3px #fff' }}
+                  className={cn(
+                    'absolute -translate-y-1/2 whitespace-nowrap text-ink-2',
+                    p.kind === 'capital' ? 'text-[11px] font-semibold' : 'text-[10px]',
+                  )}
+                  style={{ [p.west ? 'right' : 'left']: gap, textShadow: '0 0 3px #fff, 0 0 3px #fff' }}
                 >
                   {p.name}
                 </span>
@@ -244,12 +234,13 @@ export function RegionMap({
           BORDERS.map(b => {
             const [x, y] = toScreen(b.lon, b.lat);
             return (
-              <div
-                key={b.key}
-                className="absolute whitespace-nowrap text-[10px] font-semibold text-plum-700"
-                style={{ left: x + 8, top: y - 8, textShadow: '0 0 3px #fff, 0 0 3px #fff' }}
-              >
-                {b.name}
+              <div key={b.key} className="absolute" style={{ left: x, top: y }}>
+                <span
+                  className="absolute -translate-y-1/2 whitespace-nowrap text-[10px] font-semibold text-plum-700"
+                  style={{ [b.west ? 'right' : 'left']: 9, textShadow: '0 0 3px #fff, 0 0 3px #fff' }}
+                >
+                  {b.name}
+                </span>
               </div>
             );
           })}
@@ -325,23 +316,18 @@ export function RegionMap({
   );
 }
 export const MapLegend = () => (
-  <div className="absolute bottom-3 start-3 flex items-center gap-3 rounded-full border border-line bg-white/95 px-3 py-1.5 text-2xs text-ink-2 shadow-card">
-    <span className="flex items-center gap-1.5">
-      <span className="h-0.5 w-4 rounded bg-ink" />
-      المسار المقطوع
-    </span>
-    <span className="flex items-center gap-1.5">
-      <span className="h-0.5 w-4 rounded bg-[#B9A9C0]" />
-      المتبقي
-    </span>
-    <span className="flex items-center gap-1.5">
-      <span className="h-0.5 w-4 rounded bg-bad" />
-      متأخر
-    </span>
-    <span className="flex items-center gap-1.5">
-      <span className="w-4 border-t-2 border-dotted border-ai" />
-      مقترح ذكي
-    </span>
+  <div className="absolute bottom-3 start-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-line bg-white/95 px-3 py-1.5 text-2xs text-ink-2 shadow-card">
+    {[
+      ['bg-ink', 'قطعته الشاحنة'],
+      ['bg-[#D98A1C]', 'تحتاج متابعة'],
+      ['bg-bad', 'محتجزة'],
+      ['bg-[#B9A9C0]', 'المتبقي'],
+    ].map(([color, label]) => (
+      <span key={label} className="flex items-center gap-1.5">
+        <span className={cn('h-0.5 w-4 rounded', color)} />
+        {label}
+      </span>
+    ))}
     <span className="flex items-center gap-1.5">
       <span className="h-2 w-2 rounded-[3px] border-[1.5px] border-plum-800 bg-white" />
       معبر حدودي

@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Ban, FileCheck2, FileClock, FileX2, Pencil, Phone, Plus } from 'lucide-react';
+import { Ban, Check, Clock, Minus, Pencil, Phone, Plus } from 'lucide-react';
 import type { ShipDoc, Shipment, Truck } from '../../data/types';
 import { landedCost } from '../../data/engine';
-import { useDB } from '../../data/store';
+import { useAct, useDB } from '../../data/store';
 import { Avatar, Badge, Button, Card, CardHeader, IconButton, KV, LinkButton, cn, initials } from '../../components/ui';
 import { fmtDate } from '../../lib/dates';
 import { money, money0, pct } from '../../lib/format';
@@ -100,21 +100,22 @@ export function TripCard({ s, onEdit }: { s: Shipment; onEdit?: () => void }) {
   );
 }
 
-const PAPER_ICON = {
-  ok: <FileCheck2 className="h-4 w-4 shrink-0 text-ok" />,
-  review: <FileClock className="h-4 w-4 shrink-0 text-warn" />,
-  missing: <FileX2 className="h-4 w-4 shrink-0 text-bad" />,
-  pending: <FileX2 className="h-4 w-4 shrink-0 text-ink-4" />,
-  na: <Ban className="h-4 w-4 shrink-0 text-ink-4" />,
+const PAPER_BOX: Record<ShipDoc['status'], string> = {
+  ok: 'border-ok bg-ok text-white',
+  review: 'border-warn text-warn',
+  missing: 'border-bad',
+  pending: 'border-line-2',
+  na: 'border-dashed border-line-2 text-ink-4',
 };
-/** The papers the truck needs. A press on one writes its number and its state. */
+/** The papers the truck needs. The box marks one as ready, and a press on its name writes its number and its date. */
 export function PapersCard({ s, onOpen }: { s: Shipment; onOpen: (doc?: ShipDoc) => void }) {
-  const { ok, all } = papersDone(s);
+  const act = useAct(),
+    { ok, all } = papersDone(s);
   return (
     <Card>
       <CardHeader
         title="المستندات"
-        sub={ok === all ? 'كلها جاهزة' : `${ok} من ${all} جاهزة`}
+        sub={ok === all ? 'كلها جاهزة' : `${ok} من ${all} جاهزة. ضع إشارة على الجاهز، واضغط على الاسم لكتابة رقمه`}
         actions={
           <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => onOpen()}>
             مستند
@@ -123,21 +124,43 @@ export function PapersCard({ s, onOpen }: { s: Shipment; onOpen: (doc?: ShipDoc)
       />
       <div className="-mx-1 space-y-0.5">
         {s.docs.map(d => {
-          const st = paperState(s, d);
+          const st = paperState(s, d),
+            ready = st === 'ok';
           return (
-            <button
-              key={d.key}
-              type="button"
-              onClick={() => onOpen(d)}
-              className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-right text-sm hover:bg-canvas"
-            >
-              {PAPER_ICON[st]}
-              <span className={cn('min-w-0 flex-1', st === 'na' && 'text-ink-4')}>
-                <span className="block truncate">{d.label}</span>
-                {d.ref && <span className="num block truncate text-2xs text-ink-3">{d.ref}</span>}
-              </span>
-              <Badge tone={PAPER_STATE[st].tone}>{PAPER_STATE[st].label}</Badge>
-            </button>
+            <div key={d.key} className="flex items-center rounded-lg text-sm hover:bg-canvas">
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={ready}
+                aria-label={`${d.label} جاهز`}
+                title={ready ? 'إلغاء الجاهزية' : 'جاهز'}
+                className="shrink-0 px-1.5 py-2"
+                onClick={() => act('shipmentDoc', { id: s.id, doc: { ...d, status: ready ? 'pending' : 'ok' } })}
+              >
+                <span
+                  className={cn('flex h-[18px] w-[18px] items-center justify-center rounded-md border-[1.5px]', PAPER_BOX[st])}
+                >
+                  {ready ? (
+                    <Check className="h-3 w-3" strokeWidth={3} />
+                  ) : st === 'review' ? (
+                    <Clock className="h-2.5 w-2.5" strokeWidth={2.5} />
+                  ) : st === 'na' ? (
+                    <Minus className="h-2.5 w-2.5" strokeWidth={2.5} />
+                  ) : null}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpen(d)}
+                className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pe-1 text-right"
+              >
+                <span className={cn('min-w-0 flex-1', st === 'na' && 'text-ink-4')}>
+                  <span className="block truncate">{d.label}</span>
+                  {d.ref && <span className="num block truncate text-2xs text-ink-3">{d.ref}</span>}
+                </span>
+                <Badge tone={PAPER_STATE[st].tone}>{PAPER_STATE[st].label}</Badge>
+              </button>
+            </div>
           );
         })}
       </div>

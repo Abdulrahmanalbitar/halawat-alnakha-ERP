@@ -516,7 +516,8 @@ export function applyAdvance(db: DB, billId: string, amount: number, date = TODA
     if (left <= 0) break;
     const a = r2(Math.min(left, v.unallocated));
     const je = postJE(db, {
-      date,
+      // The bill of a departure that is entered late can be older than the payment: no money is used before it was paid
+      date: date > v.date ? date : v.date,
       user,
       memo: `خصم الدفعة المقدمة ${v.id} من فاتورة ${bill.ref || bill.id}`,
       source: { kind: 'adjustment', ref: v.id },
@@ -534,6 +535,7 @@ export function applyAdvance(db: DB, billId: string, amount: number, date = TODA
 export function cancelBill(db: DB, id: string, reason: string, date = TODAY) {
   const b = db.bills.find(x => x.id === id);
   if (!b || b.cancelled) throw new PostingError('لا يمكن إلغاء هذه الفاتورة');
+  if (b.credited) throw new PostingError(`خُصم من فاتورة ${b.ref || b.id} بدل نقص أو تلف، فلا يمكن إلغاؤها`);
   const on = db.vouchers.filter(v => v.status === 'posted' && v.kind === 'payment' && v.allocations.some(a => a.docId === id)),
     paid = on.find(v => v.allocations.some(a => a.docId === id && !a.jeId));
   if (paid) throw new PostingError(`فاتورة ${b.ref || b.id} مدفوعة بالسند ${paid.id}، ألغِ السند أولاً`);

@@ -189,7 +189,7 @@ export default function Payables() {
         <Card className="grid grid-cols-2 gap-5">
           <Stat label="إجمالي المستحق" value={compact(total)} unit="ر.س" />
           <Stat label="متأخر علينا" value={compact(late)} unit="ر.س" />
-          <Stat label="خلال 7 أيام" value={compact(week)} unit="ر.س" />
+          <Stat label="خلال 7 أيام" value={compact(week)} unit="ر.س" hint={late > 0 ? 'مع المتأخر' : undefined} />
           <Stat
             label="السيولة تغطي"
             value={week > 0 ? `${(cash / week).toFixed(1)}×` : '—'}

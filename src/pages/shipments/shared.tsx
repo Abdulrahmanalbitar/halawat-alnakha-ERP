@@ -7,7 +7,7 @@ import type { MapTruck } from '../../components/map/RegionMap';
 import { originProgress } from '../../data/geo/places';
 import { AIBadge, Card, Progress, cn, type Tone } from '../../components/ui';
 import { isHeld, productMap } from '../../lib/selectors';
-import { isLate, missingPapers, stopName, whereIs } from '../../lib/shipments';
+import { expectedAt, isLate, isLoading, missingPapers, rightNow, stopName, whereIs } from '../../lib/shipments';
 import type { Check } from '../../lib/shipForm';
 import { daysFromToday, fmtDate, fmtDateShort } from '../../lib/dates';
 import { num } from '../../lib/format';
@@ -22,7 +22,13 @@ export const SHIP_STATUS: Record<Shipment['status'], { label: string; tone: Tone
 };
 export const expTone = (days: number): Tone => (days <= 30 ? 'bad' : days <= 60 ? 'warn' : days <= 90 ? 'gold' : 'ok');
 export const shipTone = (s: Shipment): 'ok' | 'warn' | 'bad' =>
-  isHeld(s) ? 'bad' : isLate(s) || (s.risk && s.risk !== 'low') || missingPapers(s).length ? 'warn' : 'ok';
+  s.status === 'delivered'
+    ? 'ok'
+    : isHeld(s)
+      ? 'bad'
+      : isLate(s) || (s.risk && s.risk !== 'low') || missingPapers(s).length
+        ? 'warn'
+        : 'ok';
 
 /** A shipment as the map shows it. */
 export const mapTruck = (s: Shipment): MapTruck => ({
@@ -149,8 +155,9 @@ export function StageBar({ s }: { s: Shipment }) {
       </div>
       <div className="mt-3 flex justify-between">
         {s.stages.map((st, i) => {
-          // A stop that was passed without a word has no time, and the planned one would pass for a fact
-          const time = st.actual ?? (i < s.cur || done ? undefined : st.planned);
+          // A stop that was passed without a word has no time, and neither has one that should be behind the truck by now
+          const next = isLoading(s) ? st.planned : expectedAt(s, st.key),
+            time = st.actual ?? (i < s.cur || done || (!isLoading(s) && next < rightNow()) ? undefined : next);
           return (
             <div key={st.key} className="w-0 flex-1 px-0.5 text-center">
               <div className={cn('truncate text-2xs', i === s.cur ? 'font-semibold text-ink' : 'text-ink-3')}>
@@ -158,12 +165,15 @@ export function StageBar({ s }: { s: Shipment }) {
               </div>
               <div
                 className={cn('text-[9.5px] leading-3', st.actual ? 'font-medium text-ink-2' : 'text-ink-4')}
-                title={time && `${st.actual ? 'وصلت' : 'المخطط'} ${fmtDate(time.slice(0, 10))} ${time.slice(11, 16)}`}
+                title={time && `${st.actual ? 'وصلت' : 'المتوقع'} ${fmtDate(time.slice(0, 10))} ${time.slice(11, 16)}`}
               >
                 {time ? (
                   <>
                     <span className="block tabular-nums">{time.slice(11, 16)}</span>
-                    <span className="block truncate">{fmtDateShort(time.slice(0, 10))}</span>
+                    <span className="block truncate max-sm:hidden">{fmtDateShort(time.slice(0, 10))}</span>
+                    <span className="block tabular-nums sm:hidden">
+                      {Number(time.slice(8, 10))}/{Number(time.slice(5, 7))}
+                    </span>
                   </>
                 ) : (
                   '—'

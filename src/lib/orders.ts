@@ -1,8 +1,8 @@
 import type { DB, POStatus, PurchaseOrder } from '../data/types';
 import { arCartons } from './ar';
-import { fmtDate } from './dates';
+import { addDays, fmtDate } from './dates';
 import { money } from './format';
-import { sumBy } from './num';
+import { normalizeDigits, sumBy } from './num';
 import { productMap } from './selectors';
 
 export const orderUsd = (o: PurchaseOrder) => sumBy(o.lines, l => l.qty * l.priceUsd);
@@ -13,9 +13,16 @@ export const orderReady = (o: PurchaseOrder) => !o.shipmentId && (['approved', '
 
 /** The part of an order that is paid ahead, when the supplier's terms say so: «30% مقدم والباقي عند التحميل» is 0.3. */
 export function aheadPart(terms: string) {
-  const [, before, after] = /(\d+)\s*[%٪][^\d]{0,12}مقدم|مقدم[^\d]{0,12}(\d+)\s*[%٪]/.exec(terms) ?? [],
+  const [, before, after] = /(\d+)\s*[%٪][^\d]{0,12}مقدم|مقدم[^\d]{0,12}(\d+)\s*[%٪]/.exec(normalizeDigits(terms)) ?? [],
     n = Number(before ?? after);
   return n > 0 && n <= 100 ? n / 100 : undefined;
+}
+/** The day the rest is due, from the same terms: «آجل 60 يوماً», «والباقي عند التحميل», «70% عند الوصول». A month when they say nothing. */
+export function restDue(terms: string, leaves: string, arrives: string) {
+  const days = /(\d+)\s*(?:يوم|أيام|ايام)/.exec(normalizeDigits(terms))?.[1],
+    onArrival = /وصول|استلام|تسليم/.test(terms),
+    from = onArrival ? arrives : leaves;
+  return days ? addDays(from, Number(days)) : onArrival || /تحميل|شحن|نقد|كاش/.test(terms) ? from : addDays(leaves, 30);
 }
 
 /** The order as a message to the factory. It asks for the dates that the customs papers need. */

@@ -201,8 +201,8 @@ export default function Banks() {
                   <Badge tone="warn">في كشف البنك فقط</Badge>
                   <span className="text-sm font-medium">{x.desc}</span>
                   <span className="text-xs text-ink-3">{fmtDateShort(x.date)}</span>
-                  <b className={cn('ms-auto tabular-nums', x.v < 0 ? 'text-bad' : 'text-ok')} dir="ltr">
-                    {money(x.v)}
+                  <b className={cn('ms-auto tabular-nums', x.v < 0 ? 'text-bad' : 'text-ok')}>
+                    <span dir="ltr">{money(x.v)}</span>
                   </b>
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">

@@ -94,13 +94,17 @@ export const SHIP_OPS: Record<string, Run> = {
     const { id: known, docs, stages, ...d } = p.shipment,
       old = known ? find(db.shipments, known, 'الشحنة') : undefined;
     if (old && !isLoading(old)) throw new Error('انطلقت الشحنة، تراجع عن الانطلاق قبل تعديل حمولتها');
-    const id = known ?? freeId(db.shipments, `SH-${today.slice(0, 4)}`, 3);
+    // The number of a shipment that was dropped after its bills were taken back stays with those bills
+    const taken = [...db.shipments, ...db.bills.flatMap(b => (b.shipmentId ? [{ id: b.shipmentId }] : []))],
+      id = known ?? freeId(taken, `SH-${today.slice(0, 4)}`, 3);
     for (const poId of d.poIds) {
       const on = find(db.pos, poId, `أمر الشراء ${poId}`).shipmentId;
       if (on && on !== id) throw new Error(`أمر الشراء ${poId} محمّل على الشحنة ${on}`);
     }
     const trip = stages.map(s => ({ ...s, actual: old?.stages.find(o => o.key === s.key)?.actual }));
-    if (old) Object.assign(old, d, { stages: trip });
+    // A departure can be taken back while the truck is on its way: it stays where it was last seen
+    const seen = trip.some((x, i) => i > 0 && x.actual);
+    if (old) Object.assign(old, d, { stages: trip, progress: seen ? old.progress : d.progress });
     else
       db.shipments.unshift({
         ...d,

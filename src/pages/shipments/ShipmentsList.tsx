@@ -9,7 +9,7 @@ import { landedCost } from '../../data/engine';
 import { daysFromToday, diffDays, fmtDate } from '../../lib/dates';
 import { compact, money0, num, pct } from '../../lib/format';
 import { isHeld } from '../../lib/selectors';
-import { firstExpiry, truckOf, whereIs } from '../../lib/shipments';
+import { firstExpiry, travelled, truckOf, whereIs } from '../../lib/shipments';
 
 export default function ShipmentsList() {
   const db = useDB();
@@ -49,8 +49,8 @@ export default function ShipmentsList() {
       width: 150,
       cell: s => (
         <div className="flex items-center gap-2">
-          <Progress value={s.progress} tone={s.status === 'delivered' ? 'ok' : shipTone(s) === 'ok' ? 'plum' : shipTone(s)} />
-          <span className="text-2xs tabular-nums">{Math.round(s.progress * 100)}%</span>
+          <Progress value={travelled(s)} tone={s.status === 'delivered' ? 'ok' : shipTone(s) === 'ok' ? 'plum' : shipTone(s)} />
+          <span className="text-2xs tabular-nums">{Math.round(travelled(s) * 100)}%</span>
         </div>
       ),
     },

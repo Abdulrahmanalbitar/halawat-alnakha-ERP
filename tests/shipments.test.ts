@@ -104,6 +104,13 @@ describe('leaving the factory', () => {
     expect(partyBalances(db, ACC.advSupplier).get('S-0001')).toBe(0);
     expectHealthy(db);
   });
+  it('uses no advance before the day it was paid, when a departure is entered late', () => {
+    advance(db, 'S-0001', 5000);
+    leave(db, open(db, [A]), { date: '2027-01-10' });
+    const je = db.journal.find(j => j.source.kind === 'adjustment')!;
+    expect([db.bills[0].date, je.date]).toEqual(['2027-01-10', DAY]);
+    expectHealthy(db);
+  });
   it('is taken back with its invoices, and the money paid before is free again', () => {
     advance(db, 'S-0001', 5000);
     const s = open(db, [A], f => (f.lines[0].cartons = 200));
@@ -127,8 +134,15 @@ describe('leaving the factory', () => {
     run(db, 'shipmentSave', { shipment: toDraft(db, f) });
     leave(db, s);
     expect(inTransit(db, s.id)).toBe(8250);
-    expect(whereIs(s)).toBe('الوصول إلى معبر نصيب');
+    expect([whereIs(s), s.progress]).toEqual(['الوصول إلى معبر نصيب', 0.3]);
     expectHealthy(db);
+  });
+  it('leaves its number to the bills that were taken back', () => {
+    const s = open(db, [A]);
+    leave(db, s);
+    run(db, 'shipmentRecall', { id: s.id, reason: 'ألغى المصنع الطلب' });
+    run(db, 'shipmentDrop', { id: s.id });
+    expect([s.id, open(db, [B]).id]).toEqual(['SH-2027-001', 'SH-2027-002']);
   });
   it('cannot be taken back once a factory was paid for it', () => {
     const s = open(db, [A]);
@@ -306,6 +320,17 @@ describe('receiving', () => {
     expect(billOutstanding(db).get(bill.id)).toBe(13050);
     expect(stockOf(db, 'P-1')).toBe(390);
     expect(inTransit(db, s.id)).toBe(0);
+    expectHealthy(db);
+  });
+  it('keeps a bill that a claim was taken off', () => {
+    const s = ready(),
+      lines = countForm(s),
+      bill = db.bills.at(-1)!;
+    lines[0].good = 290;
+    run(db, 'receiveShipment', { id: s.id, date: DAY, count: toCount(db, s, lines, { billId: bill.id, amount: 510 }) });
+    expect(bal(db, ACC.damage)).toBe(0);
+    expect(() => run(db, 'shipmentCostDrop', { id: s.id, billId: bill.id, reason: 'خطأ' })).toThrow(/بدل نقص/);
+    expect(s.costs).toHaveLength(1);
     expectHealthy(db);
   });
   it('shares the cost over more cartons when the factory sent some extra', () => {

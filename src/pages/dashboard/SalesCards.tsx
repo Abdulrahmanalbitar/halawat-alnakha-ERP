@@ -47,7 +47,7 @@ export function Network({ onShip }: { onShip: (id: string) => void }) {
     <Card>
       <CardHeader
         icon={<Truck className="h-4 w-4" />}
-        title="الشبكة المباشرة"
+        title={live.some(s => s.feed) ? 'الشبكة المباشرة' : 'الشاحنات على الخريطة'}
         sub={arCount(live.length, ['شحنة نشطة', 'شحنتان نشطتان', 'شحنات نشطة', 'شحنة نشطة'])}
         actions={
           <Button size="sm" onClick={() => nav('/shipments')}>

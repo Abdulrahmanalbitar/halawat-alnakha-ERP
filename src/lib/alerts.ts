@@ -74,7 +74,7 @@ export const alerts = (db: DB): Alert[] =>
     add(low.length, () => ({
       key: 'low',
       tone: gone ? 'bad' : 'warn',
-      text: `${arItems(low.length)} تحتاج إعادة طلب${gone ? `، منها ${num(gone)} غير متوفر للبيع` : ''}`,
+      text: `${arCount(low.length, ['صنف واحد يحتاج', 'صنفان يحتاجان', 'أصناف تحتاج', 'صنفاً تحتاج'])} إعادة طلب${gone ? `، منها ${num(gone)} غير متوفر للبيع` : ''}`,
       sub: names(low.map(x => x.p.name)),
       to: '/inventory/turnover',
       cta: 'عرض الأصناف',
@@ -157,11 +157,15 @@ export const alerts = (db: DB): Alert[] =>
       });
     const bo = billsOut(db),
       bills = db.bills.filter(b => (bo.get(b.id) ?? 0) > 0.01 && b.dueDate <= addDays(TODAY, 7));
+    const lateBills = bills.filter(b => b.dueDate < TODAY),
+      owed = (l: typeof bills) => `${money0(sumBy(l, b => bo.get(b.id)!))} ر.س`;
     add(bills.length, () => ({
       key: 'bills',
-      tone: bills.some(b => b.dueDate < TODAY) ? 'warn' : 'info',
-      text: `${money0(sumBy(bills, b => bo.get(b.id)!))} ر.س مستحقة للموردين خلال أسبوع`,
-      sub: arCount(bills.length, ['فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة']),
+      tone: lateBills.length ? 'warn' : 'info',
+      text: `${owed(bills)} ${lateBills.length === bills.length ? 'تأخر دفعها للموردين' : 'مستحقة للموردين خلال أسبوع'}`,
+      sub:
+        arCount(bills.length, ['فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة']) +
+        (lateBills.length && lateBills.length < bills.length ? `، منها ${owed(lateBills)} متأخرة` : ''),
       to: '/finance/payables',
       cta: 'ذمم الموردين',
     }));

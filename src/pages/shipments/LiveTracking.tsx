@@ -33,6 +33,7 @@ import {
   fmtAt,
   isLoading,
   lastNews,
+  travelled,
   truckOf,
   whereIs,
 } from '../../lib/shipments';
@@ -162,8 +163,8 @@ function Row({ s, on, onPick }: { s: Shipment; on: boolean; onPick: () => void }
         </div>
       </div>
       <div className="mt-3 flex items-center gap-2">
-        <Progress value={s.progress} tone={tone === 'bad' ? 'bad' : tone === 'warn' ? 'warn' : 'plum'} />
-        <span className="text-2xs tabular-nums text-ink-3">{Math.round(s.progress * 100)}%</span>
+        <Progress value={travelled(s)} tone={tone === 'bad' ? 'bad' : tone === 'warn' ? 'warn' : 'plum'} />
+        <span className="text-2xs tabular-nums text-ink-3">{Math.round(travelled(s) * 100)}%</span>
       </div>
       <div className="mt-2 flex justify-between gap-2 text-2xs text-ink-3">
         <span className="truncate">{whereIs(s)}</span>

@@ -6,16 +6,17 @@ const K = MAP_BOUNDS.w / ((MAP_BOUNDS.lon1 - MAP_BOUNDS.lon0) * Math.PI / 180);
 /** Same Mercator projection the region paths were generated with. */
 export const project = (lon: number, lat: number): [number, number] => [((lon - MAP_BOUNDS.lon0) * Math.PI / 180) * K, (merc(MAP_BOUNDS.lat1) - merc(lat)) * K];
 
-export interface Place { name: string; lon: number; lat: number; kind: 'capital' | 'city' | 'border' | 'hub'; country: string; dx?: number; dy?: number }
+/** `west`: the name is written west of the dot, where the east side is taken by the road or another city. */
+export interface Place { name: string; lon: number; lat: number; kind: 'capital' | 'city' | 'border' | 'hub'; country: string; west?: boolean }
 export const PLACES: Place[] = [
   { name: 'حلب', lon: 37.16, lat: 36.2, kind: 'city', country: 'SYR' },
   { name: 'حماة', lon: 36.75, lat: 35.13, kind: 'city', country: 'SYR' },
   { name: 'حمص', lon: 36.72, lat: 34.73, kind: 'city', country: 'SYR' },
   { name: 'دمشق', lon: 36.29, lat: 33.51, kind: 'capital', country: 'SYR' },
-  { name: 'اللاذقية', lon: 35.78, lat: 35.52, kind: 'city', country: 'SYR' },
-  { name: 'عمّان', lon: 35.93, lat: 31.95, kind: 'capital', country: 'JOR' },
+  { name: 'اللاذقية', lon: 35.78, lat: 35.52, kind: 'city', country: 'SYR', west: true },
+  { name: 'عمّان', lon: 35.93, lat: 31.95, kind: 'capital', country: 'JOR', west: true },
   { name: 'الزرقاء', lon: 36.09, lat: 32.07, kind: 'city', country: 'JOR' },
-  { name: 'بيروت', lon: 35.5, lat: 33.89, kind: 'capital', country: 'LBN' },
+  { name: 'بيروت', lon: 35.5, lat: 33.89, kind: 'capital', country: 'LBN', west: true },
   { name: 'بغداد', lon: 44.37, lat: 33.31, kind: 'capital', country: 'IRQ' },
   { name: 'الرياض', lon: 46.72, lat: 24.71, kind: 'capital', country: 'SAU' },
   { name: 'القريات', lon: 37.34, lat: 31.33, kind: 'city', country: 'SAU' },
@@ -23,15 +24,15 @@ export const PLACES: Place[] = [
   { name: 'حائل', lon: 41.69, lat: 27.52, kind: 'city', country: 'SAU' },
   { name: 'بريدة', lon: 43.97, lat: 26.33, kind: 'city', country: 'SAU' },
   { name: 'تبوك', lon: 36.57, lat: 28.38, kind: 'city', country: 'SAU' },
-  { name: 'المدينة المنورة', lon: 39.61, lat: 24.47, kind: 'city', country: 'SAU' },
-  { name: 'جدة', lon: 39.17, lat: 21.54, kind: 'city', country: 'SAU' },
+  { name: 'المدينة المنورة', lon: 39.61, lat: 24.47, kind: 'city', country: 'SAU', west: true },
+  { name: 'جدة', lon: 39.17, lat: 21.54, kind: 'city', country: 'SAU', west: true },
   { name: 'الدمام', lon: 50.1, lat: 26.43, kind: 'city', country: 'SAU' },
   { name: 'الكويت', lon: 47.98, lat: 29.37, kind: 'capital', country: 'KWT' },
 ];
 export const BORDERS = [
   { key: 'nasib', name: 'معبر نصيب', lon: 36.205, lat: 32.53, side: 'سوريا' },
-  { key: 'jaber', name: 'معبر جابر', lon: 36.21, lat: 32.49, side: 'الأردن' },
-  { key: 'omari', name: 'معبر العمري', lon: 37.0, lat: 31.54, side: 'الأردن' },
+  { key: 'jaber', name: 'معبر جابر', lon: 36.21, lat: 32.49, side: 'الأردن', west: true },
+  { key: 'omari', name: 'معبر العمري', lon: 37.0, lat: 31.54, side: 'الأردن', west: true },
   { key: 'haditha', name: 'منفذ الحديثة', lon: 37.12, lat: 31.45, side: 'السعودية' },
 ];
 /** Truck route Aleppo → Riyadh. Each point carries the index of the shipment stage it belongs to. */

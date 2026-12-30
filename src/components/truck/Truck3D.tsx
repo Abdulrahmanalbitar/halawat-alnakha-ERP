@@ -612,25 +612,26 @@ function TrailerWheels({ spin }: { spin: React.MutableRefObject<number> }) {
 }
 
 type ViewKey = 'hero' | 'side' | 'rear' | 'top';
-const DIRS: Record<ViewKey, { d: V3; w: number; cx: number }> = {
-  hero: { d: [0.64, 0.16, -0.75], w: 7.5, cx: 0.75 },
-  side: { d: [0.02, 0.1, -1], w: 9.3, cx: 0 },
-  rear: { d: [-0.72, 0.3, -0.62], w: 8.1, cx: -1 },
-  top: { d: [0.06, 0.95, -0.3], w: 9.3, cx: 0 },
+/** From where the camera looks, half the length to fit, and the point it looks at. The near wheels hang low in the rear view. */
+const DIRS: Record<ViewKey, { d: V3; w: number; cx: number; cy: number }> = {
+  hero: { d: [0.64, 0.16, -0.75], w: 7.5, cx: 0.75, cy: 1.75 },
+  side: { d: [0.02, 0.1, -1], w: 9.3, cx: 0, cy: 1.75 },
+  rear: { d: [-0.72, 0.3, -0.62], w: 8.1, cx: -1, cy: 1.35 },
+  top: { d: [0.06, 0.95, -0.3], w: 9.3, cx: 0, cy: 1.75 },
 };
 type V3 = [number, number, number];
 /** Places the camera so the whole truck fills the frame at any card size, then eases between views. */
 function CameraRig({ view }: { view: ViewKey }) {
   const { camera, size } = useThree();
   const target = useMemo(() => {
-    const { d, w, cx } = DIRS[view],
+    const { d, w, cx, cy } = DIRS[view],
       half = Math.tan((28 / 2) * (Math.PI / 180)),
       aspect = size.width / Math.max(1, size.height);
     const dist = Math.max(w / (half * aspect), 2.75 / half) + 4.6;
     return new THREE.Vector3(...d)
       .normalize()
       .multiplyScalar(dist)
-      .add(new THREE.Vector3(cx, 1.75, 0));
+      .add(new THREE.Vector3(cx, cy, 0));
   }, [view, size.width, size.height]);
   const t = useRef(0),
     first = useRef(true);
@@ -638,7 +639,7 @@ function CameraRig({ view }: { view: ViewKey }) {
     t.current = 0;
     if (first.current) {
       camera.position.copy(target);
-      camera.lookAt(DIRS[view].cx, 1.75, 0);
+      camera.lookAt(DIRS[view].cx, DIRS[view].cy, 0);
       first.current = false;
       t.current = 9;
     }
@@ -647,7 +648,7 @@ function CameraRig({ view }: { view: ViewKey }) {
     if (t.current > 1.4) return;
     t.current += dt;
     camera.position.lerp(target, Math.min(1, dt * 3.6));
-    camera.lookAt(DIRS[view].cx, 1.75, 0);
+    camera.lookAt(DIRS[view].cx, DIRS[view].cy, 0);
   });
   return null;
 }
@@ -746,7 +747,7 @@ function Scene({
           maxDistance={44}
           minPolarAngle={0.35}
           maxPolarAngle={1.42}
-          target={[DIRS[view].cx, 1.75, 0]}
+          target={[DIRS[view].cx, DIRS[view].cy, 0]}
         />
       )}
     </>

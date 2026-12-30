@@ -5,7 +5,6 @@ import type { Shipment } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import { Button, Field, Input, Modal } from '../../components/ui';
 import { arCartons, arItems } from '../../lib/ar';
-import { addDays } from '../../lib/dates';
 import { money, num } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 import { productMap } from '../../lib/selectors';
@@ -92,10 +91,10 @@ export function LeaveDialog({ s, onClose }: { s: Shipment; onClose: () => void }
           label="يوم الانطلاق"
           value={at}
           onChange={v => {
+            // A due date that nobody changed moves with the day the truck leaves
+            const [was, now] = [at, v].map(x => new Map(billForms(db, s, x.slice(0, 10)).map(b => [b.supplierId, b.dueDate])));
             setAt(v);
-            setBills(
-              bills.map(b => (b.dueDate === addDays(at.slice(0, 10), 30) ? { ...b, dueDate: addDays(v.slice(0, 10), 30) } : b)),
-            );
+            setBills(bills.map(b => (b.dueDate === was.get(b.supplierId) ? { ...b, dueDate: now.get(b.supplierId)! } : b)));
           }}
         />
         <Field label="رقم ختم الرصاص" className="max-sm:col-span-2" hint="المكتوب على باب المقطورة">
@@ -114,7 +113,7 @@ export function LeaveDialog({ s, onClose }: { s: Shipment; onClose: () => void }
             <Field label="رقم الفاتورة التجارية" hint={b.ref.trim() ? undefined : `إذا لم يصلك بعد، يُسجَّل ${s.id} مكانه`}>
               <Input dir="ltr" className="text-right" value={b.ref} onChange={e => set(b.supplierId, { ref: e.target.value })} />
             </Field>
-            <Field label="استحقاق الدفع">
+            <Field label="استحقاق الدفع" hint={b.terms || undefined}>
               <Input
                 type="date"
                 value={b.dueDate}

@@ -25,6 +25,8 @@ export function OrderDrawer({ po, onClose }: { po: PurchaseOrder; onClose: () =>
     [send, setSend] = useState(false),
     sup = supplierMap(db).get(po.supplierId),
     ready = orderReady(po),
+    // The factory's invoice is booked when the truck leaves. Until then, what is paid is an advance.
+    waiting = po.status === 'approved' || po.status === 'loading',
     ahead = r2(sumBy(openAdvances(db, po.supplierId), v => v.unallocated)),
     total = orderUsd(po),
     move = (status: POStatus) => act('poStatus', { id: po.id, status }),
@@ -32,7 +34,7 @@ export function OrderDrawer({ po, onClose }: { po: PurchaseOrder; onClose: () =>
       kind: 'payment',
       party: po.supplierId,
       cur: po.currency,
-      amt: String(r2(total * (aheadPart(po.paymentTerms) ?? 0)) || ''),
+      amt: String((!ahead && r2(total * (aheadPart(po.paymentTerms) ?? 0))) || ''),
       memo: `دفعة مقدمة لأمر الشراء ${po.id}`,
       ahead: '1',
     });
@@ -98,26 +100,32 @@ export function OrderDrawer({ po, onClose }: { po: PurchaseOrder; onClose: () =>
           </>
         }
       >
-        {ready && (
+        {waiting && (
           <div className="mb-4 rounded-xl bg-canvas p-3">
             <div className="text-xs leading-5 text-ink-2">
-              الخطوة التالية: افتح شحنة لهذا الأمر، فتظهر شاحنته في لوحة التحكم بحمولتها وتواريخ صلاحيتها.
+              {ready
+                ? 'الخطوة التالية: افتح شحنة لهذا الأمر، فتظهر شاحنته في لوحة التحكم بحمولتها وتواريخ صلاحيتها.'
+                : `الأمر على الشحنة ${po.shipmentId}، وفاتورة المصنع تُسجَّل عند انطلاقها.`}
               {ahead > 0 && ` للمورد دفعات مقدمة لم تُخصم بعد: ${money(ahead)} ر.س.`}
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               <LinkButton size="sm" icon={<Wallet className="h-3.5 w-3.5" />} href={`#/finance/vouchers/new?${pay}`}>
                 دفعة مقدمة للمورد
               </LinkButton>
-              <LinkButton size="sm" icon={<PackagePlus className="h-3.5 w-3.5" />} href={`#/inventory/receive?po=${po.id}`}>
-                وصلت البضاعة بدون شحنة
-              </LinkButton>
-              <Button size="sm" variant="ghost" onClick={() => move('closed')}>
-                إغلاق الأمر
-              </Button>
+              {ready && (
+                <>
+                  <LinkButton size="sm" icon={<PackagePlus className="h-3.5 w-3.5" />} href={`#/inventory/receive?po=${po.id}`}>
+                    وصلت البضاعة بدون شحنة
+                  </LinkButton>
+                  <Button size="sm" variant="ghost" onClick={() => move('closed')}>
+                    إغلاق الأمر
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         )}
-        <div className="print-sheet">
+        <div className="print-sheet print-goods">
           <div className="flex items-start justify-between">
             <Logo />
             <div className="text-left">
