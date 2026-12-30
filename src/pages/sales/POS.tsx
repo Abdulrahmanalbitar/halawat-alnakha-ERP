@@ -15,20 +15,23 @@ import {
 import type { Invoice } from '../../data/types';
 import { useAct, useDB, useStore } from '../../data/store';
 import { invoiceTotals } from '../../data/engine';
-import { Badge, Button, cn, IconButton, Modal, NumberInput, Select } from '../../components/ui';
+import { Badge, Button, Card, cn, Empty, IconButton, LinkButton, Modal, NumberInput, Select } from '../../components/ui';
 import { QR } from '../../components/common';
 import { Logo, ProductIcon } from '../../components/brand';
 import { productMap, stockByProduct } from '../../lib/selectors';
+import { bestOffer, discText, freeIn, offerLabel, runningOffer } from '../../lib/offers';
+import { arCartons } from '../../lib/ar';
 import { TODAY, fmtDate } from '../../lib/dates';
 import { money, num } from '../../lib/format';
 import { zatcaQr } from '../../lib/zatca';
-import { hhmm } from './shared';
+import { priceFor } from '../../lib/customers';
+import { INTERNAL, hhmm, paperOf } from './shared';
 import { printPage } from '../../lib/export';
 
+/** Cartons the customer pays for. Offers are worked out on top, so the free ones are never typed. */
 interface Item {
   id: string;
   qty: number;
-  disc: number;
 }
 export default function POS() {
   const db = useDB(),
@@ -47,10 +50,7 @@ export default function POS() {
   const box = useRef<HTMLInputElement>(null);
   const cats = [...new Set(db.products.map(p => p.category))];
   const c = db.customers.find(x => x.id === cid)!;
-  const price = (id: string) => {
-    const p = pm.get(id)!;
-    return c.priceList === 'key' ? p.priceKey : c.priceList === 'retail' ? p.priceRetail : p.priceWholesale;
-  };
+  const price = (id: string) => priceFor(pm.get(id), c);
   const nextExp = useMemo(() => {
     const m = new Map<string, string>();
     for (const b of db.batches)
@@ -63,33 +63,26 @@ export default function POS() {
         m.set(b.productId, b.expiryDate);
     return m;
   }, [db]);
-  const promo = (id: string) =>
-    db.promotions.find(p => p.status === 'active' && p.productIds.includes(id) && p.from <= TODAY && p.to >= TODAY)?.discPct ?? 0;
   const list = db.products.filter(
     p =>
       (!cat || p.category === cat) &&
       (!q || `${p.name} ${p.nameEn} ${p.barcode} ${p.id}`.toLowerCase().includes(q.toLowerCase())),
   );
-  const t = invoiceTotals(cart.map(x => ({ productId: x.id, batchId: '', qty: x.qty, price: price(x.id), discPct: x.disc })));
-  const add = (id: string) => {
-    const max = stock.get(id)!.sellable;
-    if ((cart.find(x => x.id === id)?.qty ?? 0) >= max) {
-      toast('لا يوجد رصيد كافٍ', 'bad');
-      return;
-    }
-    const disc = promo(id);
-    setCart(items =>
-      items.some(x => x.id === id)
-        ? items.map(x => (x.id === id ? { ...x, qty: Math.min(max, x.qty + 1) } : x))
-        : [...items, { id, qty: 1, disc }],
-    );
-  };
+  const lines = cart.map(x => ({ ...bestOffer(db, x.id, x.qty), id: x.id, price: price(x.id) }));
+  const t = invoiceTotals(lines.map(l => ({ ...l, productId: l.id, batchId: '' })));
   const setQty = (id: string, n: number) =>
     setCart(items =>
       n <= 0
         ? items.filter(x => x.id !== id)
-        : items.map(x => (x.id === id ? { ...x, qty: Math.min(n, stock.get(id)!.sellable) } : x)),
+        : items.some(x => x.id === id)
+          ? items.map(x => (x.id === id ? { ...x, qty: n } : x))
+          : [...items, { id, qty: n }],
     );
+  const add = (id: string) => {
+    const n = (cart.find(x => x.id === id)?.qty ?? 0) + 1;
+    if (bestOffer(db, id, n).qty > stock.get(id)!.sellable) toast('لا يوجد رصيد كافٍ', 'bad');
+    else setQty(id, n);
+  };
   const scan = () => {
     const p =
       db.products.find(x => x.barcode === q.trim() || x.id.toLowerCase() === q.trim().toLowerCase()) ??
@@ -124,7 +117,7 @@ export default function POS() {
       customerId: cid,
       channel: 'pos',
       payment: pay,
-      items: cart.map(x => ({ productId: x.id, qty: x.qty, price: price(x.id), discPct: x.disc })),
+      items: lines.map(l => ({ productId: l.id, qty: l.qty, price: l.price, discPct: l.discPct, promoId: l.promoId })),
     });
     if (r.ok) {
       setDone(useStore.getState().db.invoices.find(i => i.id === r.ref)!);
@@ -141,11 +134,11 @@ export default function POS() {
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <h1 className="text-[21px] font-semibold">نقطة البيع</h1>
           <Badge tone="ok" dot>
-            الوردية مفتوحة · منيرة القحطاني
+            الوردية مفتوحة · {db.mode === 'demo' ? 'منيرة القحطاني' : db.me.name}
           </Badge>
           <Badge>
             <WifiOff className="h-3 w-3" />
-            يكمل البيع بدون إنترنت ويرسل لاحقاً
+            {db.mode === 'demo' ? 'يكمل البيع بدون إنترنت ويرسل لاحقاً' : 'يعمل بدون إنترنت'}
           </Badge>
         </div>
         <div className="relative mb-3">
@@ -174,10 +167,28 @@ export default function POS() {
             </button>
           ))}
         </div>
+        {!list.length && (
+          <Card>
+            {db.products.length ? (
+              <Empty title="لا يوجد صنف بهذا الاسم أو الباركود" sub="تأكد من الباركود أو امسح خانة البحث" />
+            ) : (
+              <Empty
+                title="لا توجد أصناف بعد"
+                sub="تظهر الأصناف هنا مع الصورة والسعر والرصيد وتاريخ الصلاحية"
+                action={
+                  <>
+                    <LinkButton href="#/inventory/products">إضافة صنف</LinkButton>
+                    <LinkButton href="#/import">استيراد من إكسل</LinkButton>
+                  </>
+                }
+              />
+            )}
+          </Card>
+        )}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-5 lg:grid-cols-4">
           {list.map(p => {
             const s = stock.get(p.id)!.sellable,
-              pr = promo(p.id),
+              pr = runningOffer(db, p.id),
               n = cart.find(x => x.id === p.id)?.qty;
             return (
               <button
@@ -194,9 +205,9 @@ export default function POS() {
                     {n}
                   </span>
                 )}
-                {pr > 0 && (
+                {pr && (
                   <Badge tone="gold" className="absolute end-2 top-2">
-                    خصم {pr}%
+                    {offerLabel(pr)}
                   </Badge>
                 )}
                 <div
@@ -260,15 +271,21 @@ export default function POS() {
               <div className="mt-2 text-sm">السلة فارغة</div>
             </div>
           )}
-          {cart.map(x => {
-            const p = pm.get(x.id)!;
+          {cart.map((x, i) => {
+            const p = pm.get(x.id)!,
+              l = lines[i];
             return (
               <div key={x.id} className="mb-2 flex items-center gap-2.5 rounded-xl bg-canvas/70 p-2">
                 <ProductIcon icon={p.icon} color={p.color} color2={p.color2} size={34} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{p.name}</div>
                   <div className="text-2xs text-ink-3 tabular-nums">
-                    {money(price(x.id))} {x.disc > 0 && <span className="text-gold-700">خصم {x.disc}%</span>}
+                    {money(l.price)}{' '}
+                    {l.discPct > 0 && (
+                      <span className="text-gold-700">
+                        {l.free ? `+ ${arCartons(l.free)} مجاناً` : `خصم ${discText(l.discPct)}`}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center rounded-full border border-line-2 bg-white">
@@ -280,7 +297,7 @@ export default function POS() {
                     <Plus className="h-3.5 w-3.5" />
                   </IconButton>
                 </div>
-                <b className="w-20 text-left text-sm tabular-nums">{money(x.qty * price(x.id) * (1 - x.disc / 100))}</b>
+                <b className="w-20 text-left text-sm tabular-nums">{money(l.qty * l.price * (1 - l.discPct / 100))}</b>
               </div>
             );
           })}
@@ -390,7 +407,7 @@ export default function POS() {
           open
           onClose={() => setDone(null)}
           title="تم البيع"
-          sub="الفاتورة أُبلغت لزاتكا (محاكاة)"
+          sub={paperOf(done).official ? 'الفاتورة أُبلغت لزاتكا (محاكاة)' : INTERNAL}
           width={380}
           footer={
             <>
@@ -405,17 +422,24 @@ export default function POS() {
             <div className="flex justify-center">
               <Logo />
             </div>
-            <div className="mt-2 font-semibold">فاتورة ضريبية مبسطة</div>
-            <div className="text-2xs text-ink-3">
-              الرقم الضريبي <span className="num">{db.company.vatNo}</span>
-            </div>
+            <div className="mt-2 font-semibold">{paperOf(done).title}</div>
+            {db.company.vatNo && (
+              <div className="text-2xs text-ink-3">
+                الرقم الضريبي <span className="num">{db.company.vatNo}</span>
+              </div>
+            )}
             <div className="mt-1 text-2xs">
               <span className="num">{done.id}</span> · {fmtDate(done.date)} <span className="num">{done.time}</span>
             </div>
             <div className="my-2 border-t border-dashed border-ink-4" />
             {done.lines.map((l, i) => (
               <div key={i} className="py-0.5 text-right">
-                <div>{pm.get(l.productId)!.name}</div>
+                <div>
+                  {pm.get(l.productId)!.name}
+                  {done.lines.findIndex(x => x.productId === l.productId) === i && freeIn(db, done.lines, l) > 0 && (
+                    <span className="text-2xs text-ink-3"> (منها {arCartons(freeIn(db, done.lines, l))} مجاناً)</span>
+                  )}
+                </div>
                 <div className="flex justify-between text-2xs text-ink-3">
                   <span>
                     {l.qty} × {money(l.price)}
@@ -437,12 +461,16 @@ export default function POS() {
               <span>الإجمالي</span>
               <span className="tabular-nums">{money(done.total)}</span>
             </div>
-            <div className="mt-3 flex justify-center">
-              <QR
-                text={zatcaQr(db.company.name, db.company.vatNo, `${done.date}T${done.time}:00`, done.total, done.vat)}
-                size={120}
-              />
-            </div>
+            {paperOf(done).official ? (
+              <div className="mt-3 flex justify-center">
+                <QR
+                  text={zatcaQr(db.company.name, db.company.vatNo, `${done.date}T${done.time}:00`, done.total, done.vat)}
+                  size={120}
+                />
+              </div>
+            ) : (
+              <div className="mt-3 rounded-lg border border-dashed border-line-2 py-1.5 text-2xs text-ink-3">{INTERNAL}</div>
+            )}
             <div className="mt-2 text-2xs text-ink-3">شكراً لزيارتكم</div>
           </div>
         </Modal>

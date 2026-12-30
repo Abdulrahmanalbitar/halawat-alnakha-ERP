@@ -131,7 +131,7 @@ export function ModuleSuggestions({ module, title = 'اقتراحات المسا
   const list = useDB().suggestions.filter(s => s.module === module);
   if (!list.length) return null;
   return (
-    <div className="rounded-2xl bg-ai-bg/70 p-3">
+    <div className="no-print rounded-2xl bg-ai-bg/70 p-3">
       <div className="mb-2 flex items-center justify-between">
         <AIBadge />
         <span className="text-2xs text-ink-3">{title}</span>

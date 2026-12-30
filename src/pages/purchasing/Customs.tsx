@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calculator, Check, Clock3, Eye, FileX2 } from 'lucide-react';
 import { useDB } from '../../data/store';
-import { Badge, Card, CardHeader, cn, Field, KV, NumberInput, PageHeader, Stat } from '../../components/ui';
-import { DataTable } from '../../components/ui';
+import { Badge, Card, CardHeader, cn, DataTable, Empty, Field, KV, NumberInput, PageHeader, Stat } from '../../components/ui';
 import { ProductCell } from '../../components/common';
 import { SHIP_STATUS } from '../shipments/shared';
 import { diffDays, fmtDate } from '../../lib/dates';
 import { money, money0, pct } from '../../lib/format';
+import { arCount } from '../../lib/ar';
 
 const ICON = {
   ok: <Check className="h-3.5 w-3.5" />,
@@ -38,7 +38,8 @@ export default function Customs() {
   const hours = done.map(s => (new Date(s.stages[7].actual!).getTime() - new Date(s.stages[6].actual!).getTime()) / 36e5);
   const all = db.shipments.filter(s => s.status === 'delivered');
   const dutyTotal = all.reduce((a, s) => a + (s.costs.find(c => c.key === 'duty')?.amount ?? 0), 0);
-  const docs = active[0].docs;
+  const docs = active[0]?.docs ?? [],
+    hs = db.products.filter(p => p.hsCode).slice(0, 8);
   return (
     <div>
       <PageHeader
@@ -50,13 +51,26 @@ export default function Customs() {
         <Stat label="شحنات تحت التخليص" value={active.filter(s => s.status === 'customs').length} />
         <Stat
           label="متوسط زمن الفسح"
-          value={(hours.reduce((a, b) => a + b, 0) / Math.max(1, hours.length)).toFixed(0)}
-          unit="ساعة"
+          value={hours.length ? (hours.reduce((a, b) => a + b, 0) / hours.length).toFixed(0) : '—'}
+          unit={hours.length ? 'ساعة' : undefined}
         />
-        <Stat label="رسوم جمركية مدفوعة" value={money0(dutyTotal)} unit="ر.س" hint={`${all.length} شحنة`} />
+        <Stat
+          label="رسوم جمركية مدفوعة"
+          value={money0(dutyTotal)}
+          unit="ر.س"
+          hint={arCount(all.length, ['شحنة', 'شحنتان', 'شحنات', 'شحنة'])}
+        />
         <Stat label="مستندات قيد المراجعة" value={active.flatMap(s => s.docs).filter(d => d.status === 'review').length} />
       </Card>
-      <Card className="mb-4">
+      {!active.length && (
+        <Card className="mb-4">
+          <Empty
+            title="لا توجد شحنات في الطريق"
+            sub="عند إضافة شحنة يظهر هنا كل مستند مطلوب للفسح وحالته: الفاتورة التجارية، شهادة المنشأ، الشهادة الصحية، وإذن الاستيراد"
+          />
+        </Card>
+      )}
+      <Card className={cn('mb-4', !active.length && 'hidden')}>
         <CardHeader title="مصفوفة المستندات" sub="الشحنات النشطة. اضغط الشحنة لفتح ملفها" />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-sm">
@@ -111,6 +125,7 @@ export default function Customs() {
           <DataTable
             rows={db.shipments.filter(s => s.declarationNo)}
             rowKey={s => s.id}
+            empty="تظهر هنا بيانات الشحنات بعد تقديمها للجمارك"
             onRow={s => nav(`/shipments/${s.id}`)}
             columns={[
               { key: 'n', header: 'رقم البيان', cell: s => <span className="num font-medium">{s.declarationNo}</span> },
@@ -145,9 +160,9 @@ export default function Customs() {
               },
             ]}
           />
-          <div className="mt-5 text-xs font-semibold text-ink-3">البنود الجمركية للأصناف</div>
+          {hs.length > 0 && <div className="mt-5 text-xs font-semibold text-ink-3">البنود الجمركية للأصناف</div>}
           <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
-            {db.products.slice(0, 8).map(p => (
+            {hs.map(p => (
               <div key={p.id} className="flex items-center justify-between rounded-xl border border-line px-3 py-2">
                 <ProductCell p={p} size={28} sub={<span className="num">HS {p.hsCode}</span>} />
                 <Badge>{pct(p.dutyRate, 0)}</Badge>

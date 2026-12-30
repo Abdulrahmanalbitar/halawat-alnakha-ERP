@@ -1,23 +1,26 @@
-import { arDays } from '../../lib/ar';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Pencil } from 'lucide-react';
 import { useDB } from '../../data/store';
 import { Badge, Button, Card, CardHeader, DataTable, IconButton, KV, PageHeader, Stat } from '../../components/ui';
 import { AreaChart, HBars } from '../../components/charts';
 import { BATCH_STATUS, Barcode, ExpiryCell } from '../../components/common';
 import { ProductIcon } from '../../components/brand';
-import { customerMap, expiryInfo, stockByProduct, supplierMap, velocity } from '../../lib/selectors';
-import { TODAY, addDays, diffDays, fmtDate, fmtDateShort } from '../../lib/dates';
+import { customerMap, expiryInfo, madeOn, stockByProduct, supplierMap, velocity } from '../../lib/selectors';
+import { TODAY, addDays, diffDays, fmtDateShort } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
+import { arCartons, arDays } from '../../lib/ar';
+import { batchOrigin, productCosts } from '../../lib/stock';
 import { BatchDrawer } from './BatchDrawer';
+import { ProductForm } from './ProductForm';
 
 export default function ProductDetail() {
   const { id } = useParams(),
     db = useDB(),
     nav = useNavigate();
   const p = db.products.find(x => x.id === id);
-  const [openId, setOpen] = useState<string | null>(null);
+  const [openId, setOpen] = useState<string | null>(null),
+    [edit, setEdit] = useState(false);
   const data = useMemo(() => {
     if (!p) return null;
     const weeks = Array.from({ length: 16 }, (_, i) => ({ from: addDays(TODAY, -(16 - i) * 7 + 1), q: 0, v: 0 }));
@@ -50,11 +53,12 @@ export default function ProductDetail() {
   if (!p || !data) return <div className="p-10 text-center text-ink-3">الصنف غير موجود</div>;
   const s = stockByProduct(db).get(p.id)!,
     v = velocity(db).get(p.id) ?? 0,
-    sup = supplierMap(db).get(p.supplierId)!;
+    sup = supplierMap(db).get(p.supplierId),
+    lead = sup?.leadDays ?? 30;
   const batches = db.batches.filter(b => b.productId === p.id).sort((a, b) => b.receivedDate.localeCompare(a.receivedDate));
-  const reorder = Math.ceil(v * (sup.leadDays + 7)),
+  const reorder = Math.ceil(v * (lead + 7)),
     open = batches.find(b => b.id === openId);
-  const cost = s.qty ? s.value / s.qty : (batches[0]?.unitCost ?? 0);
+  const cost = productCosts(db).get(p.id)!;
   return (
     <div>
       <PageHeader
@@ -67,10 +71,13 @@ export default function ProductDetail() {
             {p.name}
           </span>
         }
-        sub={<span dir="ltr">{p.nameEn}</span>}
+        sub={p.nameEn && <span dir="ltr">{p.nameEn}</span>}
         actions={
           <>
-            <Button onClick={() => nav('/purchasing/orders?new=1')}>طلب شراء</Button>
+            <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setEdit(true)}>
+              تعديل البطاقة
+            </Button>
+            <Button onClick={() => nav('/inventory/receive')}>استلام بضاعة</Button>
             <Button variant="primary" onClick={() => nav('/sales/pos')}>
               بيع
             </Button>
@@ -86,9 +93,11 @@ export default function ProductDetail() {
             >
               <ProductIcon icon={p.icon} color={p.color} color2={p.color2} size={132} />
             </div>
-            <div className="mt-4 flex justify-center">
-              <Barcode code={p.barcode} />
-            </div>
+            {p.barcode && (
+              <div className="mt-4 flex justify-center">
+                <Barcode code={p.barcode} />
+              </div>
+            )}
           </Card>
           <Card>
             <CardHeader title="بطاقة الصنف" />
@@ -97,18 +106,19 @@ export default function ProductDetail() {
                 [
                   ['الرقم', <span className="num">{p.id}</span>],
                   ['العبوة', p.pack],
-                  ['وزن الكرتونة', `${p.cartonKg} كغ`],
-                  ['حجم الكرتونة', <span className="num">{p.cartonCbm} m³</span>],
+                  ['وزن الكرتونة', p.cartonKg ? `${p.cartonKg} كغ` : ''],
+                  ['حجم الكرتونة', p.cartonCbm ? <span className="num">{p.cartonCbm} m³</span> : ''],
                   ['مدة الصلاحية', `${p.shelfLifeMonths} شهراً`],
                   ['التخزين', p.storage],
-                  ['المصنع', sup.name],
-                  ['البند الجمركي', <span className="num">{p.hsCode}</span>],
+                  ['حد التنبيه', arCartons(p.minStock)],
+                  ['المصنع', sup?.name],
+                  ['البند الجمركي', p.hsCode && <span className="num">{p.hsCode}</span>],
                   ['الرسم الجمركي', pct(p.dutyRate, 0)],
-                  ['تسجيل SFDA', <span className="num">{p.sfdaReg}</span>],
-                  ['شهادة الحلال', <span className="num">{p.halalCert}</span>],
+                  ['تسجيل SFDA', p.sfdaReg && <span className="num">{p.sfdaReg}</span>],
+                  ['شهادة الحلال', p.halalCert && <span className="num">{p.halalCert}</span>],
                 ] as const
               ).map(([k, val]) => (
-                <KV key={k} k={k} v={val} />
+                <KV key={k} k={k} v={val || <span className="text-ink-4">غير مسجل</span>} />
               ))}
             </div>
           </Card>
@@ -117,7 +127,7 @@ export default function ProductDetail() {
           <Card className="grid grid-cols-2 gap-5 md:grid-cols-5">
             <Stat label="متاح للبيع" value={num(s.sellable)} unit="كرتونة" hint={`${money0(s.value)} ر.س`} />
             <Stat label="بيع يومي" value={v.toFixed(1)} unit="كرتونة" hint="آخر 30 يوماً" />
-            <Stat label="يغطي" value={v ? Math.floor(s.sellable / v) : '—'} unit="يوم" hint={`التوريد ${arDays(sup.leadDays)}`} />
+            <Stat label="يغطي" value={v ? Math.floor(s.sellable / v) : '—'} unit="يوم" hint={`التوريد ${arDays(lead)}`} />
             <Stat
               label="نقطة إعادة الطلب"
               value={num(reorder)}
@@ -127,7 +137,7 @@ export default function ProductDetail() {
             />
             <Stat
               label="هامش فعلي"
-              value={pct(data.rev ? 1 - data.cost / data.rev : 0)}
+              value={data.rev ? pct(1 - data.cost / data.rev) : '—'}
               hint={`مبيعات ${money0(data.rev)} ر.س`}
             />
           </Card>
@@ -168,13 +178,18 @@ export default function ProductDetail() {
             <CardHeader title="الدفعات وتواريخ الصلاحية" sub="التكلفة الواصلة تختلف من شحنة لأخرى" />
             <DataTable
               rows={batches}
+              empty="لا توجد دفعات من هذا الصنف في المستودع"
               rowKey={b => b.id}
               onRow={b => setOpen(b.id)}
               pageSize={8}
               columns={[
                 { key: 'l', header: 'الدفعة', cell: b => <span className="num font-medium">{b.lot}</span> },
-                { key: 's', header: 'الشحنة', cell: b => <span className="num text-xs text-ink-3">{b.shipmentId}</span> },
-                { key: 'pd', header: 'الإنتاج', cell: b => fmtDate(b.productionDate) },
+                {
+                  key: 's',
+                  header: 'المصدر',
+                  cell: b => <span className="num text-xs text-ink-3">{batchOrigin(b.shipmentId).label}</span>,
+                },
+                { key: 'pd', header: 'الإنتاج', cell: madeOn },
                 { key: 'e', header: 'الانتهاء', cell: b => <ExpiryCell date={b.expiryDate} days={expiryInfo(b).days} /> },
                 { key: 'q', header: 'المتبقي', align: 'end', cell: b => `${num(b.qty)} / ${num(b.qtyReceived)}` },
                 { key: 'c', header: 'التكلفة', align: 'end', cell: b => money(b.unitCost) },
@@ -198,6 +213,7 @@ export default function ProductDetail() {
         </div>
       </div>
       {open && <BatchDrawer batch={open} onClose={() => setOpen(null)} />}
+      {edit && <ProductForm product={p} onClose={() => setEdit(false)} />}
     </div>
   );
 }

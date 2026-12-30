@@ -24,6 +24,36 @@ function niceMax(v: number) {
   const n = v / p;
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
+/** The grid lines of a chart, in steps that read as round numbers. Small counts go up one by one. */
+function gridValues(max: number) {
+  if (max <= 5) return Array.from({ length: Math.floor(max) + 1 }, (_, i) => i);
+  const top = max / 10 ** Math.floor(Math.log10(max) + 1e-9),
+    steps = max > 10 && (top < 1.5 || Math.abs(top - 2) < 0.1) ? 4 : 5;
+  return Array.from({ length: steps + 1 }, (_, i) => (max * i) / steps);
+}
+function Grid({
+  max,
+  from,
+  to,
+  y,
+  format,
+}: {
+  /** The top of the scale, or nothing when there are no figures yet: then only the base line is drawn. */
+  max: number;
+  from: number;
+  to: number;
+  y: (v: number) => number;
+  format: (v: number) => string;
+}) {
+  return (max ? gridValues(max) : [0]).map(v => (
+    <g key={v}>
+      <line x1={from} x2={to} y1={y(v)} y2={y(v)} stroke="#ECE9EF" strokeDasharray={v ? '3 4' : undefined} />
+      <text x={from - 6} y={y(v) + 3} textAnchor="end" fontSize="9.5" fill="#A49EAA">
+        {format(v)}
+      </text>
+    </g>
+  ));
+}
 const kfmt = (v: number) =>
   Math.abs(v) >= 1e6
     ? `${(v / 1e6).toFixed(1)}م`
@@ -76,14 +106,7 @@ export function BarChart({
   return (
     <div ref={ref} className="relative" onMouseLeave={() => setHover(null)}>
       <svg width={W} height={H} direction="ltr" className="block">
-        {[0, 0.25, 0.5, 0.75, 1].map(t => (
-          <g key={t}>
-            <line x1={padL} x2={W} y1={y(max * t)} y2={y(max * t)} stroke="#ECE9EF" strokeDasharray={t ? '3 4' : undefined} />
-            <text x={padL - 6} y={y(max * t) + 3} textAnchor="end" fontSize="9.5" fill="#A49EAA">
-              {format(max * t)}
-            </text>
-          </g>
-        ))}
+        <Grid max={data.some(d => d.value) ? max : 0} from={padL} to={W} y={y} format={format} />
         {data.map((d, i) => {
           const x = padL + i * bw + (bw - barW) / 2,
             top = y(d.value),
@@ -170,14 +193,7 @@ export function AreaChart({
             </linearGradient>
           ))}
         </defs>
-        {[0, 0.25, 0.5, 0.75, 1].map(t => (
-          <g key={t}>
-            <line x1={padL} x2={W} y1={y(max * t)} y2={y(max * t)} stroke="#ECE9EF" strokeDasharray={t ? '3 4' : undefined} />
-            <text x={padL - 6} y={y(max * t) + 3} textAnchor="end" fontSize="9.5" fill="#A49EAA">
-              {format(max * t)}
-            </text>
-          </g>
-        ))}
+        <Grid max={series.some(x => x.values.some(v => v)) ? max : 0} from={padL} to={W} y={y} format={format} />
         {labels.map(
           (l, i) =>
             i % every === 0 && (

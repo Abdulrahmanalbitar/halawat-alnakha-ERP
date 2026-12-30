@@ -26,6 +26,7 @@ import { productMap, arrival } from '../../lib/selectors';
 import { ProductIcon } from '../../components/brand';
 import { daysFromToday, fmtDate, fmtDateShort, fmtHijri } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
+import { copyText } from '../../lib/platform';
 import type { ColorMode, PalletVis } from '../../components/truck/Truck3D';
 
 const Truck3D = lazy(() => import('../../components/truck/Truck3D'));
@@ -82,12 +83,11 @@ export default function ShipmentDetail() {
         <div className="flex flex-wrap gap-2">
           <Button
             icon={<Share2 className="h-4 w-4" />}
-            onClick={() => {
-              (navigator.clipboard?.writeText(location.href) ?? Promise.reject()).then(
-                () => toast('تم نسخ رابط التتبع', 'ok'),
-                () => toast('المتصفح منع النسخ، انسخ الرابط من شريط العنوان', 'bad'),
-              );
-            }}
+            onClick={async () =>
+              (await copyText(location.href))
+                ? toast('تم نسخ رابط التتبع', 'ok')
+                : toast('المتصفح منع النسخ، انسخ الرابط من شريط العنوان', 'bad')
+            }
           >
             مشاركة التتبع
           </Button>

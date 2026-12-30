@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Banknote, Check, ChevronLeft, Clock3, MapPin, Phone, Route, Wallet, X } from 'lucide-react';
 import { useAct, useDB } from '../../data/store';
 import { ACC } from '../../data/engine';
-import { Avatar, Badge, Button, Card, CardHeader, cn, PageHeader, Progress, Stat, Tabs } from '../../components/ui';
+import type { Rep, Visit } from '../../data/types';
+import { Avatar, Badge, Button, Card, CardHeader, cn, Empty, PageHeader, Progress, Stat, Tabs } from '../../components/ui';
 import { CityMap } from '../../components/map/CityMap';
 import { ProductCell } from '../../components/common';
 import { ModuleSuggestions } from '../../components/ai';
@@ -12,6 +13,8 @@ import { bestOrder, routeKm } from '../../lib/route';
 import { TODAY, daysFromToday, fmtDateShort } from '../../lib/dates';
 import { compact, money, money0, num, pct } from '../../lib/format';
 import { arDays, arInvoices, arVisits } from '../../lib/ar';
+import { VISIT_GOAL } from '../../lib/plan';
+import { VisitBadge, partyInfo } from '../../components/visits';
 
 export default function Reps() {
   const db = useDB(),
@@ -23,10 +26,12 @@ export default function Reps() {
     cash = repCash(db);
   const [sel, setSel] = useState<string>(''),
     [tab, setTab] = useState<'route' | 'stock' | 'cash'>('route');
+  // Live positions come from the reps' app. Before it is connected the page shows the day's visits instead of a map
+  const live = db.mode === 'demo';
   const m0 = `${TODAY.slice(0, 7)}-01`;
   const st = db.reps.map(r => {
     const vs = db.visits
-      .filter(v => v.repId === r.id && v.date === TODAY)
+      .filter(v => v.repId === r.id && v.date === TODAY && v.customerId)
       .sort((a, b) => a.plannedTime.localeCompare(b.plannedTime));
     const inv = db.invoices.filter(i => i.repId === r.id && i.status === 'posted');
     const day = inv.filter(i => i.date === TODAY),
@@ -43,7 +48,9 @@ export default function Reps() {
   });
   const cur = st.find(x => x.r.id === sel),
     tot = (k: 'today' | 'month' | 'cash' | 'done') => st.reduce((s, x) => s + x[k], 0),
-    visits = st.reduce((s, x) => s + x.vs.length, 0);
+    visits = st.reduce((s, x) => s + x.vs.length, 0),
+    target = db.reps.reduce((s, r) => s + r.target, 0),
+    share = (v: number, of: number) => (of ? v / of : 0);
   const stops = cur
     ? cur.vs.map((v, i) => {
         const c = cm.get(v.customerId)!;
@@ -52,7 +59,8 @@ export default function Reps() {
     : [];
   const open = cur ? cur.vs.filter(v => v.status === 'next' || v.status === 'planned').map(v => cm.get(v.customerId)!) : [],
     here = cur?.r;
-  const kmNow = here ? routeKm(here, open) : 0,
+  const vehicle = cur && db.vehicles.find(v => v.id === cur.r.vehicleId),
+    kmNow = here ? routeKm(here, open) : 0,
     kmBest = here ? routeKm(here, bestOrder(here, open)) : 0;
   const van = cur
     ? db.vanStock
@@ -75,25 +83,51 @@ export default function Reps() {
     <div>
       <PageHeader
         crumbs={['التوزيع', 'المناديب']}
-        title="المناديب مباشر"
-        sub="المواقع والزيارات ومخزون السيارات والعهد النقدية"
-        actions={<Button onClick={() => nav('/distribution/fleet')}>الأسطول</Button>}
+        title={live ? 'المناديب مباشر' : 'المناديب'}
+        sub={live ? 'المواقع والزيارات ومخزون السيارات والعهد النقدية' : 'زيارات اليوم والمبيعات والعهد النقدية لكل مندوب'}
+        actions={
+          <>
+            {!live && <Button onClick={() => nav('/distribution/plan?tab=targets')}>الأهداف والبيانات</Button>}
+            <Button onClick={() => nav('/distribution/fleet')}>الأسطول</Button>
+          </>
+        }
       />
-      <Card className="mb-4 grid grid-cols-2 gap-5 md:grid-cols-5">
+      {!db.reps.length && (
+        <Card className="mb-4">
+          <Empty
+            title="لا يوجد مناديب بعد"
+            sub="أضف المندوب مع هدفه الشهري وعدد زياراته ونسبة عمولته، أو استورد جدول المناديب من إكسل"
+            action={
+              <>
+                <Button variant="primary" onClick={() => nav('/distribution/plan?tab=targets')}>
+                  إضافة مندوب
+                </Button>
+                <Button onClick={() => nav('/import')}>استيراد من إكسل</Button>
+              </>
+            }
+          />
+        </Card>
+      )}
+      <Card className={cn('mb-4 grid grid-cols-2 gap-5 md:grid-cols-5', !db.reps.length && 'hidden')}>
         <Stat label="مبيعات اليوم" value={money0(tot('today'))} unit="ر.س" hint={arInvoices(st.reduce((s, x) => s + x.n, 0))} />
         <Stat label="الزيارات" value={`${tot('done')}/${visits}`} hint="منجزة اليوم" />
         <Stat
           label="مبيعات الشهر"
           value={compact(tot('month'))}
           unit="ر.س"
-          hint={`${pct(tot('month') / db.reps.reduce((s, r) => s + r.target, 0), 0)} من الهدف`}
+          hint={target ? `${pct(tot('month') / target, 0)} من الهدف` : 'لم يُحدد هدف'}
         />
         <Stat label="نقد مع المناديب" value={money0(tot('cash'))} unit="ر.س" />
-        <Stat label="متصلون الآن" value={`${db.reps.filter(r => r.online).length}/${db.reps.length}`} />
+        {live ? (
+          <Stat label="متصلون الآن" value={`${db.reps.filter(r => r.online).length}/${db.reps.length}`} />
+        ) : (
+          <Stat label="عدد المناديب" value={db.reps.length} />
+        )}
       </Card>
       <div
         className={cn(
           'grid items-start gap-4',
+          !db.reps.length && 'hidden',
           cur ? 'xl:grid-cols-[250px_minmax(0,1fr)_340px]' : 'xl:grid-cols-[250px_minmax(0,1fr)]',
         )}
       >
@@ -112,9 +146,9 @@ export default function Reps() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-sm font-semibold">
                     {x.r.name}
-                    <span className={cn('h-2 w-2 rounded-full', x.r.online ? 'bg-ok' : 'bg-ink-4')} />
+                    {live && <span className={cn('h-2 w-2 rounded-full', x.r.online ? 'bg-ok' : 'bg-ink-4')} />}
                   </div>
-                  <div className="truncate text-2xs text-ink-3">{x.r.territory}</div>
+                  <div className="truncate text-2xs text-ink-3">{x.r.territory || x.r.sector}</div>
                 </div>
                 <ChevronLeft className="h-4 w-4 text-ink-4" />
               </div>
@@ -129,54 +163,59 @@ export default function Reps() {
           ))}
         </div>
         <div className="min-w-0 space-y-4">
-          <CityMap
-            height={560}
-            selected={sel || undefined}
-            onSelect={id => setSel(id === sel ? '' : id)}
-            stops={stops}
-            line={here ? [here, ...open] : []}
-            vans={st
-              .filter(x => sel || x.r.id !== 'R-07')
-              .map(x => ({
-                id: x.r.id,
-                lat: x.r.lat,
-                lon: x.r.lon,
-                color: x.r.color,
-                label: x.r.name,
-                sub: x.r.online ? `${x.done}/${x.vs.length} · ${money0(x.today)}` : 'غير متصل',
-                online: x.r.online,
-              }))}
-          >
-            {cur && open.length > 1 && (
-              <div
-                dir="rtl"
-                className="absolute inset-x-3 top-3 z-30 flex flex-wrap items-center gap-3 rounded-xl bg-white/95 px-4 py-2.5 text-xs shadow-card"
-              >
-                <Route className="h-4 w-4 text-plum-700" />
-                <span>
-                  باقي <b>{arVisits(open.length)}</b> بمسافة <b>{Math.round(kmNow)} كم</b>
-                </span>
-                {kmNow - kmBest > 1 ? (
-                  <>
-                    <Badge tone="ai">ترتيب أقصر: {Math.round(kmBest)} كم</Badge>
-                    <Button
-                      size="sm"
-                      variant="dark"
-                      className="ms-auto"
-                      onClick={() => act('optimiseRoute', { repId: cur.r.id })}
-                    >
-                      رتّب المسار
-                    </Button>
-                  </>
-                ) : (
-                  <Badge tone="ok">
-                    <Check className="h-3 w-3" />
-                    أقصر ترتيب
-                  </Badge>
-                )}
-              </div>
-            )}
-          </CityMap>
+          {live ? (
+            <CityMap
+              height={560}
+              selected={sel || undefined}
+              onSelect={id => setSel(id === sel ? '' : id)}
+              stops={stops}
+              line={here ? [here, ...open] : []}
+              vans={st
+                // Sells outside Riyadh, so he appears on this map only when he is selected
+                .filter(x => sel || x.r.id !== 'R-07')
+                .map(x => ({
+                  id: x.r.id,
+                  lat: x.r.lat,
+                  lon: x.r.lon,
+                  color: x.r.color,
+                  label: x.r.name,
+                  sub: x.r.online ? `${x.done}/${x.vs.length} · ${money0(x.today)}` : 'غير متصل',
+                  online: x.r.online,
+                }))}
+            >
+              {cur && open.length > 1 && (
+                <div
+                  dir="rtl"
+                  className="absolute inset-x-3 top-3 z-30 flex flex-wrap items-center gap-3 rounded-xl bg-white/95 px-4 py-2.5 text-xs shadow-card"
+                >
+                  <Route className="h-4 w-4 text-plum-700" />
+                  <span>
+                    باقي <b>{arVisits(open.length)}</b> بمسافة <b>{Math.round(kmNow)} كم</b>
+                  </span>
+                  {kmNow - kmBest > 1 ? (
+                    <>
+                      <Badge tone="ai">ترتيب أقصر: {Math.round(kmBest)} كم</Badge>
+                      <Button
+                        size="sm"
+                        variant="dark"
+                        className="ms-auto"
+                        onClick={() => act('optimiseRoute', { repId: cur.r.id })}
+                      >
+                        رتّب المسار
+                      </Button>
+                    </>
+                  ) : (
+                    <Badge tone="ok">
+                      <Check className="h-3 w-3" />
+                      أقصر ترتيب
+                    </Badge>
+                  )}
+                </div>
+              )}
+            </CityMap>
+          ) : (
+            <Today reps={cur ? [cur.r] : db.reps} />
+          )}
           {!cur && <ModuleSuggestions module="distribution" />}
         </div>
         {cur && (
@@ -187,7 +226,8 @@ export default function Reps() {
                 <div className="font-semibold">{cur.r.name}</div>
                 <div className="flex items-center gap-1 text-2xs text-ink-3">
                   <Phone className="h-3 w-3" />
-                  <span className="num">{cur.r.phone}</span> · {db.vehicles.find(v => v.id === cur.r.vehicleId)?.plate}
+                  <span className="num">{cur.r.phone || '—'}</span>
+                  {vehicle && <>· {vehicle.plate}</>}
                 </div>
               </div>
             </div>
@@ -200,8 +240,8 @@ export default function Reps() {
               </div>
               <Progress
                 className="mt-2 !bg-white"
-                value={cur.month / cur.r.target}
-                tone={cur.month / cur.r.target >= 0.8 ? 'ok' : 'gold'}
+                value={share(cur.month, cur.r.target)}
+                tone={share(cur.month, cur.r.target) >= 0.8 ? 'ok' : 'gold'}
               />
             </div>
             <Tabs
@@ -216,6 +256,7 @@ export default function Reps() {
             />
             {tab === 'route' && (
               <div>
+                {!cur.vs.length && <div className="py-4 text-center text-sm text-ink-3">لا توجد زيارات مجدولة لليوم</div>}
                 {cur.vs.map((v, i) => {
                   const c = cm.get(v.customerId)!;
                   return (
@@ -256,7 +297,7 @@ export default function Reps() {
                         <div className="flex items-center gap-2 text-2xs text-ink-3">
                           <span className="flex items-center gap-1">
                             <MapPin className="h-3 w-3" />
-                            {c.district}
+                            {c.district || c.city}
                           </span>
                           <span className="flex items-center gap-1">
                             <Clock3 className="h-3 w-3" />
@@ -272,6 +313,7 @@ export default function Reps() {
             )}
             {tab === 'stock' && (
               <div className="space-y-2">
+                {!van.length && <div className="py-2 text-center text-sm text-ink-3">لا توجد بضاعة محمّلة معه</div>}
                 {van.map(v => {
                   const d = daysFromToday(v.b.expiryDate);
                   return (
@@ -313,6 +355,7 @@ export default function Reps() {
                   </Button>
                 </div>
                 <CardHeader className="mt-4" title="حركة العهدة" />
+                {!cashLines.length && <div className="py-2 text-sm text-ink-3">لا توجد حركة هذا الشهر</div>}
                 {cashLines.map((l, i) => (
                   <button
                     key={l.id + i}
@@ -330,5 +373,57 @@ export default function Reps() {
         )}
       </div>
     </div>
+  );
+}
+
+/** Every visit of the day with its result: customers and leads, for one rep or for all. */
+function Today({ reps }: { reps: Rep[] }) {
+  const db = useDB(),
+    nav = useNavigate(),
+    rows = db.visits
+      .filter(v => v.date === TODAY)
+      .map(v => ({ v, r: reps.find(r => r.id === v.repId) }))
+      .filter((x): x is { v: Visit; r: Rep } => !!x.r)
+      .sort((a, b) => a.v.plannedTime.localeCompare(b.v.plannedTime));
+  return (
+    <Card>
+      <CardHeader
+        title="زيارات اليوم"
+        sub="موقع المندوب المباشر يظهر هنا بعد ربط تطبيق المناديب"
+        actions={
+          <>
+            <Button size="sm" onClick={() => nav('/distribution/visits')}>
+              كل الزيارات
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => nav('/distribution/visits?new=1')}>
+              زيارة جديدة
+            </Button>
+          </>
+        }
+      />
+      {!rows.length && <Empty title="لا توجد زيارات لليوم" sub="جدول زيارات المناديب لتتابع إنجازهم من هنا" />}
+      <div className="divide-y divide-line">
+        {rows.map(({ r, v }) => {
+          const x = partyInfo(db, v);
+          return (
+            <button
+              key={v.id}
+              onClick={() => nav(x.link)}
+              className="flex w-full items-center gap-3 py-2.5 text-right hover:bg-canvas/60"
+            >
+              <span className="num w-12 shrink-0 text-xs text-ink-3">{v.checkIn ?? v.plannedTime}</span>
+              <Avatar text={r.avatar} color={r.color} size={28} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{x.name}</span>
+                <span className="block truncate text-2xs text-ink-3">
+                  {[r.name, VISIT_GOAL[v.goal], v.result ?? v.note].filter(Boolean).join(' · ')}
+                </span>
+              </span>
+              <VisitBadge v={v} />
+            </button>
+          );
+        })}
+      </div>
+    </Card>
   );
 }

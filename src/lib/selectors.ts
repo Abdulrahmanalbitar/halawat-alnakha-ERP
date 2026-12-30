@@ -1,6 +1,7 @@
 import type { DB, Batch, POStatus, Shipment } from '../data/types';
 import { ACC, ledgerTotals, partyBalances, invoiceOutstanding, billOutstanding, isDebitNature } from '../data/engine';
-import { TODAY, daysFromToday, addDays, diffDays, fmtDateShort } from './dates';
+import { moneyAccounts } from './accounts';
+import { TODAY, daysFromToday, addDays, diffDays, fmtDate, fmtDateShort } from './dates';
 import { r2 } from './num';
 
 const cache = new WeakMap<DB, Map<string, unknown>>();
@@ -23,6 +24,8 @@ export function expiryInfo(b: Batch) {
   const consumed = Math.min(1, Math.max(0, diffDays(TODAY, b.productionDate) / total));
   return { days, bucket, consumed, remainingPct: 1 - consumed, shelfDays: total };
 }
+/** The production date as text. Goods can come in without one, and a guess must never be shown as a fact. */
+export const madeOn = (b: Batch) => (b.productionUnknown ? 'غير مسجل' : fmtDate(b.productionDate));
 export const BUCKET_LABEL: Record<ExpiryBucket, string> = {
   expired: 'منتهية',
   d30: 'خلال 30 يوماً',
@@ -66,14 +69,20 @@ export const stockByProduct = (db: DB) =>
     }
     return m;
   });
+/** Days to average sales over: a company in its first weeks has fewer days of sales than the period asks for. */
+export const salesSpan = (db: DB, days: number) => {
+  const first = memo(db, 'firstsale', () => db.invoices.reduce((a, i) => (!i.opening && i.date < a ? i.date : a), TODAY));
+  return Math.min(days, Math.max(7, diffDays(TODAY, first)));
+};
 /** Average cartons sold per day over the last 30 days, for cover days and reorder points. */
 export const velocity = (db: DB) =>
   memo(db, 'vel', () => {
     const from = addDays(TODAY, -30),
+      span = salesSpan(db, 30),
       m = new Map<string, number>();
     for (const i of db.invoices)
       if (i.date > from && i.status === 'posted') for (const l of i.lines) m.set(l.productId, (m.get(l.productId) ?? 0) + l.qty);
-    for (const [k, v] of m) m.set(k, v / 30);
+    for (const [k, v] of m) m.set(k, v / span);
     return m;
   });
 export const balances = (db: DB) =>
@@ -99,14 +108,13 @@ export const repCash = (db: DB) => memo(db, 'repcash', () => partyBalances(db, A
 export const outstanding = (db: DB) => memo(db, 'out', () => invoiceOutstanding(db));
 export const billsOut = (db: DB) => memo(db, 'billsout', () => billOutstanding(db));
 
+/** The first day that has an entry; a company can enter older papers later, so it is not simply the first line. */
+export const firstDay = (db: DB) => memo(db, 'first', () => db.journal.reduce((a, j) => (j.date < a ? j.date : a), TODAY));
+
 export const cashPosition = (db: DB) =>
   memo(db, 'cashpos', () => {
     const b = balances(db);
-    const rows = [ACC.cash, ACC.repCash, ACC.bankNcb, ACC.bankRajhi, ACC.cheques, ACC.mada].map(code => ({
-      code,
-      name: accountMap(db).get(code)!.name,
-      balance: b.get(code) ?? 0,
-    }));
+    const rows = moneyAccounts(db).map(a => ({ code: a.code, name: a.name, balance: b.get(a.code) ?? 0 }));
     return { rows, total: r2(rows.reduce((s, r) => s + r.balance, 0)) };
   });
 
@@ -121,7 +129,7 @@ export function salesByDay(db: DB, days: number) {
     }
     for (const i of db.invoices) {
       const k = idx.get(i.date);
-      if (k === undefined || i.status !== 'posted') continue;
+      if (k === undefined || i.status !== 'posted' || i.opening) continue;
       out[k].total += i.total;
       out[k].net += i.net;
       out[k].count++;
@@ -137,7 +145,7 @@ export function salesBetween(db: DB, from: string, to: string) {
     count = 0,
     vat = 0;
   for (const i of db.invoices)
-    if (i.status === 'posted' && i.date >= from && i.date <= to) {
+    if (i.status === 'posted' && !i.opening && i.date >= from && i.date <= to) {
       net += i.net;
       total += i.total;
       cost += i.cost;

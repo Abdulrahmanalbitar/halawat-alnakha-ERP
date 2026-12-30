@@ -1,5 +1,5 @@
 import { arDays } from '../../lib/ar';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, FileSpreadsheet, XCircle } from 'lucide-react';
 import { useDB } from '../../data/store';
@@ -7,24 +7,12 @@ import { ACC } from '../../data/engine';
 import { Badge, Button, Card, CardHeader, cn, PageHeader, Segmented, Stat } from '../../components/ui';
 import { CsvButton, PrintButton } from '../../components/common';
 import { Logo } from '../../components/brand';
-import { supplierMap } from '../../lib/selectors';
 import { TODAY, addDays, daysFromToday, fmtDate } from '../../lib/dates';
-import { compact, money } from '../../lib/format';
-import { r2, pad } from '../../lib/num';
+import { compact, money, num } from '../../lib/format';
+import { isValidVatNo } from '../../lib/zatca';
+import { quarter, vatReturn } from '../../lib/vat';
+import { r2 } from '../../lib/num';
 
-const quarter = (d: string) => {
-  const y = Number(d.slice(0, 4)),
-    q = Math.floor((Number(d.slice(5, 7)) - 1) / 3);
-  const from = `${y}-${pad(q * 3 + 1, 2)}-01`,
-    n = q === 3 ? `${y + 1}-01-01` : `${y}-${pad(q * 3 + 4, 2)}-01`;
-  return {
-    key: `${y}-Q${q + 1}`,
-    label: `الربع ${['الأول', 'الثاني', 'الثالث', 'الرابع'][q]} ${y}`,
-    from,
-    to: addDays(n, -1),
-    due: addDays(addDays(n, 32).slice(0, 7) + '-01', -1),
-  };
-};
 const L = ({ n, l, a, v, strong, neg }: { n?: string; l: string; a?: number; v?: number; strong?: boolean; neg?: boolean }) => (
   <div
     className={cn(
@@ -45,53 +33,14 @@ const L = ({ n, l, a, v, strong, neg }: { n?: string; l: string; a?: number; v?:
 
 export default function Vat() {
   const db = useDB(),
-    nav = useNavigate(),
-    sm = supplierMap(db);
+    nav = useNavigate();
   const cur = quarter(TODAY),
     prev = quarter(addDays(cur.from, -1)),
     [k, setK] = useState(cur.key),
     q = k === cur.key ? cur : prev;
-  const r = useMemo(() => {
-    const In = (d: string) => d >= q.from && d <= q.to;
-    const z = { b2b: [0, 0], b2c: [0, 0], ret: [0, 0], cust: [0, 0], loc: [0, 0], oth: [0, 0], exempt: 0 };
-    for (const i of db.invoices)
-      if (In(i.date) && i.status === 'posted') {
-        const t = i.kind === 'standard' ? z.b2b : z.b2c;
-        t[0] += i.net;
-        t[1] += i.vat;
-      }
-    for (const c of db.creditNotes)
-      if (In(c.date)) {
-        z.ret[0] += c.net;
-        z.ret[1] += c.vat;
-      }
-    for (const b of db.bills)
-      if (In(b.date)) {
-        if (!b.vat) {
-          if (sm.get(b.supplierId)?.kind !== 'goods') z.exempt += b.amount;
-          continue;
-        }
-        const t = sm.get(b.supplierId)?.kind === 'customs' ? z.cust : z.loc;
-        t[0] += t === z.cust ? b.vat / 0.15 : b.amount;
-        t[1] += b.vat;
-      }
-    for (const v of db.vouchers)
-      if (In(v.date) && v.status === 'posted' && v.vatAmount) {
-        z.oth[0] += v.amountSar - v.vatAmount;
-        z.oth[1] += v.vatAmount;
-      }
-    let go = 0,
-      gi = 0;
-    for (const j of db.journal)
-      if (In(j.date) && j.source.ref !== 'VAT' && j.source.kind !== 'opening')
-        for (const l of j.lines) {
-          if (l.account === ACC.vatOut) go += l.credit - l.debit;
-          if (l.account === ACC.vatIn) gi += l.debit - l.credit;
-        }
-    const out = r2(z.b2b[1] + z.b2c[1] - z.ret[1]),
-      inp = r2(z.cust[1] + z.loc[1] + z.oth[1]);
-    return { ...z, out, inp, glOther: r2(gi - inp), glIn: r2(gi), glOut: r2(go), due: r2(out - gi) };
-  }, [db, q, sm]);
+  const r = vatReturn(db, q);
+  const linked = db.mode === 'demo',
+    docs = db.invoices.filter(i => !i.opening && i.date >= q.from && i.date <= q.to);
   const okOut = Math.abs(r.out - r.glOut) < 0.05,
     days = daysFromToday(q.due),
     filed = db.journal.some(j => j.source.ref === 'VAT' && j.date > q.to);
@@ -140,7 +89,7 @@ export default function Vat() {
             <div>
               <div className="font-semibold">نموذج الإقرار</div>
               <div className="text-xs text-ink-3">
-                الرقم الضريبي <span className="num">{db.company.vatNo}</span>
+                الرقم الضريبي <span className="num">{db.company.vatNo || 'غير مسجل'}</span>
               </div>
             </div>
             <Logo />
@@ -177,28 +126,27 @@ export default function Vat() {
               value={fmtDate(q.due).split(' ').slice(0, 2).join(' ')}
               hint={filed ? 'تم' : days >= 0 ? `باقي ${arDays(days)}` : 'انتهى'}
             />
-            <Stat
-              label="حالات زاتكا المعلقة"
-              value={
-                db.invoices.filter(
-                  i => i.date >= q.from && i.date <= q.to && (i.zatca.status === 'pending' || i.zatca.status === 'rejected'),
-                ).length
-              }
-            />
+            {linked ? (
+              <Stat
+                label="حالات زاتكا المعلقة"
+                value={docs.filter(i => i.zatca.status === 'pending' || i.zatca.status === 'rejected').length}
+              />
+            ) : (
+              <Stat label="فواتير الفترة" value={num(docs.length)} />
+            )}
           </Card>
           <Card>
             <CardHeader title="المطابقة قبل التقديم" />
             <div className="space-y-3 text-sm">
-              {(
-                [
-                  ['الفواتير تطابق حساب ضريبة المخرجات', okOut],
-                  [
-                    'كل الفواتير مقبولة في زاتكا',
-                    !db.invoices.some(i => i.date >= q.from && i.date <= q.to && i.zatca.status === 'rejected'),
-                  ],
-                  ['بيانات الجمارك مرفقة', true],
-                ] as const
-              ).map(([t, ok]) => (
+              {[
+                ['الفواتير تطابق حساب ضريبة المخرجات', okOut] as const,
+                ...(linked
+                  ? [
+                      ['كل الفواتير مقبولة في زاتكا', !docs.some(i => i.zatca.status === 'rejected')] as const,
+                      ['بيانات الجمارك مرفقة', true] as const,
+                    ]
+                  : [['الرقم الضريبي للشركة مسجل', isValidVatNo(db.company.vatNo)] as const]),
+              ].map(([t, ok]) => (
                 <div key={t} className="flex items-center gap-2">
                   {ok ? <CheckCircle2 className="h-4 w-4 text-ok" /> : <XCircle className="h-4 w-4 text-bad" />}
                   <span>{t}</span>

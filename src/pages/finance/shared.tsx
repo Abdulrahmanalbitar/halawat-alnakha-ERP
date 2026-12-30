@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Banknote, Building2, CreditCard, FileCheck2, Search } from 'lucide-react';
 import type { DB, JLine, PartyType, PayMethod } from '../../data/types';
 import { cn, type Tone } from '../../components/ui';
-import { ACC } from '../../data/engine';
 import { accountMap, custBalances, customerMap, empMap, repMap, supplierMap } from '../../lib/selectors';
 import { money } from '../../lib/format';
 
@@ -29,13 +28,13 @@ export const SOURCE: Record<string, { label: string; tone: Tone }> = {
   manual: { label: 'قيد يدوي', tone: 'plum' },
   shipment: { label: 'مشتريات', tone: 'neutral' },
   payroll: { label: 'رواتب', tone: 'neutral' },
+  commission: { label: 'عمولات', tone: 'neutral' },
   opening: { label: 'افتتاحي', tone: 'dark' },
   disposal: { label: 'إتلاف', tone: 'bad' },
   depreciation: { label: 'إهلاك', tone: 'neutral' },
   adjustment: { label: 'تسوية', tone: 'neutral' },
   reversal: { label: 'قيد عكسي', tone: 'bad' },
 };
-export const CASH_ACCOUNTS = [ACC.cash, ACC.bankNcb, ACC.bankRajhi, ACC.mada];
 export const partyName = (db: DB, id?: string) =>
   !id
     ? ''
@@ -56,9 +55,11 @@ export const sourceLink = (kind: string, ref?: string) =>
           ? `/shipments/${ref}`
           : kind === 'payroll'
             ? '/hr/payroll'
-            : ref.startsWith('BL')
-              ? '/finance/payables'
-              : null;
+            : kind === 'commission'
+              ? '/distribution/plan?tab=commission'
+              : ref.startsWith('BL')
+                ? '/finance/payables'
+                : null;
 
 export function JLines({ db, lines, compact }: { db: DB; lines: JLine[]; compact?: boolean }) {
   const am = accountMap(db),

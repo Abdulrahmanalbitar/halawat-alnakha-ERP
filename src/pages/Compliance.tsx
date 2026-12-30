@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BadgeCheck, Car, FileText, HeartPulse, IdCard, Landmark, RefreshCw, ShieldCheck, Truck } from 'lucide-react';
+import { BadgeCheck, Car, FileText, HeartPulse, IdCard, Landmark, Plus, RefreshCw, ShieldCheck, Truck } from 'lucide-react';
 import type { ComplianceDoc } from '../data/types';
 import { useAct, useDB } from '../data/store';
 import {
@@ -9,6 +9,7 @@ import {
   CardHeader,
   cn,
   DataTable,
+  Empty,
   Field,
   Input,
   Modal,
@@ -21,6 +22,7 @@ import { ModuleSuggestions } from '../components/ai';
 import { docExpiry, empMap, supplierMap } from '../lib/selectors';
 import { TODAY, addDays, diffDays, fmtDate, fmtMonth, monthKey } from '../lib/dates';
 import { arDays } from '../lib/ar';
+import { DocForm } from './DocForm';
 
 const ICON: Record<string, typeof FileText> = {
   'سجل تجاري': Landmark,
@@ -40,7 +42,10 @@ export default function Compliance() {
   const [f, setF] = useState<'all' | 'expired' | 'd30' | 'd90'>('all'),
     [kind, setKind] = useState(''),
     [ren, setRen] = useState<ComplianceDoc | null>(null),
-    [nd, setNd] = useState('');
+    [nd, setNd] = useState(''),
+    [form, setForm] = useState<ComplianceDoc | true | null>(null);
+  // Papers of people and vehicles are edited on their own cards
+  const own = (d: ComplianceDoc) => !em.has(d.entity) && !db.vehicles.some(v => v.id === d.entity);
   const all = useMemo(() => db.compliance.map(d => ({ d, ...docExpiry(d) })).sort((a, b) => a.days - b.days), [db]);
   const n = {
     expired: all.filter(x => x.days < 0).length,
@@ -76,13 +81,18 @@ export default function Compliance() {
         title="مركز صلاحيات الوثائق"
         sub="تراخيص الشركة والإقامات والشهادات الصحية والمركبات وشهادات الموردين"
         actions={
-          <CsvButton
-            name={`الوثائق-${TODAY}`}
-            header={['الوثيقة', 'النوع', 'الرقم', 'الجهة', 'تخص', 'الانتهاء', 'باقي (يوم)', 'المسؤول']}
-            rows={() =>
-              rows.map(x => [x.d.title, x.d.kind, x.d.ref, x.d.authority, who(x.d.entity), x.d.expiryDate, x.days, x.d.owner])
-            }
-          />
+          <>
+            <CsvButton
+              name={`الوثائق-${TODAY}`}
+              header={['الوثيقة', 'النوع', 'الرقم', 'الجهة', 'تخص', 'الانتهاء', 'باقي (يوم)', 'المسؤول']}
+              rows={() =>
+                rows.map(x => [x.d.title, x.d.kind, x.d.ref, x.d.authority, who(x.d.entity), x.d.expiryDate, x.days, x.d.owner])
+              }
+            />
+            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+              وثيقة
+            </Button>
+          </>
         }
       />
       <div className="mb-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -144,7 +154,23 @@ export default function Compliance() {
       <DataTable
         rows={rows}
         rowKey={x => x.d.id}
+        onRow={x => own(x.d) && setForm(x.d)}
         pageSize={15}
+        empty={
+          all.length ? (
+            'لا توجد وثائق بهذه الشروط'
+          ) : (
+            <Empty
+              title="لا توجد وثائق بعد"
+              sub="أضف السجل التجاري ورخصة المستودع وتراخيص الغذاء والدواء وعقد الإيجار ليصلك تنبيه قبل انتهائها"
+              action={
+                <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+                  إضافة وثيقة
+                </Button>
+              }
+            />
+          )
+        }
         search={x => `${x.d.title} ${x.d.ref} ${x.d.kind} ${who(x.d.entity)}`}
         rowClass={x => (x.days < 0 ? 'bg-bad-bg/30' : '')}
         toolbar={
@@ -197,7 +223,10 @@ export default function Compliance() {
                   size="sm"
                   variant={x.days <= 30 ? 'primary' : 'soft'}
                   icon={<RefreshCw className="h-3.5 w-3.5" />}
-                  onClick={() => start(x.d)}
+                  onClick={e => {
+                    e.stopPropagation();
+                    start(x.d);
+                  }}
                 >
                   تجديد
                 </Button>
@@ -234,6 +263,7 @@ export default function Compliance() {
           </Field>
         </Modal>
       )}
+      {form && <DocForm doc={form === true ? undefined : form} onClose={() => setForm(null)} />}
     </div>
   );
 }

@@ -2,12 +2,13 @@ import { lazy, Suspense, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Thermometer, Droplets, Fuel, Gauge, X, Phone, ExternalLink, ListFilter } from 'lucide-react';
 import { useDB, useStore } from '../../data/store';
-import { Avatar, Badge, Button, Card, IconButton, PageHeader, Progress, Segmented, cn } from '../../components/ui';
+import { Avatar, Badge, Button, Card, Empty, IconButton, PageHeader, Progress, Segmented, cn } from '../../components/ui';
 import { RegionMap, MapLegend } from '../../components/map/RegionMap';
 import { SHIP_STATUS, shipTone } from './shared';
 import { ModuleSuggestions } from '../../components/ai';
 import { TOTAL_KM } from '../../data/geo/places';
 import { num } from '../../lib/format';
+import { arCount } from '../../lib/ar';
 import { arrival, isHeld } from '../../lib/selectors';
 
 const Truck3D = lazy(() => import('../../components/truck/Truck3D'));
@@ -18,7 +19,7 @@ export default function LiveTracking() {
   const nav = useNavigate();
   const live = db.shipments.filter(s => s.status !== 'delivered');
   const [filter, setFilter] = useState<'all' | 'late' | 'ok'>('all');
-  const [sel, setSel] = useState<string>('SH-2026-031');
+  const [sel, setSel] = useState<string>((live.find(isHeld) ?? live[0])?.id ?? '');
   const list = live.filter(s => filter === 'all' || (filter === 'late' ? shipTone(s) !== 'ok' : shipTone(s) === 'ok'));
   const s = live.find(x => x.id === sel);
   return (
@@ -26,7 +27,11 @@ export default function LiveTracking() {
       <PageHeader
         crumbs={['العمليات', 'الشحنات']}
         title="التتبع المباشر"
-        sub={`${live.length} شحنات نشطة بين سوريا والرياض، المسافة الكاملة ${num(TOTAL_KM)} كم`}
+        sub={
+          live.length
+            ? `${arCount(live.length, ['شحنة نشطة', 'شحنتان نشطتان', 'شحنات نشطة', 'شحنة نشطة'])} بين سوريا والرياض، المسافة الكاملة ${num(TOTAL_KM)} كم`
+            : `الطريق من حلب إلى الرياض ${num(TOTAL_KM)} كم عبر الأردن`
+        }
         actions={
           <Button onClick={() => nav('/shipments/list')} icon={<ListFilter className="h-4 w-4" />}>
             كل الشحنات
@@ -45,6 +50,11 @@ export default function LiveTracking() {
               { value: 'ok', label: 'في الموعد' },
             ]}
           />
+          {!live.length && (
+            <Card>
+              <Empty title="لا توجد شحنات في الطريق" sub="عند إضافة شحنة تظهر هنا مع مرحلتها على الطريق وموعد وصولها" />
+            </Card>
+          )}
           {list.map(x => {
             const tone = shipTone(x),
               st = SHIP_STATUS[x.status];

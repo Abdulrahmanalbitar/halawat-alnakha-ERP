@@ -169,6 +169,7 @@ export default function Ledger() {
         </div>
         <DataTable
           rows={rows.slice().reverse()}
+          empty="لا توجد حركة على الحساب في هذه الفترة"
           rowKey={r => r.id}
           onRow={r => nav(`/finance/journal?je=${r.je}`)}
           pageSize={20}

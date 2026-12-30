@@ -1,56 +1,160 @@
 import { useState } from 'react';
-import { ClipboardCheck, ScanBarcode } from 'lucide-react';
+import { ClipboardCheck, Plus, ScanBarcode } from 'lucide-react';
+import type { Stocktake } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
-import { Badge, Button, Card, CardHeader, cn, DataTable, NumberInput, PageHeader, Progress, Stat } from '../../components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  cn,
+  DataTable,
+  Empty,
+  Modal,
+  NumberInput,
+  PageHeader,
+  Progress,
+  Stat,
+} from '../../components/ui';
 import { ExpiryCell, ProductCell } from '../../components/common';
 import { batchMap, expiryInfo, productMap } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
 import { money, num } from '../../lib/format';
+import { arBatches, arCartons } from '../../lib/ar';
 
-export default function Stocktake() {
+export default function StocktakePage() {
+  const db = useDB(),
+    act = useAct();
+  const [pick, setId] = useState(''),
+    [start, setStart] = useState(false);
+  const counts = db.stocktakes,
+    st = counts.find(s => s.id === pick) ?? counts.find(s => s.status !== 'posted') ?? counts[counts.length - 1],
+    goods = db.batches.some(b => b.qty > 0),
+    add = (
+      <Button variant="primary" icon={<Plus className="h-4 w-4" />} disabled={!goods} onClick={() => setStart(true)}>
+        جرد جديد
+      </Button>
+    );
+  return (
+    <div>
+      <PageHeader
+        crumbs={['المخزون', 'الجرد']}
+        title="الجرد"
+        sub="عدّ المواقع ثم ترحيل الفروقات بقيد محاسبي"
+        actions={st && add}
+      />
+      {st ? (
+        <>
+          <div className="mb-4 flex flex-wrap gap-2">
+            {counts
+              .slice(-8)
+              .reverse()
+              .map(s => (
+                <button
+                  key={s.id}
+                  onClick={() => setId(s.id)}
+                  className={cn(
+                    'rounded-2xl border bg-white px-4 py-3 text-right',
+                    s.id === st.id ? 'border-plum-800 ring-1 ring-plum-800' : 'border-line hover:bg-canvas/50',
+                  )}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="num">{s.id}</span>
+                    <Badge tone={s.status === 'posted' ? 'ok' : 'gold'}>{s.status === 'posted' ? 'مُرحّل' : 'قيد العد'}</Badge>
+                  </div>
+                  <div className="mt-1 text-2xs text-ink-3">
+                    {s.zone} · {fmtDate(s.date)} · {s.user}
+                  </div>
+                </button>
+              ))}
+          </div>
+          <Sheet st={st} />
+        </>
+      ) : (
+        <Card>
+          <Empty
+            title="لم يُعمل أي جرد بعد"
+            sub={
+              goods
+                ? 'ابدأ الجرد لمنطقة أو للمستودع كله، اكتب العدد الفعلي لكل دفعة، والنظام يحسب الفرق وقيمته'
+                : 'يبدأ الجرد بعد إدخال المخزون من استلام البضاعة'
+            }
+            action={add}
+          />
+        </Card>
+      )}
+      {start && (
+        <StartModal
+          onClose={() => setStart(false)}
+          onStart={zone => {
+            const r = act('stockStart', { zone });
+            if (!r.ok) return;
+            setStart(false);
+            setId(r.ref!);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function StartModal({ onClose, onStart }: { onClose: () => void; onStart: (zone: string) => void }) {
+  const db = useDB(),
+    live = db.batches.filter(b => b.qty > 0),
+    zones = [...new Set(live.map(b => b.location[0]))].sort();
+  return (
+    <Modal open onClose={onClose} title="جرد جديد" sub="تُؤخذ كميات النظام الآن، والبيع أثناء العد لا يؤثر على الفرق" width={440}>
+      <div className="space-y-2">
+        {['', ...zones].map(z => {
+          const list = live.filter(b => b.location.startsWith(z));
+          return (
+            <button
+              key={z}
+              onClick={() => onStart(z)}
+              className="flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-right hover:bg-canvas/60"
+            >
+              <span className="font-medium">{z ? `المنطقة ${z}` : 'كل المستودع'}</span>
+              <span className="text-xs text-ink-3">
+                {arBatches(list.length)} · {arCartons(list.reduce((s, b) => s + b.qty, 0))}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Modal>
+  );
+}
+
+/** The counting sheet: what the system expects on each shelf against what was counted. */
+function Sheet({ st }: { st: Stocktake }) {
   const db = useDB(),
     act = useAct(),
     bm = batchMap(db),
-    pm = productMap(db);
-  const [id, setId] = useState(db.stocktakes.find(s => s.status !== 'posted')?.id ?? db.stocktakes[0].id);
-  const st = db.stocktakes.find(s => s.id === id)!;
-  const done = st.lines.filter(l => l.counted !== undefined);
-  const diffs = done.filter(l => l.counted !== l.system),
-    val = diffs.reduce((s, l) => s + (l.counted! - l.system) * bm.get(l.batchId)!.unitCost, 0);
-  const editable = st.status !== 'posted';
+    pm = productMap(db),
+    [drop, setDrop] = useState(false);
+  const done = st.lines.filter(l => l.counted !== undefined),
+    diffs = done.filter(l => l.counted !== l.system),
+    val = diffs.reduce((s, l) => s + (l.counted! - l.system) * bm.get(l.batchId)!.unitCost, 0),
+    editable = st.status !== 'posted';
   return (
-    <div>
-      <PageHeader crumbs={['المخزون', 'الجرد']} title="الجرد" sub="عدّ المواقع ثم ترحيل الفروقات بقيد محاسبي" />
-      <div className="mb-4 flex flex-wrap gap-2">
-        {db.stocktakes.map(s => (
-          <button
-            key={s.id}
-            onClick={() => setId(s.id)}
-            className={cn(
-              'rounded-2xl border bg-white px-4 py-3 text-right',
-              s.id === id ? 'border-plum-800 ring-1 ring-plum-800' : 'border-line hover:bg-canvas/50',
-            )}
-          >
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <span className="num">{s.id}</span>
-              <Badge tone={s.status === 'posted' ? 'ok' : 'gold'}>{s.status === 'posted' ? 'مُرحّل' : 'قيد العد'}</Badge>
-            </div>
-            <div className="mt-1 text-2xs text-ink-3">
-              {s.zone} · {fmtDate(s.date)} · {s.user}
-            </div>
-          </button>
-        ))}
-      </div>
+    <>
       <Card>
         <CardHeader
           icon={<ClipboardCheck className="h-4 w-4" />}
           title={<>جرد {st.zone}</>}
-          sub={`${done.length} من ${st.lines.length} دفعات تم عدّها`}
+          sub={`عُدّ ${num(done.length)} من ${num(st.lines.length)}`}
           actions={
             editable && (
-              <Button variant="primary" disabled={done.length < st.lines.length} onClick={() => act('stockPost', { id: st.id })}>
-                ترحيل الجرد
-              </Button>
+              <>
+                <Button onClick={() => setDrop(true)}>إلغاء الجرد</Button>
+                <Button
+                  variant="primary"
+                  disabled={done.length < st.lines.length}
+                  onClick={() => act('stockPost', { id: st.id })}
+                >
+                  ترحيل الجرد
+                </Button>
+              </>
             )
           }
         />
@@ -150,6 +254,26 @@ export default function Stocktake() {
           </div>
         )}
       </Card>
-    </div>
+      {drop && (
+        <Modal
+          open
+          onClose={() => setDrop(false)}
+          title={`إلغاء الجرد ${st.id}؟`}
+          width={400}
+          footer={
+            <>
+              <Button onClick={() => setDrop(false)}>رجوع</Button>
+              <Button variant="danger" onClick={() => act('stockCancel', { id: st.id }).ok && setDrop(false)}>
+                إلغاء الجرد
+              </Button>
+            </>
+          }
+        >
+          <div className="text-sm leading-6 text-ink-2">
+            {done.length ? `يُحذف عدّ ${arBatches(done.length, 'of')}، ` : ''}ولا تتغير كميات المخزون.
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

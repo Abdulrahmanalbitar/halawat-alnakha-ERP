@@ -3,20 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowUp, Info, Sparkles, Square } from 'lucide-react';
 import { useDB } from '../../data/store';
 import { Button, Card, cn } from '../../components/ui';
-import { ask, isOpenEnded, type Answer } from '../../lib/assistant';
+import { ask, isOpenEnded, quickQuestions, sampleReceipt, type Answer } from '../../lib/assistant';
 import { aiBrief } from '../../lib/aiBrief';
 import { claudeService, type AskClaude, type Turn } from '../../lib/platform';
 
-const QUICK = [
-  'وين الشاحنة الآن؟',
-  'شو رح تنتهي صلاحيته قريباً؟',
-  'مين متأخر بالدفع؟',
-  'كم بعنا هذا الأسبوع؟',
-  'كم السيولة؟',
-  'شو الأصناف الناقصة؟',
-  'سند قبض من تموينات الواحة 5000',
-  'أي وثائق لازم تتجدد؟',
-];
 /** Open questions that the rules cannot answer. Offered only where Claude is available. */
 const OPEN = ['شو أهم 3 أشياء أركز عليها هالأسبوع؟', 'كيف أحسّن الهامش؟'];
 
@@ -62,7 +52,8 @@ export function Chat() {
     [claude, setClaude] = useState<AskClaude | null>(null);
   const end = useRef<HTMLDivElement>(null),
     running = useRef<AbortController | null>(null);
-  const busy = msgs.some(m => m.ai?.state === 'busy');
+  const busy = msgs.some(m => m.ai?.state === 'busy'),
+    sample = sampleReceipt(db);
 
   useEffect(() => {
     let here = true;
@@ -105,7 +96,7 @@ export function Chat() {
       a = ask(db, question);
     setQ('');
     setMsgs(m => [...m, { q: question, a: null }]);
-    if (claude && (a.unknown || isOpenEnded(question))) void askClaude(claude, i, question, msgs);
+    if (claude && (a.unknown || (isOpenEnded(question) && !a.guide))) void askClaude(claude, i, question, msgs);
     else setTimeout(() => patch(i, { a }), 350);
   };
   const submit = (e: FormEvent) => {
@@ -122,7 +113,9 @@ export function Chat() {
               <Sparkles className="h-7 w-7 text-ai" />
             </span>
             <div className="mt-4 text-xl font-semibold">اسأل عن أي شيء في شغلك</div>
-            <div className="mt-1 text-sm text-ink-3">أو اطلب مستنداً: «سند قبض من تموينات الواحة 5000»</div>
+            <div className="mt-1 text-sm text-ink-3">
+              {sample ? `أو اطلب مستنداً: «${sample}»` : 'عن المبيعات والمخزون والتحصيل، أو كيف تعمل أي خطوة'}
+            </div>
           </div>
         )}
         {msgs.map((m, i) => (
@@ -138,7 +131,7 @@ export function Chat() {
                 {m.a && <Reply a={m.a} />}
                 {m.ai && <Written r={m.ai} />}
                 {!m.a && !m.ai && <Dots />}
-                {m.a && !m.ai && claude && (
+                {m.a && !m.a.guide && !m.ai && claude && (
                   <button
                     onClick={() => askClaude(claude, i, `${m.q}\nحلّل الجواب واشرح ما وراءه.`, msgs.slice(0, i))}
                     disabled={busy}
@@ -156,7 +149,7 @@ export function Chat() {
       </div>
       <div className="border-t border-line p-4">
         <div className="no-bar mb-3 flex gap-2 overflow-x-auto pb-1">
-          {[...(claude ? OPEN : []), ...QUICK].map(x => (
+          {[...(claude ? OPEN : []), ...quickQuestions(db)].map(x => (
             <button
               key={x}
               onClick={() => send(x)}
@@ -242,7 +235,7 @@ function Reply({ a }: { a: Answer }) {
           ))}
         </div>
       )}
-      {a.table && (
+      {a.table && a.table.rows.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-line">
           <table className="w-full text-xs">
             <thead>

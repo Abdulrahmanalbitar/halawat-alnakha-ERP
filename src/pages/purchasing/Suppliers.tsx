@@ -1,7 +1,7 @@
 import { arDays } from '../../lib/ar';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MapPin, Star, Wallet } from 'lucide-react';
+import { MapPin, Pencil, Plus, Star, Wallet } from 'lucide-react';
 import type { Supplier } from '../../data/types';
 import { useDB } from '../../data/store';
 import {
@@ -11,6 +11,7 @@ import {
   Card,
   DataTable,
   Drawer,
+  Empty,
   initials,
   KV,
   PageHeader,
@@ -23,27 +24,21 @@ import { ProductCell } from '../../components/common';
 import { billsOut, suppBalances } from '../../lib/selectors';
 import { TODAY, fmtDate } from '../../lib/dates';
 import { compact, money, money0, pct } from '../../lib/format';
+import { SUP_KIND } from './kinds';
+import { SupplierForm } from './SupplierForm';
 
-export const SUP_KIND: Record<Supplier['kind'], string> = {
-  goods: 'مصنع',
-  carrier: 'ناقل',
-  customs: 'مخلص جمركي',
-  services: 'خدمات',
-  landlord: 'مؤجر',
-  utility: 'مرافق',
-  fuel: 'وقود',
-  insurance: 'تأمين',
-};
 export default function Suppliers() {
   const db = useDB(),
     nav = useNavigate();
   const [k, setK] = useState<'goods' | 'other'>('goods');
-  const [id, setId] = useState<string | null>(null);
+  const [id, setId] = useState<string | null>(null),
+    [form, setForm] = useState<Supplier | 'new' | null>(null);
   const bal = suppBalances(db),
     out = billsOut(db),
     s = db.suppliers.find(x => x.id === id);
   const spent = (sid: string) => db.bills.filter(b => b.supplierId === sid).reduce((a, b) => a + b.amount + b.vat, 0);
-  const rows = db.suppliers.filter(x => (k === 'goods') === (x.kind === 'goods'));
+  const rows = db.suppliers.filter(x => (k === 'goods') === (x.kind === 'goods')),
+    rated = db.suppliers.filter(x => x.kind === 'goods' && x.rating > 0);
   return (
     <div>
       <PageHeader
@@ -51,14 +46,19 @@ export default function Suppliers() {
         title="الموردون"
         sub="مصانع سوريا والناقلون والمخلصون، مع تقييم الأداء والرصيد"
         actions={
-          <Segmented
-            value={k}
-            onChange={setK}
-            items={[
-              { value: 'goods', label: 'المصانع' },
-              { value: 'other', label: 'الناقلون والخدمات' },
-            ]}
-          />
+          <>
+            <Segmented
+              value={k}
+              onChange={setK}
+              items={[
+                { value: 'goods', label: 'المصانع' },
+                { value: 'other', label: 'الناقلون والخدمات' },
+              ]}
+            />
+            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm('new')}>
+              مورد
+            </Button>
+          </>
         }
       />
       <Card className="mb-4 grid grid-cols-2 gap-6 md:grid-cols-4">
@@ -70,17 +70,21 @@ export default function Suppliers() {
         />
         <Stat
           label="متوسط الالتزام بالموعد"
-          value={pct(
-            db.suppliers.filter(x => x.kind === 'goods').reduce((a, x) => a + x.onTimePct, 0) /
-              db.suppliers.filter(x => x.kind === 'goods').length,
-            0,
-          )}
+          value={rated.length ? pct(rated.reduce((a, x) => a + x.onTimePct, 0) / rated.length, 0) : '—'}
         />
         <Stat
           label="فواتير متأخرة السداد"
           value={db.bills.filter(b => (out.get(b.id) ?? 0) > 0.01 && b.dueDate < TODAY).length}
         />
       </Card>
+      {!rows.length && (
+        <Card>
+          <Empty
+            title={k === 'goods' ? 'لا توجد مصانع بعد' : 'لا يوجد ناقلون أو مزودو خدمات بعد'}
+            sub="أضف المورد مرة واحدة ثم سجل فواتيره واستلاماته"
+          />
+        </Card>
+      )}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {rows.map(x => (
           <button
@@ -95,21 +99,26 @@ export default function Suppliers() {
                   <div className="font-semibold">{x.name}</div>
                   <div className="flex items-center gap-1 text-2xs text-ink-3">
                     <MapPin className="h-3 w-3" />
-                    {x.city}، {x.country}
+                    {[x.city, x.country].filter(Boolean).join('، ')}
                   </div>
                 </div>
               </div>
-              <Badge tone="gold">
-                <Star className="h-3 w-3" />
-                {x.rating.toFixed(1)}
-              </Badge>
+              {x.rating > 0 ? (
+                <Badge tone="gold">
+                  <Star className="h-3 w-3" />
+                  {x.rating.toFixed(1)}
+                </Badge>
+              ) : (
+                <Badge>بدون تقييم</Badge>
+              )}
             </div>
             <div className="mt-4 space-y-2">
-              {(
-                [
-                  ['الالتزام بالموعد', x.onTimePct],
-                  ['الجودة', x.qualityPct],
-                ] as const
+              {(x.rating > 0
+                ? ([
+                    ['الالتزام بالموعد', x.onTimePct],
+                    ['الجودة', x.qualityPct],
+                  ] as const)
+                : []
               ).map(([l, v]) => (
                 <div key={l}>
                   <div className="mb-1 flex justify-between text-2xs text-ink-3">
@@ -139,22 +148,27 @@ export default function Suppliers() {
           onClose={() => setId(null)}
           width={600}
           title={s.name}
-          sub={`${SUP_KIND[s.kind]} · ${s.city}، ${s.country}`}
+          sub={[SUP_KIND[s.kind], [s.city, s.country].filter(Boolean).join('، ')].filter(Boolean).join(' · ')}
           footer={
-            <Button
-              variant="primary"
-              icon={<Wallet className="h-4 w-4" />}
-              onClick={() => nav(`/finance/vouchers/new?kind=payment&party=${s.id}`)}
-            >
-              سند صرف للمورد
-            </Button>
+            <>
+              <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setForm(s)}>
+                تعديل
+              </Button>
+              <Button
+                variant="primary"
+                icon={<Wallet className="h-4 w-4" />}
+                onClick={() => nav(`/finance/vouchers/new?kind=payment&party=${s.id}`)}
+              >
+                سند صرف للمورد
+              </Button>
+            </>
           }
         >
           <div className="grid grid-cols-3 gap-2 text-center">
             {[
               ['الرصيد', `${money0(bal.get(s.id) ?? 0)}`],
               ['إجمالي التعامل', compact(spent(s.id))],
-              ['التقييم', s.rating.toFixed(1)],
+              ['التقييم', s.rating ? s.rating.toFixed(1) : '—'],
             ].map(([a, b]) => (
               <div key={a} className="rounded-xl bg-canvas py-3">
                 <div className="text-2xs text-ink-3">{a}</div>
@@ -164,11 +178,11 @@ export default function Suppliers() {
           </div>
           <Section title="بيانات التعامل">
             <div className="divide-y divide-line">
-              <KV k="جهة الاتصال" v={s.contact} />
-              <KV k="الهاتف" v={<span className="num">{s.phone}</span>} />
+              <KV k="جهة الاتصال" v={s.contact || '—'} />
+              <KV k="الهاتف" v={<span className="num">{s.phone || '—'}</span>} />
               <KV k="العملة" v={s.currency === 'USD' ? 'دولار أمريكي' : 'ريال سعودي'} />
-              <KV k="شروط الدفع" v={s.paymentTerms} />
-              <KV k="متعامل منذ" v={s.since} />
+              <KV k="شروط الدفع" v={s.paymentTerms || '—'} />
+              <KV k="متعامل منذ" v={s.since || '—'} />
             </div>
           </Section>
           {s.kind === 'goods' && (
@@ -182,7 +196,7 @@ export default function Suppliers() {
                       onClick={() => nav(`/inventory/products/${p.id}`)}
                       className="rounded-xl border border-line p-2 text-right hover:bg-canvas/60"
                     >
-                      <ProductCell p={p} size={28} sub={`${money(p.costUsd)} دولار`} />
+                      <ProductCell p={p} size={28} sub={p.costUsd ? `${money(p.costUsd)} دولار` : undefined} />
                     </button>
                   ))}
               </div>
@@ -194,6 +208,7 @@ export default function Suppliers() {
                 .filter(b => b.supplierId === s.id)
                 .slice()
                 .reverse()}
+              empty="لا توجد فواتير من هذا المورد بعد"
               rowKey={b => b.id}
               pageSize={8}
               dense
@@ -219,6 +234,7 @@ export default function Suppliers() {
           </Section>
         </Drawer>
       )}
+      {form && <SupplierForm supplier={form === 'new' ? undefined : form} onClose={() => setForm(null)} />}
     </div>
   );
 }

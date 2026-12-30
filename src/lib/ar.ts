@@ -8,7 +8,15 @@ export function arCount(n: number, [one, two, few, many]: [string, string, strin
   if (r >= 3 && r <= 10) return `${s} ${few}`;
   return `${s} ${r >= 11 ? many : one.replace(/ واحدة?$/, '')}`;
 }
-export const arDays = (n: number) => arCount(n, ['يوم', 'يومين', 'أيام', 'يوماً']);
-export const arInvoices = (n: number) => arCount(n, ['فاتورة', 'فاتورتين', 'فواتير', 'فاتورة']);
-export const arCustomers = (n: number) => arCount(n, ['عميل', 'عميلان', 'عملاء', 'عميلاً']);
-export const arVisits = (n: number) => arCount(n, ['زيارة', 'زيارتان', 'زيارات', 'زيارة']);
+/** `of`: the count comes after a preposition or another noun, which changes the dual: صنفان، في صنفين. */
+const noun = (one: string, two: string, few: string, many: string) => (n: number, of?: 'of') =>
+  arCount(n, [one, of ? two.replace(/ان$/, 'ين') : two, few, many]);
+export const arDays = noun('يوم', 'يومين', 'أيام', 'يوماً');
+export const arInvoices = noun('فاتورة', 'فاتورتين', 'فواتير', 'فاتورة');
+export const arCustomers = noun('عميل', 'عميلان', 'عملاء', 'عميلاً');
+export const arVisits = noun('زيارة', 'زيارتان', 'زيارات', 'زيارة');
+export const arCartons = noun('كرتونة', 'كرتونتين', 'كراتين', 'كرتونة');
+export const arItems = noun('صنف', 'صنفان', 'أصناف', 'صنفاً');
+export const arReps = noun('مندوب', 'مندوبان', 'مناديب', 'مندوباً');
+export const arEmployees = noun('موظف', 'موظفان', 'موظفين', 'موظفاً');
+export const arBatches = noun('دفعة', 'دفعتان', 'دفعات', 'دفعة');

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { tafqit } from '../src/lib/tafqit';
-import { arDays, arInvoices } from '../src/lib/ar';
+import { arCustomers, arDays, arInvoices, arItems } from '../src/lib/ar';
+import { barcodeBits, isEan13, withCheck } from '../src/lib/barcode';
 import { isValidVatNo, zatcaQr } from '../src/lib/zatca';
 import { bestOrder, routeKm } from '../src/lib/route';
 import { ask, isOpenEnded } from '../src/lib/assistant';
@@ -32,6 +33,10 @@ describe('Arabic counting', () => {
     [402, '402 يوم'],
   ])('%i', (n, t) => expect(arDays(n)).toBe(t));
   it('counts invoices', () => expect(arInvoices(3)).toBe('3 فواتير'));
+  it('changes the dual after a preposition', () => {
+    expect([arItems(2), arItems(2, 'of')]).toEqual(['صنفان', 'صنفين']);
+    expect([arCustomers(2), arCustomers(2, 'of')]).toEqual(['عميلان', 'عميلين']);
+  });
 });
 describe('ZATCA helpers', () => {
   it('checks the VAT number shape', () => {
@@ -43,6 +48,24 @@ describe('ZATCA helpers', () => {
     const tags: number[] = [];
     for (let i = 0; i < b.length; i += 2 + b[i + 1]) tags.push(b[i]);
     expect(tags.slice(0, 5)).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+describe('barcodes', () => {
+  it('knows a valid retail number by its last digit', () => {
+    expect(withCheck('400638133393')).toBe('4006381333931');
+    expect([isEan13('4006381333931'), isEan13('4006381333932'), isEan13('0'), isEan13('')]).toEqual([true, false, false, false]);
+  });
+  it('draws EAN-13 in 95 bars and spaces between its guards', () => {
+    const bits = barcodeBits('4006381333931');
+    expect(bits).toHaveLength(95);
+    expect([bits.slice(0, 3), bits.slice(45, 50), bits.slice(-3)]).toEqual(['101', '01010', '101']);
+  });
+  it('draws any other code as Code 128, with its check symbol', () => {
+    // start, six signs, check and stop: eleven modules each, two more at the end
+    const bits = barcodeBits('HN-042');
+    expect(bits).toHaveLength(9 * 11 + 2);
+    expect([bits.slice(0, 11), bits.slice(-13)]).toEqual(['11010010000', '1100011101011']);
+    expect(barcodeBits('كود')).toBe(''); // a scanner cannot read Arabic letters, so nothing is drawn
   });
 });
 describe('route', () => {

@@ -2,7 +2,7 @@ import { arDays } from '../../lib/ar';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, CheckCircle2, Timer, Wand2 } from 'lucide-react';
-import type { PartyType, PayMethod } from '../../data/types';
+import type { Account, DB, PartyType, PayMethod } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import { ACC, autoAllocate, voucherLines, type VoucherInput } from '../../data/engine';
 import {
@@ -22,17 +22,26 @@ import {
 import { accountMap, balances, billsOut, custBalances, outstanding, repCash, suppBalances } from '../../lib/selectors';
 import { TODAY, addDays, daysFromToday, fmtDate, fmtDateShort, fmtHijri } from '../../lib/dates';
 import { money, money0 } from '../../lib/format';
+import { bankAccounts, openingCash } from '../../lib/accounts';
 import { r2 } from '../../lib/num';
 import { tafqit } from '../../lib/tafqit';
 import { hhmm } from '../sales/shared';
-import { CASH_ACCOUNTS, customerItems, JLines, METHOD, PARTY, PartyPicker, type PickItem } from './shared';
+import { customerItems, JLines, METHOD, PARTY, PartyPicker, type PickItem } from './shared';
 
 const KINDS: Record<'receipt' | 'payment', PartyType[]> = {
   receipt: ['customer', 'rep', 'other'],
   payment: ['supplier', 'expense', 'employee'],
 };
-const defAccount = (m: PayMethod, k: string) =>
-  m === 'cash' ? ACC.cash : m === 'mada' ? ACC.mada : m === 'cheque' && k === 'payment' ? ACC.bankNcb : ACC.bankRajhi;
+/** Where money goes by default: transfers to the bank customers pay into, cheques out of the first one. */
+const defAccount = (db: DB, m: PayMethod, k: string): string => {
+  if (m === 'cash') return ACC.cash;
+  if (m === 'mada') return ACC.mada;
+  const banks = bankAccounts(db).map(a => a.code);
+  return m !== 'cheque' || k !== 'payment' ? (banks.find(b => b === ACC.bankRajhi) ?? banks[0]) : banks[0];
+};
+/** What money can come in for besides sales: other income, the owners, and accounts that were added to those groups. */
+const NOT_OTHER = new Set<string>([ACC.sales, ACC.salesRet, ACC.salesDisc, ACC.retained]);
+const otherIncome = (a: Account) => (a.parent === '4' || a.parent === '3') && !NOT_OTHER.has(a.code);
 function Clock() {
   const [s, setS] = useState(0);
   useEffect(() => {
@@ -66,14 +75,15 @@ export default function VoucherEditor() {
   const [cur, setCur] = useState<'SAR' | 'USD'>('SAR'),
     [rate, setRate] = useState<number | ''>(3.75);
   const [method, setMethod] = useState<PayMethod>(kind === 'receipt' && !sp.get('ref') ? 'cash' : 'transfer'),
-    [acc, setAcc] = useState<string>(defAccount(method, kind));
+    [acc, setAcc] = useState<string>(defAccount(db, method, kind));
   const [auto, setAuto] = useState(!doc0),
     [man, setMan] = useState<Record<string, number>>(doc0 && docOut > 0 ? { [doc0]: docOut } : {});
   const [memo, setMemo] = useState(''),
     [ref, setRef] = useState(sp.get('ref') ?? ''),
     [chq, setChq] = useState({ no: '', bank: 'البنك الأهلي السعودي', due: addDays(TODAY, 7) });
   const [expAcc, setExpAcc] = useState<string>(ACC.fuel),
-    [vatInc, setVatInc] = useState(true),
+    // input tax is claimed only when the person says there is a tax invoice
+    [vatInc, setVatInc] = useState(false),
     [n, setN] = useState(0),
     [last, setLast] = useState<string | null>(null);
   const am = accountMap(db),
@@ -205,7 +215,7 @@ export default function VoucherEditor() {
     setCur('SAR');
     const m = k === 'receipt' ? 'cash' : 'transfer';
     setMethod(m);
-    setAcc(defAccount(m, k));
+    setAcc(defAccount(db, m, k));
   };
   const swP = (p: PartyType) => {
     setPt(p);
@@ -322,11 +332,7 @@ export default function VoucherEditor() {
                 <Field label="الحساب">
                   <Select className="!h-11" value={expAcc} onChange={e => setExpAcc(e.target.value)}>
                     {db.accounts
-                      .filter(
-                        a =>
-                          !a.isGroup &&
-                          (R ? a.code === ACC.otherInc || a.code === ACC.partner || a.code === ACC.capital : a.parent === '52'),
-                      )
+                      .filter(a => !a.isGroup && (R ? otherIncome(a) : a.parent === '52'))
                       .map(a => (
                         <option key={a.code} value={a.code}>
                           {a.code} - {a.name}
@@ -433,7 +439,7 @@ export default function VoucherEditor() {
                     key={m}
                     onClick={() => {
                       setMethod(m);
-                      setAcc(defAccount(m, kind));
+                      setAcc(defAccount(db, m, kind));
                     }}
                     className={cn(
                       'flex h-12 items-center justify-center gap-2 rounded-xl border text-sm font-medium',
@@ -449,17 +455,13 @@ export default function VoucherEditor() {
               {!(method === 'cheque' && R) && (
                 <Field label={R ? 'إلى حساب' : 'من حساب'}>
                   <Select value={acc} onChange={e => setAcc(e.target.value)}>
-                    {CASH_ACCOUNTS.filter(a =>
-                      method === 'cash'
-                        ? a === ACC.cash
-                        : method === 'mada'
-                          ? a === ACC.mada
-                          : a === ACC.bankNcb || a === ACC.bankRajhi,
-                    ).map(a => (
-                      <option key={a} value={a}>
-                        {am.get(a)!.name} ({money0(bal.get(a) ?? 0)})
-                      </option>
-                    ))}
+                    {(method === 'cash' ? [ACC.cash] : method === 'mada' ? [ACC.mada] : bankAccounts(db).map(a => a.code)).map(
+                      a => (
+                        <option key={a} value={a}>
+                          {am.get(a)!.name} ({money0(bal.get(a) ?? 0)})
+                        </option>
+                      ),
+                    )}
                   </Select>
                 </Field>
               )}
@@ -496,6 +498,11 @@ export default function VoucherEditor() {
               <div className="mt-3 flex items-center gap-2 rounded-xl bg-bad-bg px-3 py-2 text-xs text-bad">
                 <AlertTriangle className="h-4 w-4" />
                 رصيد الحساب لا يكفي
+                {db.mode === 'company' && !openingCash(db).size && (
+                  <button className="font-medium underline underline-offset-2" onClick={() => nav('/finance/banks?open=1')}>
+                    أدخل رصيد أول المدة
+                  </button>
+                )}
               </div>
             )}
           </Card>

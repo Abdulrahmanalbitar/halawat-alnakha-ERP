@@ -4,7 +4,19 @@ import { SlidersHorizontal } from 'lucide-react';
 import { useDB } from '../../data/store';
 import { landedCost } from '../../data/engine';
 import type { Shipment } from '../../data/types';
-import { Badge, Button, Card, CardHeader, DataTable, PageHeader, Segmented, Select, Stat } from '../../components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  DataTable,
+  Empty,
+  LinkButton,
+  PageHeader,
+  Segmented,
+  Select,
+  Stat,
+} from '../../components/ui';
 import { CsvButton, ProductCell } from '../../components/common';
 import { productMap } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
@@ -21,10 +33,30 @@ const BASIS = { value: 'القيمة', weight: 'الوزن', carton: 'العدد
 
 export default function LandedCost() {
   const db = useDB(),
+    [sp] = useSearchParams(),
+    base = db.shipments.find(s => s.id === sp.get('s')) ?? db.shipments.find(s => s.status !== 'delivered') ?? db.shipments[0];
+  if (base) return <Study key={base.id} base={base} />;
+  return (
+    <div>
+      <PageHeader
+        crumbs={['المشتريات', 'التكلفة الواصلة']}
+        title="التكلفة الواصلة"
+        sub="كم تكلف الكرتونة فعلاً عندما تصل المستودع"
+      />
+      <Card>
+        <Empty
+          title="لا توجد شحنات بعد"
+          sub="عند وصول أول شحنة تُوزع مصاريف النقل والجمارك والتأمين على الأصناف، وتظهر تكلفة كل كرتونة وهامشها. وإلى ذلك الوقت تدخل التكلفة مع استلام البضاعة"
+          action={<LinkButton href="#/inventory/receive">استلام بضاعة</LinkButton>}
+        />
+      </Card>
+    </div>
+  );
+}
+function Study({ base }: { base: Shipment }) {
+  const db = useDB(),
     pm = productMap(db);
-  const [sp, setSp] = useSearchParams();
-  const id = sp.get('s') ?? db.shipments.find(s => s.status !== 'delivered')!.id;
-  const base = db.shipments.find(s => s.id === id) ?? db.shipments[0];
+  const [, setSp] = useSearchParams();
   const [basis, setBasis] = useState<'mixed' | 'value' | 'weight' | 'carton'>('mixed');
   const [fr, setFr] = useState(0);
   const [rate, setRate] = useState(0);

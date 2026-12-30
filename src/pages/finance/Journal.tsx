@@ -242,6 +242,7 @@ export default function Journal() {
       />
       <DataTable
         rows={rows}
+        empty="لا توجد قيود في هذه الفترة"
         rowKey={j => j.id}
         onRow={j => setSp({ je: j.id })}
         pageSize={16}

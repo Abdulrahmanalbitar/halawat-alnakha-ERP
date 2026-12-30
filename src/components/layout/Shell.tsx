@@ -18,10 +18,11 @@ import {
 import { NAV, ALL_PAGES } from './nav';
 import { Logo, LogoMark } from '../brand';
 import { cn, Avatar, Badge } from '../ui';
-import { useStore, useDB } from '../../data/store';
-import { TODAY, fmtDate, fmtHijri, dayName } from '../../lib/dates';
-import { expiryRows, docExpiry } from '../../lib/selectors';
-import { arCount } from '../../lib/ar';
+import { backupDue, useStore, useDB } from '../../data/store';
+import { TODAY, fmtDate, fmtHijri, dayName, iso } from '../../lib/dates';
+import { expiryRows } from '../../lib/selectors';
+import { alerts } from '../../lib/alerts';
+import { ErrorBoundary } from './ErrorBoundary';
 
 const LARGE = '(min-width: 1024px)';
 /** True from the `lg` breakpoint up, where the sidebar is a fixed column instead of a drawer. */
@@ -142,8 +143,8 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
           <div className="mb-2.5 rounded-xl bg-canvas p-2.5 text-2xs">
             <div className="mb-1.5 font-semibold text-ink-2">حالة الربط</div>
             {[
-              ['زاتكا - فاتورة', true],
-              ['تتبع الشاحنات', true],
+              ['زاتكا - فاتورة', db.mode === 'demo'],
+              ['تتبع الشاحنات', db.mode === 'demo'],
               ['فسح والغذاء والدواء', false],
               ['حماية الأجور', false],
             ].map(([n, sim]) => (
@@ -157,10 +158,10 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
             ))}
           </div>
           <div className="flex items-center gap-2">
-            <Avatar text="سح" color="#3F1337" size={32} />
+            <Avatar text={db.me.avatar} color="#3F1337" size={32} />
             <div className="min-w-0 flex-1 leading-tight">
-              <div className="truncate text-sm font-semibold">سامر الحلبي</div>
-              <div className="text-2xs text-ink-3">المدير العام · مدير النظام</div>
+              <div className="truncate text-sm font-semibold">{db.me.name}</div>
+              <div className="text-2xs text-ink-3">{db.me.title}</div>
             </div>
           </div>
         </div>
@@ -169,85 +170,24 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
   );
 }
 
-const lots = (n: number) => arCount(n, ['دفعة واحدة', 'دفعتان', 'دفعات', 'دفعة']);
-
+const DOT = { bad: 'bg-bad', warn: 'bg-warn', ai: 'bg-ai', info: 'bg-info' } as const;
 function Notifications({ onClose }: { onClose: () => void }) {
-  const db = useDB();
-  const nav = useNavigate();
-  const items = useMemo(() => {
-    const out: { text: string; sub: string; tone: 'bad' | 'warn' | 'ai' | 'info'; to: string }[] = [];
-    const ex = expiryRows(db);
-    const expired = ex.filter(r => r.bucket === 'expired');
-    if (expired.length)
-      out.push({
-        text: `${lots(expired.length)} منتهية الصلاحية بانتظار قرار الإتلاف`,
-        sub: expired
-          .map(e => e.p.name)
-          .slice(0, 2)
-          .join('، '),
-        tone: 'bad',
-        to: '/inventory/expiry',
-      });
-    const d30 = ex.filter(r => r.bucket === 'd30');
-    if (d30.length)
-      out.push({
-        text: `${lots(d30.length)} قرب الانتهاء خلال 30 يوماً`,
-        sub: 'اقتراحات تصريف جاهزة',
-        tone: 'warn',
-        to: '/inventory/expiry',
-      });
-    const sh = db.shipments.find(s => s.id === 'SH-2026-029');
-    if (sh)
-      out.push({
-        text: 'الشحنة SH-2026-029 محتجزة في الحديثة',
-        sub: 'بانتظار نتيجة مختبر الغذاء والدواء',
-        tone: 'bad',
-        to: '/shipments/SH-2026-029',
-      });
-    const docs = db.compliance.filter(d => docExpiry(d).days <= 15).length;
-    if (docs)
-      out.push({
-        text: `${arCount(docs, ['وثيقة واحدة', 'وثيقتان', 'وثائق', 'وثيقة'])} منتهية أو قرب الانتهاء`,
-        sub: 'إقامات وتراخيص واستمارات',
-        tone: 'warn',
-        to: '/compliance',
-      });
-    const rej = db.invoices.filter(i => i.zatca.status === 'rejected').length;
-    if (rej)
-      out.push({
-        text: `${arCount(rej, ['فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة'])} بحاجة تصحيح مع زاتكا`,
-        sub: 'رُفضت وتحتاج إعادة إرسال',
-        tone: 'bad',
-        to: '/sales/invoices',
-      });
-    const pend = db.suggestions.filter(s => s.status === 'pending').length;
-    if (pend)
-      out.push({
-        text: `${arCount(pend, ['اقتراح واحد', 'اقتراحان', 'اقتراحات', 'اقتراحاً'])} من المساعد الذكي بانتظار اعتمادك`,
-        sub: 'شحنات، مخزون، تحصيل، مسارات',
-        tone: 'ai',
-        to: '/',
-      });
-    return out;
-  }, [db]);
+  const items = alerts(useDB()),
+    nav = useNavigate();
   return (
     <div className="z-30 rounded-2xl border border-line bg-white p-2 shadow-pop animate-fadeUp max-sm:fixed max-sm:inset-x-3 max-sm:top-[68px] sm:absolute sm:end-0 sm:top-11 sm:w-[360px]">
       <div className="px-2 py-1.5 text-sm font-semibold">التنبيهات</div>
-      {items.map((it, i) => (
+      {!items.length && <div className="px-2 py-6 text-center text-xs text-ink-3">لا يوجد ما يحتاج انتباهك الآن</div>}
+      {items.map(it => (
         <button
-          key={i}
+          key={it.key}
           onClick={() => {
             nav(it.to);
             onClose();
           }}
           className="flex w-full items-start gap-2.5 rounded-xl px-2 py-2 text-right hover:bg-canvas"
         >
-          <span
-            className={cn(
-              'mt-1 h-2 w-2 shrink-0 rounded-full',
-              it.tone === 'bad' ? 'bg-bad' : it.tone === 'warn' ? 'bg-warn' : it.tone === 'ai' ? 'bg-ai' : 'bg-info',
-            )}
-          />
+          <span className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', DOT[it.tone])} />
           <span className="min-w-0">
             <span className="block text-sm text-ink">{it.text}</span>
             <span className="block text-2xs text-ink-3">{it.sub}</span>
@@ -358,6 +298,32 @@ function Toasts() {
   );
 }
 
+/** Entries carry the day the page was opened, so a page left open overnight asks to be refreshed. */
+function NewDay() {
+  const [old, setOld] = useState(false);
+  useEffect(() => {
+    const check = () => setOld(iso(new Date()) !== TODAY),
+      t = setInterval(check, 60000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, []);
+  if (!old) return null;
+  return (
+    <div className="no-print flex flex-wrap items-center justify-center gap-3 bg-warn-bg px-3 py-2 text-xs font-medium text-warn">
+      بدأ يوم جديد. حدّث الصفحة حتى تُسجل العمليات بتاريخ اليوم.
+      <button className="rounded-full bg-warn px-3 py-1 text-white" onClick={() => location.reload()}>
+        تحديث
+      </button>
+    </div>
+  );
+}
+
+const DEMO = 'نسخة عرض · بيانات تجريبية',
+  OWN = 'بيانات الشركة · على هذا الجهاز فقط',
+  COPY = 'بيانات الشركة · خذ نسخة احتياطية';
 export function Shell({ children }: { children: ReactNode }) {
   const [cmd, setCmd] = useState(false);
   const [bell, setBell] = useState(false);
@@ -384,12 +350,20 @@ export function Shell({ children }: { children: ReactNode }) {
     setMenu(false);
     window.scrollTo(0, 0);
   }, [loc.pathname]);
-  const pending = useDB().suggestions.filter(s => s.status === 'pending').length;
+  const db = useDB(),
+    pending = db.suggestions.filter(s => s.status === 'pending').length,
+    own = db.mode === 'company',
+    due = useStore(backupDue),
+    state = due ? COPY : own ? OWN : DEMO,
+    urgent = alerts(db).some(a => a.tone === 'bad' || a.tone === 'warn');
+  useEffect(() => {
+    document.documentElement.dataset.mode = db.mode; // printed papers say which data they come from
+  }, [db.mode]);
   return (
-    <div className="flex min-h-screen bg-canvas">
+    <div className="flex min-h-screen bg-canvas print:block print:bg-white">
       <Sidebar collapsed={collapsed} open={menu} onClose={() => setMenu(false)} />
       {menu && <div className="fixed inset-0 z-40 bg-plum-900/30 backdrop-blur-[2px] lg:hidden" onClick={() => setMenu(false)} />}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col print:block">
         <header className="no-print sticky top-0 z-20 flex h-16 items-center gap-1.5 border-b border-line bg-white/85 px-3 backdrop-blur sm:gap-3 sm:px-5">
           <button
             onClick={() => setMenu(true)}
@@ -429,9 +403,11 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
             <div className="text-2xs text-ink-3">{fmtHijri(TODAY)}</div>
           </div>
-          <Badge tone="info" dot className="hidden lg:inline-flex">
-            نسخة عرض · بيانات تجريبية
-          </Badge>
+          <button className="hidden lg:block" onClick={() => nav('/settings?tab=data')} title="البيانات المفتوحة الآن">
+            <Badge tone={due ? 'warn' : own ? 'ok' : 'info'} dot>
+              {state}
+            </Badge>
+          </button>
           <button
             onClick={() => nav('/assistant')}
             className="flex h-9 items-center gap-1.5 rounded-full bg-ai-bg px-3 text-sm font-medium text-ai hover:bg-ai/15"
@@ -447,7 +423,7 @@ export function Shell({ children }: { children: ReactNode }) {
               aria-label="التنبيهات"
             >
               <Bell className="h-[18px] w-[18px]" />
-              <span className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-bad ring-2 ring-white" />
+              {urgent && <span className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-bad ring-2 ring-white" />}
             </button>
             {bell && <Notifications onClose={() => setBell(false)} />}
           </div>
@@ -464,10 +440,13 @@ export function Shell({ children }: { children: ReactNode }) {
                 {[
                   ['سند قبض', '/finance/vouchers/new?kind=receipt'],
                   ['سند صرف', '/finance/vouchers/new?kind=payment'],
-                  ['فاتورة مبيعات (نقطة البيع)', '/sales/pos'],
-                  ['قيد يومية', '/finance/journal?new=1'],
-                  ['أمر شراء', '/purchasing/orders?new=1'],
+                  ['فاتورة مبيعات', '/sales/invoices?new=1'],
+                  ['بيع سريع (نقطة البيع)', '/sales/pos'],
+                  ['استلام بضاعة', '/inventory/receive'],
+                  ['زيارة أو متابعة', '/distribution/visits?new=1'],
                   ['عميل جديد', '/customers?new=1'],
+                  ['أمر شراء', '/purchasing/orders?new=1'],
+                  ['قيد يومية', '/finance/journal?new=1'],
                 ].map(([l, to]) => (
                   <button
                     key={to}
@@ -484,10 +463,19 @@ export function Shell({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
-        <div className="no-print bg-info-bg px-3 py-1 text-center text-2xs font-medium text-info lg:hidden">
-          نسخة عرض · بيانات تجريبية
-        </div>
-        <main className="min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-5">{children}</main>
+        <button
+          onClick={() => nav('/settings?tab=data')}
+          className={cn(
+            'no-print px-3 py-1 text-center text-2xs font-medium lg:hidden',
+            due ? 'bg-warn-bg text-warn' : own ? 'bg-ok-bg text-ok' : 'bg-info-bg text-info',
+          )}
+        >
+          {state}
+        </button>
+        <NewDay />
+        <main className="min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-5">
+          <ErrorBoundary key={`${db.mode}${loc.pathname}`}>{children}</ErrorBoundary>
+        </main>
       </div>
       <CommandPalette open={cmd} onClose={() => setCmd(false)} />
       <Toasts />

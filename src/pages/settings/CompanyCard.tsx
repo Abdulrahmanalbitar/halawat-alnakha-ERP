@@ -1,0 +1,128 @@
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Pencil } from 'lucide-react';
+import { useAct, useDB } from '../../data/store';
+import { CITIES } from '../../data/geo/cities';
+import { Badge, Button, Card, Field, Input, KV, Modal, NumberInput, Select, Textarea } from '../../components/ui';
+import { Logo } from '../../components/brand';
+import { isValidVatNo } from '../../lib/zatca';
+import { normalizeDigits } from '../../lib/num';
+
+/** The details that appear on every invoice and voucher. The demo shows templates; the company fills in its own. */
+export function CompanyCard() {
+  const db = useDB(),
+    c = db.company,
+    own = db.mode === 'company',
+    [params, setParams] = useSearchParams(),
+    setEdit = (on: boolean) => setParams({ tab: 'company', ...(on && { edit: '1' }) }, { replace: true });
+  const show = (x: string) => (x ? <span className="num">{x}</span> : <span className="text-warn">غير مكتوب</span>);
+  return (
+    <Card className="max-w-2xl">
+      <div className="mb-4 flex items-center justify-between gap-3 border-b border-line pb-4">
+        <Logo />
+        {own ? (
+          <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEdit(true)}>
+            تعديل
+          </Button>
+        ) : (
+          <Badge tone="info">بيانات وهمية</Badge>
+        )}
+      </div>
+      <div className="divide-y divide-line">
+        <KV k="الاسم" v={c.name} />
+        <KV k="الاسم بالإنجليزي" v={show(c.nameEn)} />
+        <KV k="الرقم الضريبي" v={show(c.vatNo)} />
+        <KV k="السجل التجاري" v={show(c.crNo)} />
+        <KV k="العنوان" v={[c.address, c.city].filter(Boolean).join('، ')} />
+        <KV k="الهاتف" v={show(c.phone)} />
+        <KV k="البريد" v={show(c.email)} />
+        <KV k="العملة الأساسية" v="ريال سعودي" />
+        <KV k="سعر صرف الدولار" v={c.usdRate} />
+        <KV k="السنة المالية" v="تبدأ 1 يناير" />
+      </div>
+      {own && params.get('edit') && <CompanyForm onClose={() => setEdit(false)} />}
+    </Card>
+  );
+}
+
+export function CompanyForm({ onClose }: { onClose: () => void }) {
+  const db = useDB(),
+    act = useAct(),
+    [c, setC] = useState(db.company),
+    [me, setMe] = useState({ name: db.me.name, title: db.me.title });
+  const text = (k: 'name' | 'nameEn' | 'vatNo' | 'crNo' | 'address' | 'phone' | 'email', digits = false) => ({
+      value: c[k],
+      onChange: (e: { target: { value: string } }) =>
+        setC({ ...c, [k]: digits ? normalizeDigits(e.target.value) : e.target.value }),
+    }),
+    vatBad = !!c.vatNo && !isValidVatNo(c.vatNo);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="بيانات الشركة"
+      sub="تظهر في الفواتير والسندات والتقارير"
+      width={640}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button
+            variant="primary"
+            disabled={!c.name.trim() || !me.name.trim() || vatBad}
+            onClick={() => act('companySave', { company: c, me }).ok && onClose()}
+          >
+            حفظ
+          </Button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="اسم الشركة">
+          <Input {...text('name')} />
+        </Field>
+        <Field label="الاسم بالإنجليزي">
+          <Input dir="ltr" {...text('nameEn')} />
+        </Field>
+        <Field label="الرقم الضريبي" error={vatBad ? '15 رقماً، يبدأ بـ 3 وينتهي بـ 3' : undefined}>
+          <Input dir="ltr" inputMode="numeric" {...text('vatNo', true)} />
+        </Field>
+        <Field label="السجل التجاري">
+          <Input dir="ltr" inputMode="numeric" {...text('crNo', true)} />
+        </Field>
+        <Field label="العنوان">
+          <Input {...text('address')} />
+        </Field>
+        <Field label="المدينة">
+          <Select value={c.city} onChange={e => setC({ ...c, city: e.target.value })}>
+            {[...new Set([...Object.keys(CITIES), c.city])].map(x => (
+              <option key={x}>{x}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="الهاتف">
+          <Input dir="ltr" {...text('phone', true)} />
+        </Field>
+        <Field label="البريد">
+          <Input dir="ltr" type="email" {...text('email')} />
+        </Field>
+        <Field label="سعر صرف الدولار">
+          <NumberInput value={c.usdRate} onValue={v => setC({ ...c, usdRate: v || 3.75 })} />
+        </Field>
+        <Field label="ملاحظة أسفل الفاتورة" className="sm:col-span-2">
+          <Textarea
+            rows={2}
+            value={c.invoiceNote ?? ''}
+            placeholder="مثال: تُقبل المرتجعات خلال 7 أيام بحالتها الأصلية. رقم الآيبان للتحويل"
+            onChange={e => setC({ ...c, invoiceNote: e.target.value })}
+          />
+        </Field>
+        <Field label="اسمك" hint="يُكتب مع كل عملية تدخلها">
+          <Input value={me.name} onChange={e => setMe({ ...me, name: e.target.value })} />
+        </Field>
+        <Field label="صفتك في الشركة">
+          <Input value={me.title} onChange={e => setMe({ ...me, title: e.target.value })} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}

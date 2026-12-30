@@ -3,12 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import type { Invoice } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
-import { Badge, Button, Card, DataTable, PageHeader, Segmented, Stat, type Column } from '../../components/ui';
+import { Badge, Button, Card, DataTable, Empty, PageHeader, Segmented, Stat, type Column } from '../../components/ui';
 import { CsvButton } from '../../components/common';
 import { PAY_STATE, customerMap, outstanding, payState, repMap } from '../../lib/selectors';
 import { TODAY, addDays, fmtDateShort } from '../../lib/dates';
 import { compact, money, num, pct } from '../../lib/format';
-import { CHANNEL, PAYMENT, ZATCA } from './shared';
+import { sumBy } from '../../lib/num';
+import { CHANNEL, PAYMENT, ZATCA, zatcaOf } from './shared';
 import { InvoiceEditor } from './InvoiceEditor';
 
 export default function Invoices() {
@@ -17,7 +18,8 @@ export default function Invoices() {
     nav = useNavigate(),
     cm = customerMap(db),
     rm = repMap(db),
-    out = outstanding(db);
+    out = outstanding(db),
+    linked = db.mode === 'demo';
   const [sp, setSp] = useSearchParams();
   const [z, setZ] = useState<'all' | 'issue' | 'standard' | 'simplified'>('all');
   const [p, setP] = useState<'all' | 'overdue' | 'open'>('all');
@@ -37,8 +39,11 @@ export default function Invoices() {
       (z === 'all' || (z === 'issue' ? issues.includes(i) : i.kind === z)) &&
       (p === 'all' || (p === 'overdue' ? payState(db, i) === 'overdue' : (out.get(i.id) ?? 0) > 0.01)),
   );
-  const net = base.reduce((s, i) => s + i.net, 0),
-    cost = base.reduce((s, i) => s + i.cost, 0);
+  // Old balances are owed money, not sales of this period
+  const sales = base.filter(i => !i.opening),
+    net = sumBy(sales, i => i.net),
+    cost = sumBy(sales, i => i.cost),
+    owed = (list: Invoice[]) => sumBy(list, i => Math.max(0, out.get(i.id) ?? 0));
   const cols: Column<Invoice>[] = [
     { key: 'id', header: 'الفاتورة', cell: i => <span className="num font-semibold">{i.id}</span>, sort: i => i.id },
     {
@@ -46,7 +51,7 @@ export default function Invoices() {
       header: 'التاريخ',
       cell: i => (
         <span>
-          {fmtDateShort(i.date)} <span className="num text-2xs text-ink-4">{i.time}</span>
+          {fmtDateShort(i.date)} {!i.opening && <span className="num text-2xs text-ink-4">{i.time}</span>}
         </span>
       ),
       sort: i => i.date + i.time,
@@ -57,7 +62,9 @@ export default function Invoices() {
       cell: i => (
         <div>
           <div className="font-medium">{cm.get(i.customerId)?.name}</div>
-          <div className="text-2xs text-ink-3">{i.kind === 'standard' ? 'ضريبية B2B' : 'مبسطة B2C'}</div>
+          <div className="text-2xs text-ink-3">
+            {i.opening ? 'رصيد فاتورة قديمة' : i.kind === 'standard' ? 'ضريبية B2B' : 'مبسطة B2C'}
+          </div>
         </div>
       ),
       sort: i => cm.get(i.customerId)?.name ?? '',
@@ -66,7 +73,7 @@ export default function Invoices() {
       key: 'ch',
       header: 'القناة',
       hideSm: true,
-      cell: i => <span className="text-ink-3">{i.repId ? rm.get(i.repId)?.name : CHANNEL[i.channel]}</span>,
+      cell: i => <span className="text-ink-3">{i.opening ? '—' : i.repId ? rm.get(i.repId)?.name : CHANNEL[i.channel]}</span>,
     },
     {
       key: 'pm',
@@ -81,7 +88,14 @@ export default function Invoices() {
         );
       },
     },
-    { key: 'n', header: 'الصافي', align: 'end', cell: i => money(i.net), sort: i => i.net, hideSm: true },
+    {
+      key: 'n',
+      header: 'الصافي',
+      align: 'end',
+      cell: i => (i.opening ? <span className="text-ink-4">—</span> : money(i.net)),
+      sort: i => i.net,
+      hideSm: true,
+    },
     { key: 't', header: 'الإجمالي', align: 'end', cell: i => <b>{money(i.total)}</b>, sort: i => i.total },
     {
       key: 'o',
@@ -97,8 +111,8 @@ export default function Invoices() {
       key: 'z',
       header: 'زاتكا',
       cell: i => (
-        <Badge tone={ZATCA[i.zatca.status].tone} dot>
-          {ZATCA[i.zatca.status].label}
+        <Badge tone={zatcaOf(i).tone} dot>
+          {zatcaOf(i).label}
         </Badge>
       ),
     },
@@ -107,8 +121,12 @@ export default function Invoices() {
     <div>
       <PageHeader
         crumbs={['المبيعات', 'الفواتير']}
-        title="الفواتير وزاتكا"
-        sub="فواتير المرحلة الثانية: اعتماد فوري للضريبية وإبلاغ خلال 24 ساعة للمبسطة"
+        title={linked ? 'الفواتير وزاتكا' : 'الفواتير'}
+        sub={
+          linked
+            ? 'فواتير المرحلة الثانية: اعتماد فوري للضريبية وإبلاغ خلال 24 ساعة للمبسطة'
+            : 'نسخ داخلية إلى أن يُفعّل الربط مع زاتكا، والمبيعات والذمم والمخزون تُحسب منها'
+        }
         actions={
           <>
             <CsvButton
@@ -125,7 +143,7 @@ export default function Invoices() {
                   i.vat,
                   i.total,
                   out.get(i.id) ?? 0,
-                  ZATCA[i.zatca.status].label,
+                  zatcaOf(i).label,
                 ])
               }
             />
@@ -136,18 +154,16 @@ export default function Invoices() {
         }
       />
       <Card className="mb-4 grid grid-cols-2 gap-6 md:grid-cols-6">
-        <Stat label="فواتير الفترة" value={num(base.length)} />
+        <Stat label="فواتير الفترة" value={num(sales.length)} />
         <Stat label="صافي المبيعات" value={compact(net)} unit="ر.س" />
-        <Stat label="الضريبة" value={compact(base.reduce((s, i) => s + i.vat, 0))} unit="ر.س" />
+        <Stat label="الضريبة" value={compact(sumBy(sales, i => i.vat))} unit="ر.س" />
         <Stat label="هامش الربح" value={pct(net ? 1 - cost / net : 0)} />
-        <Stat label="غير محصّل" value={compact(base.reduce((s, i) => s + Math.max(0, out.get(i.id) ?? 0), 0))} unit="ر.س" />
-        <Stat
-          label="قبول زاتكا"
-          value={pct(
-            1 - base.filter(i => i.zatca.status === 'rejected' || i.zatca.status === 'pending').length / Math.max(1, base.length),
-            1,
-          )}
-        />
+        <Stat label="غير محصّل" value={compact(owed(base))} unit="ر.س" />
+        {linked ? (
+          <Stat label="قبول زاتكا" value={pct(1 - sales.filter(i => issues.includes(i)).length / Math.max(1, sales.length), 1)} />
+        ) : (
+          <Stat label="متأخر السداد" value={compact(owed(base.filter(i => payState(db, i) === 'overdue')))} unit="ر.س" />
+        )}
       </Card>
       {issues.length > 0 && (
         <div className="mb-4 space-y-2 rounded-2xl border border-bad/20 bg-bad-bg/60 p-3">
@@ -183,6 +199,13 @@ export default function Invoices() {
         pageSize={14}
         search={i => `${i.id} ${cm.get(i.customerId)?.name}`}
         searchPlaceholder="رقم الفاتورة أو العميل..."
+        empty={
+          db.invoices.length ? (
+            'لا توجد فواتير بهذه الشروط، غيّر المدة أو الفلتر'
+          ) : (
+            <Empty title="لا توجد فواتير بعد" sub="أول فاتورة تخصم من المخزون وتسجل القيد وتظهر هنا" />
+          )
+        }
         toolbar={
           <>
             <Segmented
@@ -193,7 +216,7 @@ export default function Invoices() {
                 { value: 'all', label: 'كل الأنواع' },
                 { value: 'standard', label: 'ضريبية' },
                 { value: 'simplified', label: 'مبسطة' },
-                { value: 'issue', label: `مشاكل زاتكا (${issues.length})` },
+                ...(linked ? [{ value: 'issue' as const, label: `مشاكل زاتكا (${issues.length})` }] : []),
               ]}
             />
             <Segmented

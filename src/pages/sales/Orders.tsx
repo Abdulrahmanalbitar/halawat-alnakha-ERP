@@ -68,7 +68,13 @@ export default function Orders() {
         ]}
       />
       {tab === 'quotes' ? (
-        <DataTable rows={db.quotes} columns={cols} rowKey={q => q.id} search={q => `${q.id} ${cm.get(q.customerId)?.name}`} />
+        <DataTable
+          empty="لا توجد عروض أسعار بعد"
+          rows={db.quotes}
+          columns={cols}
+          rowKey={q => q.id}
+          search={q => `${q.id} ${cm.get(q.customerId)?.name}`}
+        />
       ) : (
         <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
           {COLS.map(c => {

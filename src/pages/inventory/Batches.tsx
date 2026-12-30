@@ -5,6 +5,7 @@ import { useDB } from '../../data/store';
 import { Badge, Card, DataTable, PageHeader, Segmented, Stat, type Column } from '../../components/ui';
 import { BATCH_STATUS, CsvButton, ExpiryCell, ProductCell } from '../../components/common';
 import { expiryInfo, productMap } from '../../lib/selectors';
+import { batchOrigin } from '../../lib/stock';
 import { TODAY, fmtDate } from '../../lib/dates';
 import { compact, money, num } from '../../lib/format';
 import { BatchDrawer } from './BatchDrawer';
@@ -26,9 +27,9 @@ export default function Batches() {
     { key: 'p', header: 'الصنف', cell: b => <ProductCell p={pm.get(b.productId)!} />, sort: b => pm.get(b.productId)!.name },
     {
       key: 'sh',
-      header: 'الشحنة',
+      header: 'المصدر',
       hideSm: true,
-      cell: b => <span className="num text-xs text-ink-3">{b.shipmentId}</span>,
+      cell: b => <span className="num text-xs text-ink-3">{batchOrigin(b.shipmentId).label}</span>,
       sort: b => b.shipmentId,
     },
     { key: 'rec', header: 'الاستلام', hideSm: true, cell: b => fmtDate(b.receivedDate), sort: b => b.receivedDate },
@@ -76,7 +77,7 @@ export default function Batches() {
                 b.lot,
                 pm.get(b.productId)!.name,
                 b.shipmentId,
-                b.productionDate,
+                b.productionUnknown ? '' : b.productionDate,
                 b.expiryDate,
                 b.location,
                 b.qty,
@@ -98,6 +99,7 @@ export default function Batches() {
       <DataTable
         rows={rows}
         columns={cols}
+        empty="لا توجد دفعات في هذه القائمة"
         rowKey={b => b.id}
         onRow={b => setSp({ lot: b.lot })}
         pageSize={14}

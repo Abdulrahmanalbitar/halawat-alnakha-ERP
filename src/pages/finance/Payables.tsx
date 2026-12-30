@@ -1,4 +1,3 @@
-import { arDays } from '../../lib/ar';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarClock, Plus } from 'lucide-react';
@@ -24,13 +23,15 @@ import { CsvButton } from '../../components/common';
 import { balances, billsOut, suppBalances, supplierMap } from '../../lib/selectors';
 import { TODAY, addDays, daysFromToday, diffDays, fmtDate, fmtDateShort } from '../../lib/dates';
 import { compact, money } from '../../lib/format';
-import { r2 } from '../../lib/num';
+import { arDays } from '../../lib/ar';
+import { bankAccounts } from '../../lib/accounts';
+import { r2, sumBy } from '../../lib/num';
 
 function AddBill({ onClose }: { onClose: () => void }) {
   const db = useDB(),
     act = useAct(),
     svc = db.suppliers.filter(s => s.kind !== 'goods' && s.kind !== 'customs');
-  const [sid, setSid] = useState(svc[0].id),
+  const [sid, setSid] = useState(svc[0]?.id ?? ''),
     [ref, setRef] = useState(''),
     [desc, setDesc] = useState(''),
     [acc, setAcc] = useState<string>(ACC.utilities),
@@ -43,7 +44,7 @@ function AddBill({ onClose }: { onClose: () => void }) {
       open
       onClose={onClose}
       title="فاتورة مورد"
-      sub="للخدمات والمصاريف. فواتير البضاعة والشحن تأتي من ملف الشحنة"
+      sub="للخدمات والمصاريف. فواتير البضاعة تُسجل عند استلامها أو من ملف الشحنة"
       width={520}
       footer={
         <>
@@ -53,7 +54,7 @@ function AddBill({ onClose }: { onClose: () => void }) {
           <Button onClick={onClose}>إلغاء</Button>
           <Button
             variant="primary"
-            disabled={!amt || !ref.trim() || !desc.trim()}
+            disabled={!sid || !amt || !ref.trim() || !desc.trim()}
             onClick={() => {
               const r = act('billAdd', {
                 supplierId: sid,
@@ -78,6 +79,7 @@ function AddBill({ onClose }: { onClose: () => void }) {
       <div className="grid grid-cols-2 gap-3">
         <Field label="المورد" className="col-span-2">
           <Select value={sid} onChange={e => setSid(e.target.value)}>
+            {!svc.length && <option value="">أضف مورد خدمات أولاً من صفحة الموردين</option>}
             {svc.map(s => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -150,7 +152,7 @@ export default function Payables() {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6),
     bk = balances(db),
-    cash = (bk.get(ACC.bankNcb) ?? 0) + (bk.get(ACC.bankRajhi) ?? 0) + (bk.get(ACC.cash) ?? 0);
+    cash = sumBy([ACC.cash, ...bankAccounts(db).map(a => a.code)], a => bk.get(a) ?? 0);
   return (
     <div>
       <PageHeader
@@ -180,7 +182,11 @@ export default function Payables() {
           <Stat label="إجمالي المستحق" value={compact(total)} unit="ر.س" />
           <Stat label="متأخر علينا" value={compact(late)} unit="ر.س" />
           <Stat label="خلال 7 أيام" value={compact(week)} unit="ر.س" />
-          <Stat label="السيولة تغطي" value={`${(cash / Math.max(1, week)).toFixed(1)}×`} hint="مستحقات الأسبوع" />
+          <Stat
+            label="السيولة تغطي"
+            value={week > 0 ? `${(cash / week).toFixed(1)}×` : '—'}
+            hint={week > 0 ? 'مستحقات الأسبوع' : 'لا مستحقات هذا الأسبوع'}
+          />
         </Card>
         <Card>
           <CardHeader title="جدول الدفعات القادمة" icon={<CalendarClock className="h-4 w-4" />} />
@@ -193,6 +199,7 @@ export default function Payables() {
       </div>
       <DataTable
         rows={rows}
+        empty="لا توجد فواتير موردين هنا"
         rowKey={b => b.id}
         pageSize={15}
         search={b => `${b.id} ${b.ref} ${b.desc} ${sm.get(b.supplierId)?.name}`}
