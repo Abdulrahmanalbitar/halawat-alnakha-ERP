@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarClock, Plus } from 'lucide-react';
 import { useAct, useDB } from '../../data/store';
-import { ACC } from '../../data/engine';
+import { ACC, openAdvances } from '../../data/engine';
+import type { Supplier } from '../../data/types';
 import {
   Badge,
   Button,
@@ -21,18 +22,20 @@ import {
 import { BarChart, HBars } from '../../components/charts';
 import { CsvButton } from '../../components/common';
 import { balances, billsOut, suppBalances, supplierMap } from '../../lib/selectors';
-import { TODAY, addDays, daysFromToday, diffDays, fmtDate, fmtDateShort } from '../../lib/dates';
+import { TODAY, addDays, fmtDate, fmtDateShort } from '../../lib/dates';
 import { compact, money } from '../../lib/format';
-import { arDays } from '../../lib/ar';
 import { bankAccounts } from '../../lib/accounts';
 import { r2, sumBy } from '../../lib/num';
+import { SupplierPick } from '../purchasing/SupplierPick';
+import { BillDrawer, billState } from './BillDrawer';
 
 function AddBill({ onClose }: { onClose: () => void }) {
   const db = useDB(),
     act = useAct(),
-    svc = db.suppliers.filter(s => s.kind !== 'goods' && s.kind !== 'customs');
-  const [sid, setSid] = useState(svc[0]?.id ?? ''),
+    service = (s: Supplier) => s.kind !== 'goods' && s.kind !== 'customs';
+  const [sid, setSid] = useState(db.suppliers.find(service)?.id ?? ''),
     [ref, setRef] = useState(''),
+    [date, setDate] = useState(TODAY),
     [desc, setDesc] = useState(''),
     [acc, setAcc] = useState<string>(ACC.utilities),
     [amt, setAmt] = useState<number | ''>(''),
@@ -44,7 +47,7 @@ function AddBill({ onClose }: { onClose: () => void }) {
       open
       onClose={onClose}
       title="فاتورة مورد"
-      sub="للخدمات والمصاريف. فواتير البضاعة تُسجل عند استلامها أو من ملف الشحنة"
+      sub="للخدمات والمصاريف العامة. فواتير البضاعة والنقل والجمارك تُسجَّل من ملف الشحنة، أو عند الاستلام المباشر"
       width={520}
       footer={
         <>
@@ -58,8 +61,8 @@ function AddBill({ onClose }: { onClose: () => void }) {
             onClick={() => {
               const r = act('billAdd', {
                 supplierId: sid,
-                date: TODAY,
-                dueDate: due,
+                date,
+                dueDate: due < date ? date : due,
                 ref,
                 desc,
                 amount: Number(amt),
@@ -78,17 +81,20 @@ function AddBill({ onClose }: { onClose: () => void }) {
     >
       <div className="grid grid-cols-2 gap-3">
         <Field label="المورد" className="col-span-2">
-          <Select value={sid} onChange={e => setSid(e.target.value)}>
-            {!svc.length && <option value="">أضف مورد خدمات أولاً من صفحة الموردين</option>}
-            {svc.map(s => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
+          <SupplierPick
+            kind="services"
+            from={service}
+            empty="اختر مزود الخدمة..."
+            add="مزود خدمة جديد"
+            value={sid}
+            onChange={setSid}
+          />
         </Field>
-        <Field label="رقم فاتورته">
-          <Input dir="ltr" value={ref} onChange={e => setRef(e.target.value)} />
+        <Field label="رقم فاتورته" className="col-span-2">
+          <Input dir="ltr" className="text-right" value={ref} onChange={e => setRef(e.target.value)} />
+        </Field>
+        <Field label="تاريخ الفاتورة">
+          <Input type="date" max={TODAY} value={date} onChange={e => setDate(e.target.value || TODAY)} />
         </Field>
         <Field label="الاستحقاق">
           <Input type="date" value={due} onChange={e => setDue(e.target.value)} />
@@ -130,7 +136,8 @@ export default function Payables() {
     sm = supplierMap(db),
     out = billsOut(db);
   const [f, setF] = useState<'open' | 'week' | 'all'>('open'),
-    [add, setAdd] = useState(false);
+    [add, setAdd] = useState(false),
+    [openId, setOpenId] = useState<string>();
   const open = useMemo(() => db.bills.filter(b => (out.get(b.id) ?? 0) > 0.01), [db, out]);
   const total = open.reduce((s, b) => s + out.get(b.id)!, 0),
     late = open.filter(b => b.dueDate < TODAY).reduce((s, b) => s + out.get(b.id)!, 0),
@@ -151,6 +158,7 @@ export default function Payables() {
       .filter(([, v]) => v > 1)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6),
+    ahead = db.suppliers.map(s => ({ s, sum: r2(sumBy(openAdvances(db, s.id), v => v.unallocated)) })).filter(x => x.sum > 0.01),
     bk = balances(db),
     cash = sumBy([ACC.cash, ...bankAccounts(db).map(a => a.code)], a => bk.get(a) ?? 0);
   return (
@@ -187,6 +195,18 @@ export default function Payables() {
             value={week > 0 ? `${(cash / week).toFixed(1)}×` : '—'}
             hint={week > 0 ? 'مستحقات الأسبوع' : 'لا مستحقات هذا الأسبوع'}
           />
+          {ahead.length > 0 && (
+            <div className="col-span-2 rounded-xl bg-canvas p-3 text-xs leading-5">
+              <div className="font-semibold">دفعات مقدمة لم تُخصم بعد</div>
+              {ahead.map(x => (
+                <div key={x.s.id} className="mt-0.5 flex justify-between gap-3 text-ink-2">
+                  <span className="truncate">{x.s.name}</span>
+                  <b className="tabular-nums">{money(x.sum)}</b>
+                </div>
+              ))}
+              <div className="mt-1 text-2xs text-ink-3">تُخصم عند انطلاق الشحنة، أو من الفاتورة نفسها</div>
+            </div>
+          )}
         </Card>
         <Card>
           <CardHeader title="جدول الدفعات القادمة" icon={<CalendarClock className="h-4 w-4" />} />
@@ -201,6 +221,7 @@ export default function Payables() {
         rows={rows}
         empty="لا توجد فواتير موردين هنا"
         rowKey={b => b.id}
+        onRow={b => setOpenId(b.id)}
         pageSize={15}
         search={b => `${b.id} ${b.ref} ${b.desc} ${sm.get(b.supplierId)?.name}`}
         toolbar={
@@ -242,16 +263,13 @@ export default function Payables() {
             key: 'u',
             header: 'الاستحقاق',
             cell: b => {
-              const d = daysFromToday(b.dueDate),
-                o = (out.get(b.id) ?? 0) > 0.01;
+              const [tone, label] = billState(b, out.get(b.id) ?? 0);
               return (
                 <span>
                   {fmtDate(b.dueDate)}
-                  {o && (
-                    <Badge className="ms-2" tone={d < 0 ? 'bad' : d <= 7 ? 'gold' : 'neutral'}>
-                      {d < 0 ? `متأخرة ${arDays(diffDays(TODAY, b.dueDate))}` : d === 0 ? 'اليوم' : `بعد ${arDays(d)}`}
-                    </Badge>
-                  )}
+                  <Badge className="ms-2" tone={tone}>
+                    {label}
+                  </Badge>
                 </span>
               );
             },
@@ -284,19 +302,19 @@ export default function Payables() {
                 <Button
                   size="sm"
                   variant="soft"
-                  onClick={() => nav(`/finance/vouchers/new?kind=payment&party=${b.supplierId}&doc=${b.id}`)}
+                  onClick={e => {
+                    e.stopPropagation();
+                    nav(`/finance/vouchers/new?kind=payment&party=${b.supplierId}&doc=${b.id}`);
+                  }}
                 >
                   سداد
                 </Button>
-              ) : (
-                <Badge tone="ok" dot>
-                  مسددة
-                </Badge>
-              ),
+              ) : null,
           },
         ]}
       />
       {add && <AddBill onClose={() => setAdd(false)} />}
+      {openId && <BillDrawer id={openId} onClose={() => setOpenId(undefined)} />}
     </div>
   );
 }

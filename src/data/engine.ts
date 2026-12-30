@@ -13,6 +13,8 @@ import type {
   PayMethod,
   PartyType,
   Shipment,
+  ShipCount,
+  CostLine,
   CommissionRun,
   Product,
   Customer,
@@ -327,7 +329,7 @@ export function billOutstanding(db: DB) {
     if (v.status === 'posted' && v.kind === 'payment')
       for (const a of v.allocations) paid.set(a.docId, (paid.get(a.docId) ?? 0) + a.amount);
   const out = new Map<string, number>();
-  for (const b of db.bills) out.set(b.id, r2(b.amount + b.vat - (paid.get(b.id) ?? 0)));
+  for (const b of db.bills) out.set(b.id, b.cancelled ? 0 : r2(b.amount + b.vat - (b.credited ?? 0) - (paid.get(b.id) ?? 0)));
   return out;
 }
 
@@ -470,6 +472,7 @@ export function cancelVoucher(db: DB, id: string, reason: string, date = TODAY, 
     const paid = db.journal.find(j => j.status === 'posted' && j.source.kind === 'adjustment' && j.source.ref === v.id);
     if (paid) reverseJE(db, paid.id, date, reason);
   }
+  for (const a of v.allocations) if (a.jeId) reverseJE(db, a.jeId, date, reason);
   if (v.jeId) reverseJE(db, v.jeId, date, reason);
   v.status = 'cancelled';
   v.cancelReason = reason;
@@ -489,6 +492,61 @@ export function clearCheque(db: DB, id: string, date: string, bank = ACC.bankNcb
     ],
   });
   v.chequeStatus = 'cleared';
+}
+
+/** Payments to a supplier that no bill has used up yet, oldest first. */
+export const openAdvances = (db: DB, supplierId: string) =>
+  db.vouchers.filter(
+    v =>
+      v.kind === 'payment' &&
+      v.status === 'posted' &&
+      v.partyType === 'supplier' &&
+      v.partyId === supplierId &&
+      v.unallocated > 0,
+  );
+/** Takes money that a supplier was paid ahead of time off one of his bills. */
+export function applyAdvance(db: DB, billId: string, amount: number, date = TODAY, user = db.me.name) {
+  const bill = db.bills.find(b => b.id === billId);
+  if (!bill) throw new PostingError('الفاتورة غير موجودة');
+  const have = openAdvances(db, bill.supplierId);
+  if (amount - sumBy(have, v => v.unallocated) > 0.005) throw new PostingError('الدفعات المقدمة لهذا المورد أقل من المبلغ');
+  if (amount - (billOutstanding(db).get(billId) ?? 0) > 0.005) throw new PostingError('المبلغ أكبر من المتبقي على الفاتورة');
+  let left = r2(amount);
+  for (const v of have) {
+    if (left <= 0) break;
+    const a = r2(Math.min(left, v.unallocated));
+    const je = postJE(db, {
+      date,
+      user,
+      memo: `خصم الدفعة المقدمة ${v.id} من فاتورة ${bill.ref || bill.id}`,
+      source: { kind: 'adjustment', ref: v.id },
+      lines: [
+        { account: ACC.ap, debit: a, credit: 0, party: bill.supplierId },
+        { account: ACC.advSupplier, debit: 0, credit: a, party: bill.supplierId },
+      ],
+    });
+    v.allocations.push({ docId: billId, amount: a, jeId: je.id });
+    v.unallocated = r2(v.unallocated - a);
+    left = r2(left - a);
+  }
+}
+/** Takes a supplier's bill back by a reversing entry. Money that was paid ahead of it is his advance again. */
+export function cancelBill(db: DB, id: string, reason: string, date = TODAY) {
+  const b = db.bills.find(x => x.id === id);
+  if (!b || b.cancelled) throw new PostingError('لا يمكن إلغاء هذه الفاتورة');
+  const on = db.vouchers.filter(v => v.status === 'posted' && v.kind === 'payment' && v.allocations.some(a => a.docId === id)),
+    paid = on.find(v => v.allocations.some(a => a.docId === id && !a.jeId));
+  if (paid) throw new PostingError(`فاتورة ${b.ref || b.id} مدفوعة بالسند ${paid.id}، ألغِ السند أولاً`);
+  for (const v of on) {
+    for (const a of v.allocations.filter(x => x.docId === id)) {
+      reverseJE(db, a.jeId!, date, reason);
+      v.unallocated = r2(v.unallocated + a.amount);
+    }
+    v.allocations = v.allocations.filter(a => a.docId !== id);
+  }
+  if (b.jeId) reverseJE(db, b.jeId, date, reason);
+  b.cancelled = date;
+  b.cancelReason = reason;
 }
 
 export function postBill(db: DB, b: Omit<Bill, 'id' | 'jeId'> & { debitAccount: string; user?: string }): Bill {
@@ -517,6 +575,7 @@ export function postBill(db: DB, b: Omit<Bill, 'id' | 'jeId'> & { debitAccount: 
     amountFx: b.amountFx,
     shipmentId: b.shipmentId,
     jeId: je.id,
+    ...(b.importVat ? { importVat: true } : {}),
   };
   db.bills.push(bill);
   return bill;
@@ -636,47 +695,65 @@ export interface LandedRow {
   unitCost: number;
   share: Record<string, number>;
 }
+type Basis = CostLine['basis'];
+interface Weights {
+  value: number;
+  weight: number;
+  carton: number;
+}
+/** The part of a cost that each row bears. A basis that some rows have no figure for falls back on one that all of them have. */
+function shares(rows: Weights[], basis: Basis): number[] {
+  const by = (k: keyof Weights) => {
+      const t = rows.reduce((s, r) => s + r[k], 0);
+      return t > 0 ? rows.map(r => r[k] / t) : undefined;
+    },
+    known = basis === 'weight' && rows.some(r => r.weight <= 0) ? 'value' : basis;
+  return (known === 'none' ? undefined : by(known)) ?? by('value') ?? by('carton') ?? rows.map(() => 0);
+}
+export const inSar = (c: CostLine, rate: number) => (c.currency === 'USD' ? r2(c.amount * rate) : c.amount);
 /** Spreads every shipment cost over its products: value-based costs by goods value, freight by weight, fixed fees by carton. */
 export function landedCost(db: DB, sh: Shipment, basisOverride?: 'value' | 'weight' | 'carton') {
-  const byProd = new Map<string, number>();
-  for (const p of sh.pallets) byProd.set(p.productId, (byProd.get(p.productId) ?? 0) + p.cartons);
-  const rows: LandedRow[] = [...byProd.entries()].map(([productId, cartons]) => {
-    const prod = db.products.find(p => p.id === productId)!;
-    const valueSar = r2(cartons * prod.costUsd * sh.rate);
+  const byProd = new Map<string, { cartons: number; usd: number }>();
+  for (const p of sh.pallets) {
+    const x = byProd.get(p.productId) ?? { cartons: 0, usd: 0 };
+    x.cartons += p.cartons;
+    x.usd += p.cartons * (p.priceUsd ?? db.products.find(y => y.id === p.productId)!.costUsd);
+    byProd.set(p.productId, x);
+  }
+  const rows: LandedRow[] = [...byProd.entries()].map(([productId, { cartons, usd }]) => {
+    const valueSar = r2(usd * sh.rate);
     return {
       productId,
       cartons,
       valueSar,
-      weight: cartons * prod.cartonKg,
+      weight: cartons * db.products.find(p => p.id === productId)!.cartonKg,
       alloc: valueSar,
       unitCost: 0,
       share: { goods: valueSar } as Record<string, number>,
     };
   });
-  const tot = { value: sumBy(rows, r => r.valueSar), weight: sumBy(rows, r => r.weight), carton: sumBy(rows, r => r.cartons) };
+  const of = rows.map(r => ({ value: r.valueSar, weight: r.weight, carton: r.cartons }));
   for (const c of sh.costs) {
-    const amt = c.currency === 'USD' ? r2(c.amount * sh.rate) : c.amount;
-    const basis = basisOverride ?? (c.basis === 'none' ? 'value' : c.basis);
-    for (const r of rows) {
-      const w = basis === 'value' ? r.valueSar / tot.value : basis === 'weight' ? r.weight / tot.weight : r.cartons / tot.carton;
-      const a = amt * w;
-      r.share[c.key] = r2(a);
-      r.alloc += a;
-    }
+    const amt = inSar(c, sh.rate),
+      part = shares(of, basisOverride ?? (c.basis === 'none' ? 'value' : c.basis));
+    rows.forEach((r, i) => {
+      r.share[c.key] = r2((r.share[c.key] ?? 0) + amt * part[i]);
+      r.alloc += amt * part[i];
+    });
   }
   for (const r of rows) {
     r.alloc = r2(r.alloc);
     r.unitCost = r2(r.alloc / r.cartons);
   }
-  const total = r2(tot.value + sumBy(sh.costs, c => (c.currency === 'USD' ? c.amount * sh.rate : c.amount)));
-  const importVat = sumBy(sh.costs, c => c.vatRecoverable ?? 0);
+  const goodsSar = sumBy(rows, r => r.valueSar),
+    total = r2(goodsSar + sumBy(sh.costs, c => inSar(c, sh.rate)));
   return {
     rows,
     total,
-    importVat,
-    goodsSar: tot.value,
-    extras: r2(total - tot.value),
-    uplift: tot.value ? total / tot.value - 1 : 0,
+    importVat: sumBy(sh.costs, c => c.vatRecoverable ?? 0),
+    goodsSar,
+    extras: r2(total - goodsSar),
+    uplift: goodsSar ? total / goodsSar - 1 : 0,
   };
 }
 
@@ -706,61 +783,139 @@ function nextLocation(db: DB, productId: string) {
 /** What the books still hold as goods in transit for one shipment. */
 export const inTransit = (db: DB, shipmentId: string) =>
   sumBy(
-    db.journal.filter(j => j.source.ref === shipmentId).flatMap(j => j.lines.filter(l => l.account === ACC.transit)),
+    db.journal
+      .filter(j => j.source.ref === shipmentId && j.status !== 'reversed')
+      .flatMap(j => j.lines.filter(l => l.account === ACC.transit)),
     l => l.debit - l.credit,
   );
-export function receiveShipment(db: DB, shipmentId: string, date: string, user = SYSTEM_USER) {
-  const sh = db.shipments.find(s => s.id === shipmentId)!;
-  const lc = landedCost(db, sh);
-  const unit = new Map(lc.rows.map(r => [r.productId, r.unitCost]));
-  let value = 0;
-  sh.pallets.forEach((p, i) => {
-    const existing = db.batches.find(b => b.shipmentId === sh.id && b.lot === p.lot && b.productId === p.productId);
-    const uc = unit.get(p.productId)!;
-    value += p.cartons * uc;
-    if (existing) {
-      existing.qty += p.cartons;
-      existing.qtyReceived += p.cartons;
-      return;
-    }
-    const loc = nextLocation(db, p.productId);
+/** The load as it was written, for a truck that arrived with everything on it. */
+const asLoaded = (sh: Shipment, unit: Map<string, number>): ShipCount['lines'] => {
+  const m = new Map<string, ShipCount['lines'][number]>();
+  for (const p of sh.pallets) {
+    const key = `${p.productId}|${p.lot}|${p.expiryDate}`,
+      x = m.get(key);
+    if (x) x.cartons += p.cartons;
+    else
+      m.set(key, {
+        productId: p.productId,
+        lot: p.lot,
+        expiryDate: p.expiryDate,
+        productionDate: p.productionDate,
+        cartons: p.cartons,
+        lost: 0,
+        unitCost: unit.get(p.productId)!,
+      });
+  }
+  return [...m.values()];
+};
+/**
+ * Moves the goods of a truck from "in transit" to the shelves at their landed cost. With a count, only what was counted goes in,
+ * and what was lost becomes an expense, except for the part that a supplier or the carrier bears.
+ */
+export function receiveShipment(db: DB, shipmentId: string, date: string, user = SYSTEM_USER, count?: ShipCount) {
+  const sh = db.shipments.find(s => s.id === shipmentId);
+  if (!sh || sh.deliveredDate) throw new PostingError('الشحنة غير موجودة أو استُلمت من قبل');
+  const lines =
+    count?.lines.filter(l => l.cartons > 0) ?? asLoaded(sh, new Map(landedCost(db, sh).rows.map(r => [r.productId, r.unitCost])));
+  for (const l of lines) {
+    const p = db.products.find(x => x.id === l.productId);
+    if (!p) throw new PostingError('الصنف غير موجود');
+    if (!l.expiryDate) throw new PostingError(`تاريخ صلاحية ${p.name} ناقص`);
+    if (count && l.expiryDate <= date) throw new PostingError(`صلاحية ${p.name} منتهية في ${fmtDate(l.expiryDate)}`);
+  }
+  const value = sumBy(lines, l => l.cartons * l.unitCost),
+    loss = r2(count?.loss ?? 0),
+    claim = r2(count?.claim?.amount ?? 0),
+    bill = db.bills.find(b => b.id === count?.claim?.billId);
+  if (claim && (!bill || claim - (billOutstanding(db).get(bill.id) ?? 0) > 0.005))
+    throw new PostingError('التعويض أكبر من المتبقي على الفاتورة');
+  if (claim - loss > 0.005) throw new PostingError('التعويض أكبر من قيمة النقص');
+  // Unit costs are rounded to the halala, so the bills and the stock can differ by a few riyals: close that here.
+  const rest = r2(inTransit(db, sh.id) - value - loss),
+    small = Math.abs(rest) <= sumBy(sh.pallets, p => p.cartons) * 0.01;
+  if (count && !small) throw new PostingError(`قيمة الاستلام لا تطابق حساب الشحنة، الفرق ${rest.toLocaleString('en-US')} ر.س`);
+  const rounding = small ? rest : 0,
+    out = r2(value + loss + rounding);
+  if (value || out)
+    postJE(db, {
+      date,
+      user,
+      memo: `استلام الشحنة ${sh.id} في المستودع بالتكلفة الواصلة`,
+      source: { kind: 'shipment', ref: sh.id },
+      lines: [
+        { account: ACC.inventory, debit: value, credit: 0 },
+        ...(claim ? [{ account: ACC.ap, debit: claim, credit: 0, party: bill!.supplierId }] : []),
+        ...(loss - claim > 0 ? [{ account: ACC.damage, debit: r2(loss - claim), credit: 0 }] : []),
+        ...(rounding ? [{ account: ACC.rounding, debit: Math.max(rounding, 0), credit: Math.max(-rounding, 0) }] : []),
+        { account: ACC.transit, debit: 0, credit: out },
+      ],
+    });
+  if (bill && claim) bill.credited = r2((bill.credited ?? 0) + claim);
+  const code = db.mode === 'company' ? sh.id.slice(-6).replace('-', '') : sh.id.slice(-3);
+  lines.forEach((l, i) => {
+    const p = db.products.find(x => x.id === l.productId)!,
+      // Without a count a batch has the number of its first pallet
+      n = count ? i : sh.pallets.findIndex(x => x.productId === l.productId && x.lot === l.lot);
     db.batches.push({
-      id: `B-${sh.id.slice(-3)}-${pad(i + 1, 2)}`,
-      productId: p.productId,
-      lot: p.lot,
+      id: `B-${code}-${pad(n + 1, 2)}`,
+      productId: p.id,
+      lot: l.lot || `SH${code}-${pad(n + 1, 2)}`,
       shipmentId: sh.id,
-      productionDate: p.productionDate,
-      expiryDate: p.expiryDate,
+      productionDate: l.productionDate || producedFrom(p, l.expiryDate),
+      ...(l.productionDate ? {} : { productionUnknown: true }),
+      expiryDate: l.expiryDate,
       receivedDate: date,
-      qtyReceived: p.cartons,
-      qty: p.cartons,
-      unitCost: uc,
+      qtyReceived: l.cartons,
+      qty: l.cartons,
+      unitCost: l.unitCost,
       warehouseId: db.warehouses[0].id,
-      location: loc,
+      location: nextLocation(db, p.id),
       status: 'available',
     });
   });
-  value = r2(value);
-  // Unit costs are rounded to the halala, so the bills and the stock can differ by a few riyals: close that here.
-  const rest = r2(inTransit(db, sh.id) - value);
-  const rounding = Math.abs(rest) <= sumBy(sh.pallets, p => p.cartons) * 0.01 ? rest : 0;
+  Object.assign(sh, { status: 'delivered', deliveredDate: date, cur: sh.stages.length - 1, progress: 1, count });
+  // The demo's trucks report every stop. Anywhere else a stop that nobody wrote down stays without a time.
+  if (sh.feed) sh.stages.forEach(s => (s.actual ||= s.planned));
+  return value;
+}
+/**
+ * A cost that is added or taken back after the goods are on the shelves. What is left of each batch carries its part, and the part
+ * of what has been sold goes to the cost of sales.
+ */
+export function spreadLate(
+  db: DB,
+  sh: Shipment,
+  cost: Pick<CostLine, 'label' | 'basis'>,
+  amount: number,
+  date: string,
+  user: string,
+) {
+  const list = db.batches.filter(b => b.shipmentId === sh.id),
+    part = shares(
+      list.map(b => ({
+        value: b.qtyReceived * b.unitCost,
+        weight: b.qtyReceived * db.products.find(p => p.id === b.productId)!.cartonKg,
+        carton: b.qtyReceived,
+      })),
+      cost.basis,
+    );
+  let kept = 0;
+  list.forEach((b, i) => {
+    const unit = Math.max(0, r2(b.unitCost + (amount * part[i]) / b.qtyReceived));
+    kept += b.qty * (unit - b.unitCost);
+    b.unitCost = unit;
+  });
+  kept = r2(kept);
+  const rest = r2(amount - kept),
+    away = !list.length || list.some(b => b.qty < b.qtyReceived);
+  const side = (account: string, v: number) => ({ account, debit: Math.max(v, 0), credit: Math.max(-v, 0) });
   postJE(db, {
     date,
     user,
-    memo: `استلام الشحنة ${sh.id} في المستودع بالتكلفة الواصلة`,
+    memo: `${amount < 0 ? 'استبعاد' : 'توزيع'} ${cost.label} على بضاعة الشحنة ${sh.id} بعد استلامها`,
     source: { kind: 'shipment', ref: sh.id },
-    lines: [
-      { account: ACC.inventory, debit: value, credit: 0 },
-      ...(rounding ? [{ account: ACC.rounding, debit: Math.max(rounding, 0), credit: Math.max(-rounding, 0) }] : []),
-      { account: ACC.transit, debit: 0, credit: r2(value + rounding) },
-    ],
+    lines: [side(ACC.inventory, kept), side(away ? ACC.cogs : ACC.rounding, rest), side(ACC.transit, -amount)],
   });
-  sh.status = 'delivered';
-  sh.deliveredDate = date;
-  sh.cur = sh.stages.length - 1;
-  sh.progress = 1;
-  sh.stages.forEach(s => (s.actual ||= s.planned));
-  return value;
 }
 
 // ---------- stock that does not come on one of our shipments ----------

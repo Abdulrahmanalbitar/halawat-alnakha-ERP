@@ -62,6 +62,13 @@ describe('how to', () => {
     ['كيف ألغي فاتورة؟', '/sales/returns'],
     ['كيف أسجل شيك مرتجع؟', '/finance/banks?tab=cheques'],
     ['كيف آخذ نسخة احتياطية؟', '/settings?tab=data'],
+    ['كيف أضيف شحنة؟', '/shipments/new'],
+    ['كيف أكتب مكان الشاحنة؟', '/shipments/new'],
+    ['كيف أعدل شحنة؟', '/shipments/list'],
+    ['كيف ألغي فاتورة مورد؟', '/finance/payables'],
+    ['كيف أسجل دفعة مقدمة للمصنع؟', '/purchasing/orders'],
+    ['كيف أسجل الرسوم الجمركية؟', '/purchasing/customs'],
+    ['كيف أطلب بضاعة من المصنع؟', '/purchasing/orders?new=1'],
     ['كيف المبيعات هذا الأسبوع؟', '/reports'],
   ])('%s', (q, to) => {
     for (const db of [demo, working]) expect(ask(db, q).links?.map(l => l.to)).toContain(to);

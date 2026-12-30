@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, ShieldAlert, Truck, Warehouse as WhIcon, Van } from 'lucide-react';
 import type { Batch } from '../../data/types';
 import { useDB } from '../../data/store';
@@ -44,6 +45,7 @@ import {
   weekday,
 } from '../../lib/dates';
 import { compact, money0, num, pct } from '../../lib/format';
+import { lifeLeft, lotsOf } from '../../lib/shipments';
 import { leftoverAtExpiry } from './shared';
 import { BatchDrawer } from './BatchDrawer';
 
@@ -56,12 +58,16 @@ const addMonths = (key: string, n: number) => {
 };
 
 export default function ExpiryCenter() {
-  const db = useDB();
+  const db = useDB(),
+    nav = useNavigate();
   const rows = expiryRows(db),
     left = leftoverAtExpiry(db),
     pm = productMap(db);
   const [bucket, setBucket] = useState<ExpiryBucket | 'all'>('all');
-  const [where, setWhere] = useState<'wh' | 'van' | 'road'>('wh');
+  const [where, setWhere] = useState<'wh' | 'van' | 'road'>(
+    // Before the first truck arrives, the only dates there are belong to the goods on the road
+    !rows.length && db.shipments.some(s => s.status !== 'delivered') ? 'road' : 'wh',
+  );
   const [day, setDay] = useState<string | null>(null);
   const [month, setMonth] = useState(monthKey(TODAY));
   const [openId, setOpenId] = useState<string | null>(null);
@@ -161,29 +167,9 @@ export default function ExpiryCenter() {
     .filter(x => x.b)
     .sort((a, b) => a.b.expiryDate.localeCompare(b.b.expiryDate));
   const road = db.shipments
-    .filter(s => s.status !== 'delivered')
-    .flatMap(s => {
-      const m = new Map<
-        string,
-        { lot: string; productId: string; pd: string; ed: string; qty: number; pallets: number; ship: string }
-      >();
-      for (const p of s.pallets) {
-        const x = m.get(p.lot) ?? {
-          lot: p.lot,
-          productId: p.productId,
-          pd: p.productionDate,
-          ed: p.expiryDate,
-          qty: 0,
-          pallets: 0,
-          ship: s.id,
-        };
-        x.qty += p.cartons;
-        x.pallets++;
-        m.set(p.lot, x);
-      }
-      return [...m.values()];
-    })
-    .sort((a, b) => a.ed.localeCompare(b.ed));
+    .filter(x => x.status !== 'delivered')
+    .flatMap(x => lotsOf(x).map(l => ({ ...l, ship: x.id, p: pm.get(l.productId)! })))
+    .sort((a, b) => (a.expiryDate || '9').localeCompare(b.expiryDate || '9'));
   return (
     <div>
       <PageHeader
@@ -459,32 +445,38 @@ export default function ExpiryCenter() {
             <DataTable
               rows={road}
               empty="لا توجد بضاعة في الطريق"
-              rowKey={x => x.ship + x.lot}
-              search={x => `${pm.get(x.productId)!.name} ${x.lot} ${x.ship}`}
+              rowKey={x => x.ship + x.key}
+              onRow={x => nav(`/shipments/${x.ship}`)}
+              search={x => `${x.p.name} ${x.lot} ${x.ship}`}
               columns={[
                 {
                   key: 'p',
                   header: 'الصنف',
-                  cell: x => <ProductCell p={pm.get(x.productId)!} sub={<span className="num">{x.lot}</span>} />,
+                  cell: x => <ProductCell p={x.p} sub={<span className="num">{x.lot || x.p.id}</span>} />,
                 },
                 { key: 's', header: 'الشحنة', cell: x => <span className="num">{x.ship}</span>, sort: x => x.ship },
-                { key: 'pd', header: 'الإنتاج', cell: x => fmtDate(x.pd) },
+                { key: 'pd', header: 'الإنتاج', cell: x => fmtDate(x.productionDate) },
                 {
                   key: 'ed',
                   header: 'تاريخ الانتهاء',
-                  cell: x => <ExpiryCell date={x.ed} days={daysFromToday(x.ed)} />,
-                  sort: x => x.ed,
+                  cell: x =>
+                    x.expiryDate ? (
+                      <ExpiryCell date={x.expiryDate} days={daysFromToday(x.expiryDate)} />
+                    ) : (
+                      <Badge tone="warn">لم يُكتب بعد</Badge>
+                    ),
+                  sort: x => x.expiryDate || '9',
                 },
                 {
                   key: 'sh',
                   header: 'العمر المتبقي',
                   cell: x => {
-                    const total = Math.max(1, daysFromToday(x.ed) - daysFromToday(x.pd));
-                    const r = daysFromToday(x.ed) / total;
+                    if (!x.expiryDate) return '—';
+                    const r = lifeLeft(x.p, x.expiryDate, x.productionDate, TODAY);
                     return <Badge tone={r >= 0.66 ? 'ok' : r >= 0.5 ? 'warn' : 'bad'}>{pct(r, 0)}</Badge>;
                   },
                 },
-                { key: 'q', header: 'كراتين', align: 'end', cell: x => num(x.qty), sort: x => x.qty },
+                { key: 'q', header: 'كراتين', align: 'end', cell: x => num(x.cartons), sort: x => x.cartons },
                 { key: 'pl', header: 'طبليات', align: 'end', cell: x => x.pallets },
               ]}
             />

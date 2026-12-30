@@ -59,18 +59,19 @@ export function nextProductId(db: DB) {
     .sort((a, b) => Number(b[2]) - Number(a[2]))[0];
   return last ? `${last[1]}${String(Number(last[2]) + 1).padStart(last[2].length, '0')}` : 'P-001';
 }
-export const blankSupplier = (): Supplier => ({
+/** Factories are in Syria and bill in dollars; the ones who carry, clear or insure the goods bill in riyals. */
+export const blankSupplier = (kind: Supplier['kind'] = 'goods'): Supplier => ({
   id: '',
   name: '',
-  kind: 'goods',
+  kind,
   city: '',
-  country: 'سوريا',
-  currency: 'USD',
+  country: kind === 'goods' ? 'سوريا' : 'السعودية',
+  currency: kind === 'goods' ? 'USD' : 'SAR',
   contact: '',
   phone: '',
   email: '',
   paymentTerms: '',
-  leadDays: 30,
+  leadDays: kind === 'goods' ? 30 : 0,
   rating: 0,
   onTimePct: 0,
   qualityPct: 0,

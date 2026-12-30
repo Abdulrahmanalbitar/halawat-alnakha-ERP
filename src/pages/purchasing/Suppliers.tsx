@@ -26,17 +26,26 @@ import { TODAY, fmtDate } from '../../lib/dates';
 import { compact, money, money0, pct } from '../../lib/format';
 import { SUP_KIND } from './kinds';
 import { SupplierForm } from './SupplierForm';
+import { r2, sumBy } from '../../lib/num';
+import { openAdvances } from '../../data/engine';
+import { BillDrawer } from '../finance/BillDrawer';
 
 export default function Suppliers() {
   const db = useDB(),
     nav = useNavigate();
   const [k, setK] = useState<'goods' | 'other'>('goods');
   const [id, setId] = useState<string | null>(null),
+    [billId, setBillId] = useState<string>(),
     [form, setForm] = useState<Supplier | 'new' | null>(null);
   const bal = suppBalances(db),
     out = billsOut(db),
     s = db.suppliers.find(x => x.id === id);
-  const spent = (sid: string) => db.bills.filter(b => b.supplierId === sid).reduce((a, b) => a + b.amount + b.vat, 0);
+  const spent = (sid: string) =>
+    sumBy(
+      db.bills.filter(b => b.supplierId === sid && !b.cancelled),
+      b => b.amount + b.vat - (b.credited ?? 0),
+    );
+  const ahead = s ? r2(sumBy(openAdvances(db, s.id), v => v.unallocated)) : 0;
   const rows = db.suppliers.filter(x => (k === 'goods') === (x.kind === 'goods')),
     rated = db.suppliers.filter(x => x.kind === 'goods' && x.rating > 0);
   return (
@@ -183,6 +192,7 @@ export default function Suppliers() {
               <KV k="العملة" v={s.currency === 'USD' ? 'دولار أمريكي' : 'ريال سعودي'} />
               <KV k="شروط الدفع" v={s.paymentTerms || '—'} />
               <KV k="متعامل منذ" v={s.since || '—'} />
+              {ahead > 0 && <KV k="دفعات مقدمة لم تُخصم" v={`${money(ahead)} ر.س`} />}
             </div>
           </Section>
           {s.kind === 'goods' && (
@@ -210,6 +220,7 @@ export default function Suppliers() {
                 .reverse()}
               empty="لا توجد فواتير من هذا المورد بعد"
               rowKey={b => b.id}
+              onRow={b => setBillId(b.id)}
               pageSize={8}
               dense
               columns={[
@@ -225,7 +236,7 @@ export default function Suppliers() {
                     return o > 0.01 ? (
                       <Badge tone={b.dueDate < TODAY ? 'bad' : 'warn'}>{money(o)}</Badge>
                     ) : (
-                      <Badge tone="ok">مسددة</Badge>
+                      <Badge tone={b.cancelled ? 'neutral' : 'ok'}>{b.cancelled ? 'ملغاة' : 'مسددة'}</Badge>
                     );
                   },
                 },
@@ -234,6 +245,7 @@ export default function Suppliers() {
           </Section>
         </Drawer>
       )}
+      {billId && <BillDrawer id={billId} onClose={() => setBillId(undefined)} />}
       {form && <SupplierForm supplier={form === 'new' ? undefined : form} onClose={() => setForm(null)} />}
     </div>
   );

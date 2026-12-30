@@ -96,7 +96,7 @@ export default function Dashboard() {
           <TruckCard shipId={shipId} onShip={setShipId} className="max-xl:-order-2" />
           <PlanCard />
           <ExpiryCard />
-          {db.invoices.length > 0 && (
+          {db.invoices.length > 0 ? (
             <>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <DailySales />
@@ -104,6 +104,8 @@ export default function Dashboard() {
               </div>
               <LatestInvoices />
             </>
+          ) : (
+            db.shipments.some(s => s.status !== 'delivered') && <Network onShip={setShipId} />
           )}
         </div>
         <div className="space-y-4">

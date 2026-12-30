@@ -7,6 +7,8 @@ import { cn } from '../ui';
 export interface MapTruck {
   id: string;
   progress: number;
+  /** Where on the route it started, for a truck that was loaded on the way. */
+  from?: number;
   tone: 'ok' | 'warn' | 'bad' | 'ai';
   label: string;
   sub: string;
@@ -164,8 +166,9 @@ export function RegionMap({
           )}
           {showRoute &&
             trucks.map(t => {
-              const p = pointAt(t.progress);
-              const done = [...route.slice(0, p.idx), project(p.lon, p.lat)] as [number, number][];
+              const a = pointAt(t.from ?? 0),
+                p = pointAt(t.progress);
+              const done = [project(a.lon, a.lat), ...route.slice(a.idx, p.idx), project(p.lon, p.lat)] as [number, number][];
               const col = t.tone === 'bad' ? '#C83A3A' : t.tone === 'warn' ? '#D98A1C' : '#1E1A21';
               return (
                 (selected === t.id || trucks.length === 1) && (

@@ -72,13 +72,14 @@ export default function VoucherEditor() {
   const doc0 = sp.get('doc'),
     docOut = doc0 ? (out.get(doc0) ?? bo.get(doc0) ?? 0) : 0;
   const [amt, setAmt] = useState<number | ''>(docOut > 0 ? docOut : Number(sp.get('amt')) || '');
-  const [cur, setCur] = useState<'SAR' | 'USD'>('SAR'),
-    [rate, setRate] = useState<number | ''>(3.75);
+  const [cur, setCur] = useState<'SAR' | 'USD'>(sp.get('cur') === 'USD' ? 'USD' : 'SAR'),
+    [rate, setRate] = useState<number | ''>(db.company.usdRate);
   const [method, setMethod] = useState<PayMethod>(kind === 'receipt' && !sp.get('ref') ? 'cash' : 'transfer'),
     [acc, setAcc] = useState<string>(defAccount(db, method, kind));
-  const [auto, setAuto] = useState(!doc0),
+  // Money paid ahead for an order stays free: it comes off that order's own bill later
+  const [auto, setAuto] = useState(!doc0 && !sp.get('ahead')),
     [man, setMan] = useState<Record<string, number>>(doc0 && docOut > 0 ? { [doc0]: docOut } : {});
-  const [memo, setMemo] = useState(''),
+  const [memo, setMemo] = useState(sp.get('memo') ?? ''),
     [ref, setRef] = useState(sp.get('ref') ?? ''),
     [chq, setChq] = useState({ no: '', bank: 'البنك الأهلي السعودي', due: addDays(TODAY, 7) });
   const [expAcc, setExpAcc] = useState<string>(ACC.fuel),
@@ -171,7 +172,7 @@ export default function VoucherEditor() {
     cashAccount: acc,
     amount: Number(amt || 0),
     currency: cur,
-    rate: Number(rate || 3.75),
+    rate: Number(rate || db.company.usdRate),
     allocations: al.allocations,
     memo: memo || autoMemo,
     ref: ref || undefined,

@@ -28,11 +28,16 @@ export const batchOrigin = (ref: string): { label: string; to?: string } =>
       ? { label: `فاتورة ${ref}`, to: '/finance/payables' }
       : { label: ref, to: `/shipments/${ref}` };
 
-/** Who made the batch: the supplier on the bill it came with, else the usual supplier of the item. */
-export const batchSupplier = (db: DB, b: Batch) =>
-  supplierMap(db).get(
-    db.bills.find(x => x.id === b.shipmentId)?.supplierId ?? db.products.find(p => p.id === b.productId)!.supplierId,
+/** Who made the batch: the supplier on the bill or the order it came with, else the usual supplier of the item. */
+export function batchSupplier(db: DB, b: Batch) {
+  const ship = db.shipments.find(s => s.id === b.shipmentId),
+    load = ship?.pallets.find(p => p.productId === b.productId && p.poId);
+  return supplierMap(db).get(
+    db.bills.find(x => x.id === b.shipmentId)?.supplierId ??
+      db.pos.find(o => o.id === load?.poId)?.supplierId ??
+      (db.products.find(p => p.id === b.productId)!.supplierId || ship?.supplierId || ''),
   );
+}
 
 export type MoveClass = 'fast' | 'medium' | 'slow' | 'idle';
 export const MOVE_CLASS = {

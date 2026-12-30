@@ -2,8 +2,12 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, RoundedBox, ContactShadows, Environment, Lightformer, Html } from '@react-three/drei';
 import * as THREE from 'three';
+import { arCartons } from '../../lib/ar';
+import { fmtDate } from '../../lib/dates';
 import { trailerLivery, cartonTexture } from './texture';
 import { TruckSVG } from './TruckSVG';
+import { expColor } from './colors';
+import { daysText } from '../common';
 
 export interface PalletVis {
   id: string;
@@ -12,12 +16,14 @@ export interface PalletVis {
   lot: string;
   cartons: number;
   expiryDate: string;
-  daysLeft: number;
+  /** Unknown until someone writes the expiry date. */
+  daysLeft?: number;
   color: string;
   color2: string;
 }
 export type ColorMode = 'product' | 'expiry';
-const expColor = (d: number) => (d <= 30 ? '#C83A3A' : d <= 60 ? '#D98A1C' : d <= 90 ? '#E0C045' : '#22A38C');
+/** The most pallets that are drawn: two rows of seventeen fill the floor. */
+const FLOOR = 34;
 
 const WHITE = new THREE.MeshPhysicalMaterial({
   color: '#FBF9F4',
@@ -355,21 +361,23 @@ function Pallets({
   onSelect?: (p: PalletVis) => void;
 }) {
   const tex = useMemo(() => new Map(pallets.map(p => [p.productId, cartonTexture(p.color, p.color2)])), [pallets]);
-  const depth = 13.2 / 15;
+  const shown = pallets.slice(0, FLOOR),
+    depth = 13.2 / Math.max(15, Math.ceil(shown.length / 2));
   return (
     <group position={[-3.45, 1.42, 0]}>
-      {pallets.slice(0, 30).map((p, i) => {
+      {shown.map((p, i) => {
         const row = Math.floor(i / 2),
           side = i % 2 ? -1 : 1;
         const h = 0.9 + Math.min(1, p.cartons / 110) * 0.85;
         const x = -depth / 2 - row * depth,
           z = side * 0.6;
-        const on = hover === i || selected === p.id;
+        const picked = selected === p.id,
+          on = hover === i || picked;
         const col = mode === 'expiry' ? expColor(p.daysLeft) : p.color;
         return (
           <group
             key={p.id}
-            position={[x, 0, z]}
+            position={[x, picked ? 0.45 : 0, z]}
             onPointerOver={e => {
               e.stopPropagation();
               setHover(i);
@@ -390,25 +398,34 @@ function Pallets({
                 color={mode === 'expiry' ? col : '#ffffff'}
                 roughness={0.8}
                 emissive={on ? '#6C3FC5' : '#000'}
-                emissiveIntensity={on ? 0.35 : 0}
+                emissiveIntensity={on ? 0.55 : 0}
               />
             </mesh>
             <mesh position={[0, 0.14 + h + 0.004, 0]}>
               <boxGeometry args={[depth * 0.86, 0.01, 1.0]} />
               <meshBasicMaterial color={col} />
             </mesh>
-            {on && (
-              <Html position={[0, 0.3 + h, 0]} center distanceFactor={14} zIndexRange={[20, 0]}>
+            {/* A pallet that was picked tells about itself outside the picture */}
+            {on && !(picked && onSelect) && (
+              <Html position={[0, 0.3 + h, 0]} center zIndexRange={[20, 0]}>
                 <div
                   className="pointer-events-none w-48 rounded-xl bg-ink/95 px-3 py-2 text-right text-white shadow-pop"
                   dir="rtl"
                 >
                   <div className="text-xs font-semibold">{p.name}</div>
                   <div className="mt-0.5 text-[10px] text-white/70">
-                    الدفعة {p.lot} · {p.cartons} كرتونة
+                    {p.lot && `الدفعة ${p.lot} · `}
+                    {arCartons(p.cartons)}
                   </div>
                   <div className="mt-1 text-[10.5px]">
-                    ينتهي <b>{p.expiryDate}</b> <span style={{ color: expColor(p.daysLeft) }}>({p.daysLeft} يوم)</span>
+                    {p.daysLeft === undefined ? (
+                      'تاريخ الصلاحية غير مكتوب'
+                    ) : (
+                      <>
+                        ينتهي <b>{fmtDate(p.expiryDate)}</b>{' '}
+                        <span style={{ color: expColor(p.daysLeft) }}>({daysText(p.daysLeft)})</span>
+                      </>
+                    )}
                   </div>
                 </div>
               </Html>
@@ -422,6 +439,7 @@ function Pallets({
 
 function Trailer({
   xray,
+  degrees,
   doorsOpen,
   pallets,
   mode,
@@ -429,13 +447,14 @@ function Trailer({
   onSelect,
 }: {
   xray: boolean;
+  degrees?: number;
   doorsOpen: boolean;
   pallets: PalletVis[];
   mode: ColorMode;
   selected?: string;
   onSelect?: (p: PalletVis) => void;
 }) {
-  const livery = useMemo(() => trailerLivery(), []);
+  const livery = useMemo(() => trailerLivery(degrees), [degrees]);
   const [hover, setHover] = useState<number | null>(null);
   const shell = useMemo(
     () =>
@@ -484,20 +503,23 @@ function Trailer({
           </mesh>
         </group>
       ))}
-      {/* reefer unit */}
-      <RoundedBox args={[0.42, 1.45, 1.9]} radius={0.08} position={[x0 + 0.2, 3.15, 0]} material={WHITE} castShadow />
-      <mesh material={DARK} position={[x0 + 0.42, 3.15, 0]}>
-        <boxGeometry args={[0.02, 0.9, 1.5]} />
-      </mesh>
-      {Array.from({ length: 7 }).map((_, i) => (
-        <mesh key={i} material={CHROME} position={[x0 + 0.44, 2.78 + i * 0.12, 0]}>
-          <boxGeometry args={[0.01, 0.02, 1.4]} />
-        </mesh>
-      ))}
-      <mesh position={[x0 + 0.44, 3.72, 0.55]}>
-        <boxGeometry args={[0.01, 0.14, 0.34]} />
-        <meshStandardMaterial color="#0F2A1C" emissive="#21D07A" emissiveIntensity={0.9} />
-      </mesh>
+      {degrees !== undefined && (
+        <>
+          <RoundedBox args={[0.42, 1.45, 1.9]} radius={0.08} position={[x0 + 0.2, 3.15, 0]} material={WHITE} castShadow />
+          <mesh material={DARK} position={[x0 + 0.42, 3.15, 0]}>
+            <boxGeometry args={[0.02, 0.9, 1.5]} />
+          </mesh>
+          {Array.from({ length: 7 }).map((_, i) => (
+            <mesh key={i} material={CHROME} position={[x0 + 0.44, 2.78 + i * 0.12, 0]}>
+              <boxGeometry args={[0.01, 0.02, 1.4]} />
+            </mesh>
+          ))}
+          <mesh position={[x0 + 0.44, 3.72, 0.55]}>
+            <boxGeometry args={[0.01, 0.14, 0.34]} />
+            <meshStandardMaterial color="#0F2A1C" emissive="#21D07A" emissiveIntensity={0.9} />
+          </mesh>
+        </>
+      )}
       {/* side underride guards */}
       {[1, -1].map(s => (
         <mesh key={s} material={DARK} position={[x0 - 6.1, 0.86, s * 1.2]}>
@@ -656,6 +678,7 @@ function Road({ moving }: { moving?: boolean }) {
 function Scene({
   moving,
   xray,
+  degrees,
   doorsOpen,
   pallets,
   mode,
@@ -694,6 +717,7 @@ function Scene({
         <Tractor spin={spin} />
         <Trailer
           xray={!!xray}
+          degrees={degrees}
           doorsOpen={!!doorsOpen}
           pallets={pallets ?? []}
           mode={mode ?? 'product'}
@@ -732,6 +756,8 @@ function Scene({
 export interface Truck3DProps {
   moving?: boolean;
   xray?: boolean;
+  /** What a reefer is kept at: draws its cooling unit and writes the degrees on its side. */
+  degrees?: number;
   doorsOpen?: boolean;
   pallets?: PalletVis[];
   mode?: ColorMode;

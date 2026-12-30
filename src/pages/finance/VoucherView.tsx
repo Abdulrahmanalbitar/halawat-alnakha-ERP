@@ -2,21 +2,8 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Ban, MessageCircle, Printer } from 'lucide-react';
 import { useAct, useDB } from '../../data/store';
-import {
-  Badge,
-  Button,
-  Card,
-  CardHeader,
-  cn,
-  Field,
-  IconButton,
-  KV,
-  Modal,
-  PageHeader,
-  Select,
-  Textarea,
-  LinkButton,
-} from '../../components/ui';
+import { Badge, Button, Card, CardHeader, cn, IconButton, KV, PageHeader, LinkButton } from '../../components/ui';
+import { ReasonModal } from '../../components/common';
 import { PaperHead } from '../../components/print/PaperHead';
 import { accountMap } from '../../lib/selectors';
 import { fmtDate, fmtDateShort, fmtHijri } from '../../lib/dates';
@@ -31,9 +18,7 @@ export default function VoucherView() {
     db = useDB(),
     act = useAct(),
     nav = useNavigate();
-  const [cancel, setCancel] = useState(false),
-    [why, setWhy] = useState('خطأ في المبلغ'),
-    [note, setNote] = useState('');
+  const [cancel, setCancel] = useState(false);
   const v = db.vouchers.find(x => x.id === id);
   if (!v) return <div className="p-10 text-center text-ink-3">السند غير موجود</div>;
   const R = v.kind === 'receipt',
@@ -219,40 +204,14 @@ export default function VoucherView() {
         </div>
       </div>
       {cancel && (
-        <Modal
-          open
-          onClose={() => setCancel(false)}
+        <ReasonModal
           title={`إلغاء ${v.id}`}
           sub="يُنشأ قيد عكسي ويبقى السند في السجل"
-          width={420}
-          footer={
-            <>
-              <Button onClick={() => setCancel(false)}>رجوع</Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  act('cancelVoucher', { id: v.id, reason: note || why });
-                  setCancel(false);
-                }}
-              >
-                تأكيد الإلغاء
-              </Button>
-            </>
-          }
-        >
-          <div className="space-y-3">
-            <Field label="السبب">
-              <Select value={why} onChange={e => setWhy(e.target.value)}>
-                {['خطأ في المبلغ', 'خطأ في اسم الطرف', 'سند مكرر'].map(x => (
-                  <option key={x}>{x}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="ملاحظة">
-              <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} />
-            </Field>
-          </div>
-        </Modal>
+          reasons={['خطأ في المبلغ', 'خطأ في اسم الطرف', 'سند مكرر']}
+          yes="تأكيد الإلغاء"
+          onYes={reason => act('cancelVoucher', { id: v.id, reason })}
+          onClose={() => setCancel(false)}
+        />
       )}
     </div>
   );

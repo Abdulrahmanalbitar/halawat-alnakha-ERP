@@ -1,3 +1,4 @@
+import type { StageKey } from '../types';
 import { MAP_BOUNDS } from './region';
 
 const merc = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
@@ -62,5 +63,28 @@ export function pointAt(progress: number) {
   const l = ROUTE[ROUTE.length - 1];
   return { lon: l.lon, lat: l.lat, idx: ROUTE.length - 1 };
 }
-/** Route progress (0..1) at the start of each stage. */
-export const STAGE_PROGRESS: number[] = Array.from({ length: 9 }, (_, s) => { const i = ROUTE.findIndex(p => p.stage === s); return i < 0 ? 1 : ROUTE_KM[i] / TOTAL_KM; });
+/** The stops of the trip, in the order that the `stage` of a route point counts them. */
+export const STOP_KEYS: StageKey[] = ['loading', 'nasib', 'transship', 'jaber', 'transit', 'omari', 'haditha', 'onroad', 'warehouse'];
+/** How far along the route (0..1) each stop is. The points of the leg to the first border are on the way to it, so its own place is where the next leg starts. */
+export const stopProgress = (key: StageKey) => ROUTE_KM[ROUTE.findIndex(p => p.stage === STOP_KEYS.indexOf(key === 'nasib' ? 'transship' : key))] / TOTAL_KM;
+/** Where factories load, from north to south: the first name found in the text counts. */
+const LOADING: [name: string, lon: number, lat: number][] = [
+  ['سرمدا', 36.72, 36.18], ['باب الهوى', 36.68, 36.24], ['إدلب', 36.63, 35.93], ['ادلب', 36.63, 35.93], ['حلب', 37.25, 36.27], ['اللاذقية', 35.78, 35.52], ['حماة', 36.75, 35.13],
+  ['طرطوس', 35.89, 34.89], ['حمص', 36.72, 34.73], ['دمشق', 36.29, 33.51], ['عدرا', 36.4, 33.6], ['السويداء', 36.57, 32.71], ['درعا', 36.1, 32.62],
+];
+/** Where a trip starts on the drawn route: at the point nearest to the loading place, or at its beginning for a place that is not known. */
+export function originProgress(place: string) {
+  const at = LOADING.find(l => place.includes(l[0]));
+  if (!at) return 0;
+  const km = (p: { lon: number; lat: number }) => hav({ lon: at[1], lat: at[2] }, p),
+    syria = ROUTE.filter(p => p.stage < 2),
+    near = syria.reduce((a, p) => (km(p) < km(a) ? p : a));
+  return ROUTE_KM[ROUTE.indexOf(near)] / TOTAL_KM;
+}
+export const LOADING_PLACES = LOADING.map(l => l[0]).filter(n => n !== 'ادلب');
+/** Towns that the drawn route passes through, with the leg they are on: a driver on the phone names the last one he saw. */
+export const TOWNS: { name: string; leg: StageKey; progress: number }[] = [
+  ...[2, 3, 5, 16, 19, 21, 23].map(i => ({ at: i, name: PLACES.find(p => p.lon === ROUTE[i].lon && p.lat === ROUTE[i].lat)!.name })), { at: 12, name: 'الأزرق' },
+]
+  .sort((a, b) => a.at - b.at)
+  .map(({ at, name }) => ({ name, leg: ROUTE[at].stage < 2 ? 'loading' : STOP_KEYS[ROUTE[at].stage], progress: ROUTE_KM[at] / TOTAL_KM }));

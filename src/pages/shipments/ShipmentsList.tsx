@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import { useDB } from '../../data/store';
-import { Badge, Card, DataTable, Empty, PageHeader, Progress, Segmented, Stat, type Column } from '../../components/ui';
+import { Badge, Button, Card, DataTable, Empty, PageHeader, Progress, Segmented, Stat, type Column } from '../../components/ui';
 import type { Shipment } from '../../data/types';
-import { SHIP_STATUS } from './shared';
+import { SHIP_STATUS, expTone, shipTone } from './shared';
 import { landedCost } from '../../data/engine';
-import { fmtDate, diffDays } from '../../lib/dates';
+import { daysFromToday, diffDays, fmtDate } from '../../lib/dates';
 import { compact, money0, num, pct } from '../../lib/format';
 import { isHeld } from '../../lib/selectors';
+import { firstExpiry, truckOf, whereIs } from '../../lib/shipments';
 
 export default function ShipmentsList() {
   const db = useDB();
@@ -33,9 +35,12 @@ export default function ShipmentsList() {
       key: 'st',
       header: 'الحالة',
       cell: s => (
-        <Badge tone={SHIP_STATUS[s.status].tone} dot>
-          {SHIP_STATUS[s.status].label}
-        </Badge>
+        <div>
+          <Badge tone={SHIP_STATUS[s.status].tone} dot>
+            {SHIP_STATUS[s.status].label}
+          </Badge>
+          {s.status !== 'delivered' && <div className="mt-0.5 text-2xs text-ink-3">{whereIs(s)}</div>}
+        </div>
       ),
     },
     {
@@ -44,7 +49,7 @@ export default function ShipmentsList() {
       width: 150,
       cell: s => (
         <div className="flex items-center gap-2">
-          <Progress value={s.progress} tone={s.status === 'customs' ? 'bad' : s.status === 'delivered' ? 'ok' : 'plum'} />
+          <Progress value={s.progress} tone={s.status === 'delivered' ? 'ok' : shipTone(s) === 'ok' ? 'plum' : shipTone(s)} />
           <span className="text-2xs tabular-nums">{Math.round(s.progress * 100)}%</span>
         </div>
       ),
@@ -52,7 +57,19 @@ export default function ShipmentsList() {
     { key: 'dep', header: 'التحميل', cell: s => fmtDate(s.departDate), sort: s => s.departDate },
     { key: 'eta', header: 'الوصول', cell: s => (isHeld(s) ? 'بعد الفسح' : fmtDate(s.deliveredDate ?? s.eta)), sort: s => s.eta },
     { key: 'ct', header: 'كراتين', align: 'end', cell: s => num(s.cartons), sort: s => s.cartons },
-    { key: 'kg', header: 'الوزن كغ', align: 'end', cell: s => num(s.weightKg) },
+    {
+      key: 'exp',
+      header: 'أقرب انتهاء',
+      cell: s => {
+        const first = firstExpiry(s);
+        return first ? (
+          <Badge tone={s.status === 'delivered' ? 'neutral' : expTone(daysFromToday(first))}>{fmtDate(first)}</Badge>
+        ) : (
+          <span className="text-2xs text-warn">غير مكتوب</span>
+        );
+      },
+      sort: s => firstExpiry(s) ?? '',
+    },
     {
       key: 'val',
       header: 'التكلفة الواصلة',
@@ -67,17 +84,22 @@ export default function ShipmentsList() {
       <PageHeader
         crumbs={['العمليات', 'الشحنات']}
         title="كل الشحنات"
-        sub="من المصنع في سوريا حتى الاستلام في الرياض"
+        sub="من المصنع في سوريا حتى الاستلام في المستودع"
         actions={
-          <Segmented
-            value={f}
-            onChange={setF}
-            items={[
-              { value: 'all', label: 'الكل' },
-              { value: 'active', label: 'نشطة' },
-              { value: 'delivered', label: 'مستلمة' },
-            ]}
-          />
+          <>
+            <Segmented
+              value={f}
+              onChange={setF}
+              items={[
+                { value: 'all', label: 'الكل' },
+                { value: 'active', label: 'نشطة' },
+                { value: 'delivered', label: 'مستلمة' },
+              ]}
+            />
+            <Button variant="primary" onClick={() => nav('/shipments/new')} icon={<Plus className="h-4 w-4" />}>
+              شحنة جديدة
+            </Button>
+          </>
         }
       />
       <Card className="mb-4 grid grid-cols-2 gap-6 md:grid-cols-5">
@@ -99,12 +121,17 @@ export default function ShipmentsList() {
         columns={cols}
         rowKey={s => s.id}
         onRow={s => nav(`/shipments/${s.id}`)}
-        search={s => `${s.id} ${s.origin} ${s.truckSa.driver}`}
+        search={s => `${s.id} ${s.origin} ${truckOf(s).driver} ${s.truckSa.driver} ${s.declarationNo ?? ''}`}
         searchPlaceholder="رقم الشحنة أو السائق..."
         empty={
           <Empty
             title="لا توجد شحنات"
             sub="يظهر هنا سجل كل شحنة من المصنع في سوريا حتى الاستلام في المستودع مع تكلفتها الواصلة"
+            action={
+              <Button variant="primary" onClick={() => nav('/shipments/new')} icon={<Plus className="h-4 w-4" />}>
+                أول شحنة
+              </Button>
+            }
           />
         }
       />

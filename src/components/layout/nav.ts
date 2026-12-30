@@ -35,7 +35,7 @@ export const NAV: NavGroup[] = [
     label: 'الشحنات والتتبع',
     icon: Truck,
     items: [
-      { to: '/shipments', label: 'التتبع المباشر' },
+      { to: '/shipments', label: 'تتبع الشحنات' },
       { to: '/shipments/list', label: 'كل الشحنات' },
     ],
   },

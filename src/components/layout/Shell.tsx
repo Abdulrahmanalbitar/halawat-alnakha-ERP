@@ -144,7 +144,7 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
             <div className="mb-1.5 font-semibold text-ink-2">حالة الربط</div>
             {[
               ['زاتكا - فاتورة', db.mode === 'demo'],
-              ['تتبع الشاحنات', db.mode === 'demo'],
+              ['تتبع الشاحنات GPS', db.mode === 'demo'],
               ['فسح والغذاء والدواء', false],
               ['حماية الأجور', false],
             ].map(([n, sim]) => (
@@ -442,6 +442,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   ['سند صرف', '/finance/vouchers/new?kind=payment'],
                   ['فاتورة مبيعات', '/sales/invoices?new=1'],
                   ['بيع سريع (نقطة البيع)', '/sales/pos'],
+                  ['شحنة من المصنع', '/shipments/new'],
                   ['استلام بضاعة', '/inventory/receive'],
                   ['زيارة أو متابعة', '/distribution/visits?new=1'],
                   ['عميل جديد', '/customers?new=1'],

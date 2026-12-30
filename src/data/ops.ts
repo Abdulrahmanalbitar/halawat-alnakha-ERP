@@ -6,7 +6,6 @@ import {
   clearCheque,
   postCreditNote,
   disposeBatch,
-  receiveShipment,
   postJE,
   reverseJE,
   postBill,
@@ -17,6 +16,7 @@ import {
 } from './engine';
 import { BATCH_ACTION, CUSTOMER_ACTION, LEAVE_ACTION, MODULE_LABEL, ORDER_ACTION, PERM_LABEL, PO_ACTION } from './labels';
 import { SALES_OPS } from './salesOps';
+import { SHIP_OPS } from './shipOps';
 import { COMPANY_OPS } from './companyOps';
 import { ADMIN_OPS } from './adminOps';
 import { TODAY, addDays, fmtMonth } from '../lib/dates';
@@ -142,11 +142,6 @@ export function applyOp(db: DB, op: Op): OpResult {
       b.status = p.status;
       audit(db, 'تغيير حالة دفعة', 'دفعة', b.lot, BATCH_ACTION[p.status] ?? p.status, op.at);
       return { message: 'تم تحديث حالة الدفعة' };
-    }
-    case 'receiveShipment': {
-      const val = receiveShipment(db, p.id, p.date ?? today, db.me.name);
-      audit(db, 'استلام شحنة', 'شحنة', p.id, `قيمة واصلة ${val.toLocaleString('en-US')} ر.س`, op.at);
-      return { message: `تم استلام ${p.id} وإنشاء الدفعات` };
     }
     case 'zatcaResubmit': {
       const i = db.invoices.find(x => x.id === p.id)!;
@@ -491,7 +486,7 @@ export function applyOp(db: DB, op: Op): OpResult {
       return { message: p.status === 'approved' ? 'تم اعتماد الاقتراح وتنفيذه' : 'تم تجاهل الاقتراح' };
     }
     default: {
-      const run = SALES_OPS[op.t] ?? ADMIN_OPS[op.t] ?? COMPANY_OPS[op.t];
+      const run = SALES_OPS[op.t] ?? ADMIN_OPS[op.t] ?? SHIP_OPS[op.t] ?? COMPANY_OPS[op.t];
       if (!run) throw new Error(`عملية غير معروفة ${op.t}`);
       const r = run(db, p, { today, time });
       if (r.log) audit(db, ...r.log, op.at);

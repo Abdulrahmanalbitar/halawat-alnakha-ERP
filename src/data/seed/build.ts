@@ -8,14 +8,15 @@ import type {
   Customer,
   Invoice,
   ComplianceDoc,
+  POLine,
   Suggestion,
   AuditEntry,
   Attendance,
-  StageKey,
 } from '../types';
 import { PRODUCT_LIST, DEMAND, SUPPLIERS, REPS, VEHICLES, EMPLOYEES, USERS, buildCustomers } from './master';
 import { PLAN_RULES, emptyDB } from './empty';
 import { buildSales } from './sales';
+import { STOP_KEYS, originProgress, stopProgress } from '../geo/places';
 import { offerLine } from '../../lib/offers';
 import { commissionBase, computePerf } from '../../lib/plan';
 import { staffDocs, vehicleDocs } from '../../lib/docs';
@@ -36,6 +37,7 @@ import {
   relDays,
 } from '../../lib/dates';
 import { routeKm, bestOrder } from '../../lib/route';
+import { PAPERS, STOPS } from '../../lib/shipments';
 import { r2, sumBy, pad } from '../../lib/num';
 import { priceFor } from '../../lib/customers';
 import {
@@ -80,17 +82,6 @@ const QUIET: [number, number][] = [
   [31, 38],
   [36, 34],
   [49, 55],
-];
-const STAGES: { key: StageKey; label: string; place: string; h: number }[] = [
-  { key: 'loading', label: 'التحميل في المصنع', place: 'حلب - المدينة الصناعية', h: 0 },
-  { key: 'nasib', label: 'الوصول إلى معبر نصيب', place: 'الحدود السورية', h: 9 },
-  { key: 'transship', label: 'المناقلة في ساحة نصيب', place: 'ساحة نصيب', h: 15 },
-  { key: 'jaber', label: 'معبر جابر', place: 'الجمارك الأردنية', h: 19 },
-  { key: 'transit', label: 'عبور الأردن', place: 'المفرق ← الأزرق', h: 24 },
-  { key: 'omari', label: 'معبر العمري', place: 'الخروج من الأردن', h: 30 },
-  { key: 'haditha', label: 'منفذ الحديثة', place: 'الجمارك السعودية', h: 34 },
-  { key: 'onroad', label: 'الطريق إلى الرياض', place: 'القريات ← حائل ← القصيم', h: 46 },
-  { key: 'warehouse', label: 'الاستلام في المستودع', place: 'الرياض - المنطقة الصناعية الثانية', h: 72 },
 ];
 const at = (date: string, h: number) => {
   const d = parse(date);
@@ -151,7 +142,7 @@ export function buildDB(): DB {
     D: 'دمشق - عدرا الصناعية',
     H: 'حماة - المنطقة الصناعية',
   };
-  const ORIGIN_PROGRESS: Record<string, number> = { A: 0, D: 0.166, H: 0.069 };
+  const orderId = (n: number, gi: number) => `PO-2026-${pad(140 + n * 3 + gi, 4)}`;
   function makePallets(depart: string, sid: number, suppliers: string[], old: boolean): Pallet[] {
     const pallets: Pallet[] = [];
     const list = db.products.filter(p => suppliers.includes(p.supplierId)).map(p => p.id);
@@ -174,7 +165,15 @@ export function buildDB(): DB {
       const lot = `L${pd.slice(2, 4)}${pd.slice(5, 7)}-${pid.slice(-3)}${String.fromCharCode(65 + (sid % 26))}`;
       const perPallet = Math.round(Math.min(110, 760 / p.cartonKg));
       for (let s = 0; s < slots[k]; s++)
-        pallets.push({ productId: pid, cartons: perPallet - rng.int(0, 6), lot, productionDate: pd, expiryDate: ed });
+        pallets.push({
+          productId: pid,
+          cartons: perPallet - rng.int(0, 6),
+          lot,
+          productionDate: pd,
+          expiryDate: ed,
+          priceUsd: p.costUsd,
+          poId: orderId(sid, suppliers.indexOf(p.supplierId)),
+        });
     });
     return pallets;
   }
@@ -190,12 +189,13 @@ export function buildDB(): DB {
     const rate = 3.75,
       goodsSar = r2(goodsUsd * rate);
     const delayH = n === 29 ? 30 : n === 31 ? 2 : n === 32 ? 0 : rng.int(0, 8);
-    const stages: ShipStage[] = STAGES.map((s, i) => ({
-      key: s.key,
-      label: s.label,
-      place: i === 0 ? `${ORIGIN_PLACE[SHIP_GROUP[n]]}` : s.place,
-      planned: at(depart, s.h),
-      actual: i < cur || status === 'delivered' ? at(depart, s.h + (i >= 6 ? delayH : Math.round(delayH / 3))) : undefined,
+    const stages: ShipStage[] = STOP_KEYS.map((key, i) => ({
+      key,
+      label: STOPS[key].label,
+      place: i === 0 ? ORIGIN_PLACE[SHIP_GROUP[n]] : STOPS[key].place,
+      planned: at(depart, STOPS[key].h),
+      actual:
+        i < cur || status === 'delivered' ? at(depart, STOPS[key].h + (i >= 6 ? delayH : Math.round(delayH / 3))) : undefined,
     }));
     const freight = [
       { key: 'sy_freight', label: 'نقل داخلي سوريا (المصنع ← نصيب)', amount: 9000, basis: 'weight' as const },
@@ -250,14 +250,20 @@ export function buildDB(): DB {
     // landed cost table treats goods separately; remove it from the spreadable cost lines
     const sh: Shipment = {
       id,
-      poIds: group.map((_, gi) => `PO-2026-${pad(140 + n * 3 + gi, 4)}`),
+      poIds: group.map((_, gi) => orderId(n, gi)),
       supplierId,
       status,
       origin: db.suppliers.find(x => x.id === supplierId)!.city,
       departDate: depart,
       eta: addDays(depart, 3 + (delayH > 20 ? 1 : 0)),
       etaTime: n === 31 ? '07:40' : n === 32 ? '18:20' : '14:00',
-      truckSy: { plate: `حلب ${rng.int(100000, 999999)}`, driver: rng.pick(SY_DRIVERS), phone: '+963 9XX XXX XXX' },
+      truckSy: {
+        plate: `حلب ${rng.int(100000, 999999)}`,
+        driver: rng.pick(SY_DRIVERS),
+        phone: '+963 9XX XXX XXX',
+        trailer: 'صندوق مغطى',
+        carrierId: 'S-0021',
+      },
       truckSa: {
         plate: `${rng.pick(['أ ب ن', 'ط ل ع', 'ر س ي', 'د ح م'])} ${rng.int(1000, 9999)}`,
         driver: rng.pick(SA_DRIVERS),
@@ -268,12 +274,9 @@ export function buildDB(): DB {
       stages,
       cur,
       progress: 0,
-      delayMin: delayH * 60,
       reeferSet: 18,
-      temps: [],
-      humidity: rng.int(48, 62),
-      fuelPct: rng.float(0.35, 0.85),
-      speed: 0,
+      // The Syrian truck of the last one has no device: people write down where it is, as a company does
+      feed: n === 33 ? undefined : { temps: [], humidity: rng.int(48, 62), fuelPct: rng.float(0.35, 0.85), speed: 0 },
       pallets,
       docs: [],
       costs: costs.filter(c => c.key !== 'goods'),
@@ -294,31 +297,22 @@ export function buildDB(): DB {
       t = Math.max(15.8, Math.min(19.6, t));
       temps.push(+t.toFixed(1));
     }
-    sh.temps = temps;
-    const docState = (i: number) =>
-      (status === 'delivered' || i < cur * 1.2 ? 'ok' : i === Math.round(cur * 1.2) ? 'review' : 'pending') as
-        'ok' | 'review' | 'pending';
-    sh.docs = [
-      ['invoice', 'الفاتورة التجارية'],
-      ['packing', 'قائمة التعبئة'],
-      ['origin', 'شهادة المنشأ (غرفة التجارة)'],
-      ['halal', 'شهادة الحلال'],
-      ['health', 'الشهادة الصحية'],
-      ['transit', 'بيان الترانزيت الأردني'],
-      ['cmr', 'بوليصة الشحن البري CMR'],
-      ['saber', 'شهادة مطابقة سابر'],
-      ['sfda', 'إذن فسح الغذاء والدواء'],
-      ['customs', 'البيان الجمركي (فسح)'],
-    ].map(([key, label], i) => ({
-      key,
-      label,
-      status: docState(i),
-      ref: docState(i) === 'ok' ? `${key.toUpperCase()}-${n}${pad(i, 2)}` : undefined,
-    }));
-    if (n === 29) {
-      const s = sh.docs.find(d => d.key === 'sfda')!;
-      s.status = 'review';
-    }
+    if (sh.feed) sh.feed.temps = temps;
+    const paper = (by: number, i: number) =>
+      status === 'delivered' || by < cur || (by === cur && i !== PAPERS.length - 1 && (cur > 0 || i < 4))
+        ? 'ok'
+        : by === cur || (by === 6 && cur >= 4 && PAPERS[i].key === 'customs')
+          ? 'review'
+          : 'pending';
+    sh.docs = PAPERS.map((p, i) => {
+      const state = paper(STOP_KEYS.indexOf(p.by), i);
+      return {
+        key: p.key,
+        label: p.label,
+        status: state,
+        ref: state === 'ok' ? (p.key === 'customs' ? sh.declarationNo : `${p.key.toUpperCase()}-${n}${pad(i, 2)}`) : undefined,
+      };
+    });
     return sh;
   }
   const SHIP_PLAN: [number, number, Shipment['status'], number, number?][] = [
@@ -537,6 +531,7 @@ export function buildDB(): DB {
             shipmentId: s.id,
             debitAccount: ACC.transit,
           });
+          (s.billIds ??= []).push(bill.id);
           const sup = db.suppliers.find(x => x.id === supId)!;
           const advUsd = r2(usd * 0.3);
           postVoucher(db, {
@@ -571,6 +566,7 @@ export function buildDB(): DB {
           shipmentId: s.id,
           debitAccount: ACC.transit,
         });
+        ins.billId = ib.id;
         postVoucher(db, {
           kind: 'payment',
           date,
@@ -585,7 +581,7 @@ export function buildDB(): DB {
           user: 'أحمد عبدالقادر',
         });
         const syF = s.costs.find(c => c.key === 'sy_freight')!;
-        postBill(db, {
+        syF.billId = postBill(db, {
           supplierId: 'S-0021',
           date,
           dueDate: addDays(date, 15),
@@ -597,11 +593,11 @@ export function buildDB(): DB {
           amountFx: syF.amount,
           shipmentId: s.id,
           debitAccount: ACC.transit,
-        });
+        }).id;
       }
       if (s.cur >= 3 && date === addDays(dep, 1)) {
         const lines = s.costs.filter(c => c.key === 'transship' || c.key === 'jo_transit' || c.key === 'main_freight');
-        postBill(db, {
+        const b = postBill(db, {
           supplierId: 'S-0021',
           date,
           dueDate: addDays(date, 15),
@@ -614,6 +610,7 @@ export function buildDB(): DB {
           shipmentId: s.id,
           debitAccount: ACC.transit,
         });
+        for (const c of lines) c.billId = b.id;
       }
       if (s.cur >= 7 && date === addDays(dep, s.id === 'SH-2026-029' ? 3 : 2)) {
         const lines = s.costs.filter(c => ['duty', 'clearance', 'sfda', 'port'].includes(c.key));
@@ -626,11 +623,13 @@ export function buildDB(): DB {
           desc: `رسوم جمركية وتخليص ${s.id}`,
           amount: sumBy(lines, c => c.amount),
           vat,
+          importVat: true,
           currency: 'SAR',
           amountFx: sumBy(lines, c => c.amount),
           shipmentId: s.id,
           debitAccount: ACC.transit,
         });
+        for (const c of lines) c.billId = b.id;
         postVoucher(db, {
           kind: 'payment',
           date,
@@ -1047,13 +1046,14 @@ export function buildDB(): DB {
   // ---------- current state of in-transit shipments ----------
   for (const { s, pr } of ships) {
     if (s.status === 'delivered') continue;
-    const stageStart = [0, 0.02, 0.21, 0.215, 0.23, 0.33, 0.34, 0.35, 1];
-    const p0 = stageStart[s.cur] ?? 0,
-      p1 = stageStart[s.cur + 1] ?? 1;
-    s.progress = s.status === 'loading' ? ORIGIN_PROGRESS[SHIP_GROUP[Number(s.id.slice(-3))]] : +(p0 + (p1 - p0) * pr).toFixed(3);
-    s.speed = s.status === 'in_transit' && s.cur === 7 ? 86 : s.status === 'in_transit' ? 52 : 0;
+    const [from, to] = [s.cur, s.cur + 1].map(i => stopProgress(s.stages[i].key));
+    s.progress = +(
+      s.status === 'loading' ? originProgress(s.stages[0].place) : s.status === 'customs' ? from : from + (to - from) * pr
+    ).toFixed(3);
+    if (s.feed) s.feed.speed = s.status !== 'in_transit' ? 0 : s.cur === 7 ? 86 : 52;
+    s.costs = s.costs.filter(c => c.billId); // the rest is billed when it is due
     s.stages.forEach((st, i) => {
-      if (i < s.cur) st.actual = st.actual ?? st.planned;
+      if (i < s.cur || (i === s.cur && s.status !== 'loading')) st.actual ??= st.planned;
     });
   }
   const sh31 = db.shipments.find(s => s.id === 'SH-2026-031')!;
@@ -1174,30 +1174,31 @@ function buildToday(db: DB, rng: ReturnType<typeof makeRng>) {
 }
 
 function buildPeripheral(db: DB, rng: ReturnType<typeof makeRng>) {
-  // purchase orders mirror the shipments, plus open ones
-  for (const s of db.shipments) {
-    const lines = Object.values(
-      s.pallets.reduce<Record<string, { productId: string; qty: number; priceUsd: number }>>((m, p) => {
-        const pr = db.products.find(x => x.id === p.productId)!;
-        (m[p.productId] ||= { productId: p.productId, qty: 0, priceUsd: pr.costUsd }).qty += p.cartons;
-        return m;
-      }, {}),
-    );
-    db.pos.push({
-      id: s.poIds[0],
-      supplierId: s.supplierId,
-      date: addDays(s.departDate, -12),
-      status: s.status === 'delivered' ? 'received' : s.status === 'loading' ? 'loading' : 'shipped',
-      currency: 'USD',
-      rate: 3.75,
-      incoterm: 'FCA حلب',
-      paymentTerms: db.suppliers.find(x => x.id === s.supplierId)!.paymentTerms,
-      lines,
-      shipmentId: s.id,
-      expectedDate: s.eta,
-      approvedBy: 'سامر الحلبي',
-    });
-  }
+  // one purchase order for each factory on a truck, plus open ones
+  for (const s of db.shipments)
+    for (const id of s.poIds) {
+      const lines = new Map<string, POLine>();
+      for (const p of s.pallets.filter(x => x.poId === id)) {
+        const l = lines.get(p.productId) ?? { productId: p.productId, qty: 0, priceUsd: p.priceUsd! };
+        l.qty += p.cartons;
+        lines.set(p.productId, l);
+      }
+      const sup = db.suppliers.find(x => x.id === db.products.find(p => lines.has(p.id))!.supplierId)!;
+      db.pos.push({
+        id,
+        supplierId: sup.id,
+        date: addDays(s.departDate, -12),
+        status: s.status === 'delivered' ? 'received' : s.status === 'loading' ? 'loading' : 'shipped',
+        currency: 'USD',
+        rate: 3.75,
+        incoterm: `FCA ${sup.city}`,
+        paymentTerms: sup.paymentTerms,
+        lines: [...lines.values()],
+        shipmentId: s.id,
+        expectedDate: s.eta,
+        approvedBy: 'سامر الحلبي',
+      });
+    }
   const mk = (
     id: string,
     sup: string,

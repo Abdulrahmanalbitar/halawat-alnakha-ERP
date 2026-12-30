@@ -222,14 +222,14 @@ export function partyLedger(db: DB, party: string, accounts: string[]): PartyRow
   });
 }
 
-/** Held at the border past its planned day: nobody knows the arrival time until customs release the truck. */
-export const isHeld = (s: Shipment) => (s.status === 'customs' || s.status === 'at_border') && s.eta <= TODAY;
+/** Held by customs, or still at a border on the day it should arrive: nobody knows the arrival time until the truck is released. */
+export const isHeld = (s: Shipment) => s.status === 'customs' || (s.status === 'at_border' && s.eta <= TODAY);
 /** Arrival as a headline and a small line under it. */
 export const arrival = (s: Shipment): [string, string] =>
   s.deliveredDate
     ? [fmtDateShort(s.deliveredDate), 'وصلت']
     : isHeld(s)
-      ? ['بعد الفسح', `كان ${fmtDateShort(s.eta)}`]
+      ? ['بعد الفسح', `المخطط ${fmtDateShort(s.eta)}`]
       : [fmtDateShort(s.eta), s.etaTime];
 
 export const PO_LABEL: Record<POStatus, string> = {

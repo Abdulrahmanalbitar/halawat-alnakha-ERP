@@ -1,11 +1,13 @@
 import type { DB } from '../../data/types';
 import { realCustomers } from '../customers';
 import { setupSteps } from '../setup';
+import { missingPapers } from '../shipments';
 import { FIELD_RULES as F } from './field';
 import { GUIDE_RULES as G } from './guide';
 import { find, norm, stem, wordsOf, type Answer, type Question, type Rule } from './kit';
 import { MONEY_RULES as M } from './money';
 import { PAPER_RULES, PARTY_RULES, sampleReceipt } from './records';
+import { SHIP_RULES } from './ships';
 import { STOCK_RULES as S } from './stock';
 
 export type { Answer } from './kit';
@@ -15,6 +17,7 @@ const RULES: Rule[] = [
   G.how,
   G.setup,
   ...PAPER_RULES,
+  ...SHIP_RULES,
   G.report,
   F.city,
   F.commissions,
@@ -94,6 +97,8 @@ export const quickQuestions = (db: DB): string[] =>
     [true, 'شو لازم أعمل اليوم؟'],
     [db.reps.length, 'كم وصلنا من هدف الشهر؟'],
     [db.shipments.some(s => s.status !== 'delivered'), 'وين الشاحنة الآن؟'],
+    [db.shipments.some(s => s.status !== 'delivered'), 'شو حمولة الشاحنة وصلاحيتها؟'],
+    [db.shipments.some(s => missingPapers(s).length), 'شو المستندات الناقصة للشحنات؟'],
     [db.batches.length, 'شو رح تنتهي صلاحيته قريباً؟'],
     [db.pendingStock?.length, 'شو الأصناف بدون تاريخ صلاحية؟'],
     [db.invoices.length, 'مين متأخر بالدفع؟'],
@@ -103,6 +108,7 @@ export const quickQuestions = (db: DB): string[] =>
     [db.invoices.length, 'شو الأصناف الراكدة؟'],
     [db.leads.length, 'شو وضع العملاء المحتملين؟'],
     [db.reps.length && db.invoices.length, 'كم عمولات المناديب؟'],
+    [db.shipments.some(s => s.costs.length), 'كم تكلف الكرتونة الواصلة؟'],
     [true, 'كم السيولة؟'],
     [sampleReceipt(db), sampleReceipt(db)],
     [db.compliance.length, 'أي وثائق لازم تتجدد؟'],
