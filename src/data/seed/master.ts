@@ -472,7 +472,7 @@ export const PRODUCT_LIST: Product[] = PRODUCTS.map(
     pack,
     unitsPerCarton: units,
     cartonKg: kg,
-    cartonCbm: +(kg / 260).toFixed(3),
+    cartonCbm: +(kg / 320).toFixed(3),
     barcode: withCheck(`62${8100000130 + i * 792}`),
     shelfLifeMonths: sl,
     priceWholesale: Math.round(price * MARKUP),

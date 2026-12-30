@@ -19,13 +19,14 @@ import {
 } from '../../components/ui';
 import { ProductCell, daysText } from '../../components/common';
 import { productMap } from '../../lib/selectors';
+import { expiryFrom } from '../../lib/shipForm';
 import { productCosts } from '../../lib/stock';
 import { TODAY, addDays, daysFromToday } from '../../lib/dates';
 import { arCartons, arItems } from '../../lib/ar';
 import { money, num } from '../../lib/format';
 import { r2, sumBy } from '../../lib/num';
 import { ProductForm } from './ProductForm';
-import { SupplierForm } from '../purchasing/SupplierForm';
+import { SupplierPick } from '../purchasing/SupplierPick';
 
 interface Line {
   key: number;
@@ -46,20 +47,13 @@ const blankLine = (): Line => ({
   expiryDate: '',
   lot: '',
 });
-/** Expiry worked out from the production date and the product's shelf life; the user can still change it. */
-const expiryFrom = (db: DB, id: string, made: string) => {
-  const p = productMap(db).get(id);
-  return p && made ? addDays(made, Math.round(p.shelfLifeMonths * 30.4)) : '';
-};
-
 export default function Receive() {
   const db = useDB(),
     act = useAct(),
     nav = useNavigate(),
     [sp] = useSearchParams(),
-    po = db.pos.find(p => p.id === sp.get('po') && p.status !== 'received'),
-    goods = db.suppliers.filter(s => s.kind === 'goods');
-  const [sid, setSid] = useState(po?.supplierId ?? goods[0]?.id ?? ''),
+    po = db.pos.find(p => p.id === sp.get('po') && p.status !== 'received');
+  const [sid, setSid] = useState(() => po?.supplierId ?? db.suppliers.find(s => s.kind === 'goods')?.id ?? ''),
     [ref, setRef] = useState(''),
     [date, setDate] = useState(TODAY),
     [due, setDue] = useState(addDays(TODAY, 30)),
@@ -73,8 +67,7 @@ export default function Receive() {
           unitCost: r2(l.priceUsd * po.rate) || '',
         })) ?? [blankLine()],
     ),
-    [newProduct, setNewProduct] = useState<number | null>(null),
-    [newSupplier, setNewSupplier] = useState(false);
+    [newProduct, setNewProduct] = useState<number | null>(null);
   const set = (key: number, x: Partial<Line>) => setLines(ls => ls.map(l => (l.key === key ? { ...l, ...x } : l))),
     pick = (key: number, id: string, from = db) => {
       const l = lines.find(x => x.key === key)!,
@@ -82,7 +75,7 @@ export default function Receive() {
       set(key, {
         productId: id,
         unitCost: l.unitCost || cost || '',
-        expiryDate: l.expiryDate || expiryFrom(from, id, l.productionDate),
+        expiryDate: l.expiryDate || expiryFrom(productMap(from).get(id), l.productionDate),
       });
     };
   const used = lines.filter(l => l.productId || l.qty),
@@ -129,24 +122,7 @@ export default function Receive() {
         />
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Field label="المورد" className="col-span-2">
-            <div className="flex gap-1.5">
-              <Select value={sid} onChange={e => setSid(e.target.value)}>
-                <option value="">اختر المورد...</option>
-                {goods.map(s => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </Select>
-              <IconButton
-                type="button"
-                label="مورد جديد"
-                className="!h-9 !w-9 shrink-0 border border-line-2"
-                onClick={() => setNewSupplier(true)}
-              >
-                <Plus className="h-4 w-4" />
-              </IconButton>
-            </div>
+            <SupplierPick value={sid} onChange={setSid} />
           </Field>
           <Field label="رقم فاتورته أو بيان الشحن">
             <Input dir="ltr" className="text-right" value={ref} onChange={e => setRef(e.target.value)} />
@@ -213,7 +189,7 @@ export default function Receive() {
                     onChange={e =>
                       set(l.key, {
                         productionDate: e.target.value,
-                        expiryDate: expiryFrom(db, l.productId, e.target.value) || l.expiryDate,
+                        expiryDate: expiryFrom(productMap(db).get(l.productId), e.target.value) || l.expiryDate,
                       })
                     }
                   />
@@ -268,7 +244,6 @@ export default function Receive() {
       {newProduct !== null && (
         <ProductForm onClose={() => setNewProduct(null)} onSaved={id => pick(newProduct, id, useStore.getState().db)} />
       )}
-      {newSupplier && <SupplierForm onClose={() => setNewSupplier(false)} onSaved={setSid} />}
     </div>
   );
 }

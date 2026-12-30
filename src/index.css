@@ -147,6 +147,11 @@ body {
   .print-note::before {
     content: var(--paper-note);
   }
+  /* Goods papers (packing list, order, carton label) are no tax documents, so a company's own carry no note:
+     at the border or at the factory it would only raise questions. */
+  :root[data-mode='company'] .print-goods::after {
+    display: none;
+  }
   * {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;

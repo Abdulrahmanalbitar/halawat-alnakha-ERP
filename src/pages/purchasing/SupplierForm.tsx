@@ -9,15 +9,18 @@ import { SUP_KIND } from './kinds';
 
 export function SupplierForm({
   supplier,
+  kind = 'goods',
   onClose,
   onSaved,
 }: {
   supplier?: Supplier;
+  /** What a new one starts as. */
+  kind?: Supplier['kind'];
   onClose: () => void;
   onSaved?: (id: string) => void;
 }) {
   const act = useAct(),
-    [s, setS] = useState<Supplier>(() => supplier ?? { ...blankSupplier(), since: TODAY });
+    [s, setS] = useState<Supplier>(() => supplier ?? { ...blankSupplier(kind), since: TODAY });
   const set = (x: Partial<Supplier>) => setS({ ...s, ...x }),
     text = (k: 'name' | 'city' | 'country' | 'contact' | 'paymentTerms') => ({
       value: s[k],

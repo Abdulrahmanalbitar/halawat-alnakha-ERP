@@ -1,4 +1,4 @@
-import type { DB } from '../data/types';
+import type { Bill, DB } from '../data/types';
 import { ACC } from '../data/engine';
 import { addDays } from './dates';
 import { pad, r2 } from './num';
@@ -43,17 +43,19 @@ export const vatReturn = (db: DB, q: Quarter) =>
         z.ret[0] += c.net;
         z.ret[1] += c.vat;
       }
-    for (const b of db.bills)
-      if (within(b.date)) {
-        const kind = sm.get(b.supplierId)?.kind;
-        if (!b.vat) {
-          if (kind !== 'goods') z.exempt += b.amount;
-          continue;
-        }
-        const t = kind === 'customs' ? z.cust : z.loc;
-        t[0] += t === z.cust ? b.vat / 0.15 : b.amount;
-        t[1] += b.vat;
+    const bill = (b: Bill, sign: 1 | -1) => {
+      if (!b.vat) {
+        if (sm.get(b.supplierId)?.kind !== 'goods') z.exempt += sign * b.amount;
+        return;
       }
+      const t = b.importVat ? z.cust : z.loc;
+      t[0] += sign * (b.importVat ? b.vat / 0.15 : b.amount);
+      t[1] += sign * b.vat;
+    };
+    for (const b of db.bills) {
+      if (within(b.date)) bill(b, 1);
+      if (b.cancelled && within(b.cancelled)) bill(b, -1);
+    }
     for (const v of db.vouchers)
       if (within(v.date) && v.status === 'posted' && v.vatAmount) {
         z.oth[0] += v.amountSar - v.vatAmount;

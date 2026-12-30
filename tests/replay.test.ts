@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { afterAll, expect, it, vi } from 'vitest';
 import type { DB } from '../src/data/types';
 import type { Op } from '../src/data/ops';
@@ -9,7 +10,8 @@ import type { Op } from '../src/data/ops';
 vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-02T09:00') });
 afterAll(() => void vi.useRealTimers());
 
-type Step = [t: string, p: object | ((db: DB, plan: typeof import('../src/lib/plan')) => object)];
+type Lib = typeof import('../src/lib/plan') & typeof import('../src/lib/shipForm');
+type Step = [t: string, p: object | ((db: DB, lib: Lib) => object)];
 const customer = (db: DB, id: string) => db.customers.find(c => c.id === id)!;
 const batch = (db: DB, productId: string, i = 0) => db.batches.filter(b => b.productId === productId && b.qty > 0)[i];
 const pay = (x: object) => ({
@@ -101,6 +103,25 @@ const order = {
   lines: [{ productId: 'P-2', qty: 30, unitPrice: 8 }],
   expectedDate: '2027-01-20',
 };
+const truckload = { ...order, id: 'PO-2027-0002', status: 'approved', lines: [{ productId: 'P-1', qty: 200, priceUsd: 12 }] };
+/** A cost of the only shipment. */
+const cost = (key: string, amount: number, x: object = {}) => ({
+  id: 'SH-2027-001',
+  partyId: 'S-0002',
+  ref: 'N-1',
+  date: '2027-01-21',
+  dueDate: '2027-02-21',
+  lines: [{ key, label: key, basis: 'value', amount, vat: 0, currency: 'SAR', amountFx: amount }],
+  ...x,
+});
+const depart = (db: DB, lib: Lib) =>
+  lib.toDeparture(db, db.shipments[0], {
+    date: '2027-01-21',
+    time: '12:00',
+    seal: '',
+    bills: lib.billForms(db, db.shipments[0], '2027-01-21').map(b => ({ ...b, ref: 'CI-1' })),
+    keepRest: true,
+  });
 const promo = {
   id: 'PR-001',
   name: '10 + 1',
@@ -112,6 +133,16 @@ const promo = {
   target: 'الكل',
   status: 'active',
   replies: [],
+};
+const bill = {
+  supplierId: 'S-0002',
+  ref: 'K-1',
+  date: '2027-02-01',
+  dueDate: '2027-02-15',
+  desc: 'كهرباء',
+  amount: 200,
+  vat: 30,
+  debitAccount: '5290',
 };
 const visit = {
   repId: 'R-01',
@@ -316,6 +347,75 @@ const MONTH: [string, Step[]][] = [
     ],
   ],
   [
+    '2027-01-21',
+    [
+      ['poAdd', truckload],
+      [
+        'voucher',
+        pay({
+          kind: 'payment',
+          date: '2027-01-21',
+          partyType: 'supplier',
+          partyId: 'S-0001',
+          partyName: 'مورد تجريبي',
+          cashAccount: '1112',
+          amount: 1500,
+        }),
+      ],
+      [
+        'shipmentSave',
+        (db, lib) => {
+          const f = lib.newForm(db, [truckload.id]);
+          Object.assign(f.lines[0], { cartons: 180, lot: 'L-1', expiryDate: '2027-12-01' });
+          return { shipment: lib.toDraft(db, f) };
+        },
+      ],
+      ['shipmentSave', (db, lib) => ({ shipment: { ...lib.toDraft(db, lib.newForm(db, [])), pallets: [], cartons: 0 } })],
+      ['shipmentDrop', { id: 'SH-2027-002' }],
+      ['shipmentLeave', depart],
+      ['shipmentRecall', { id: 'SH-2027-001', reason: 'خطأ في السعر' }],
+      ['shipmentLeave', depart],
+      ['shipmentCost', cost('main_freight', 900)],
+      ['shipmentCost', cost('port', 60)],
+      ['shipmentCostDrop', db => ({ id: 'SH-2027-001', billId: db.shipments[0].costs[1].billId, reason: 'مكرر' })],
+      ['shipmentDoc', { id: 'SH-2027-001', doc: { key: 'origin', label: 'شهادة المنشأ', status: 'ok', ref: '7' } }],
+    ],
+  ],
+  [
+    '2027-01-27',
+    [
+      [
+        'shipmentMove',
+        {
+          id: 'SH-2027-001',
+          stop: { key: 'haditha', at: '2027-01-27T08:00' },
+          status: 'at_border',
+          progress: 0.32,
+          eta: '2027-01-28',
+          event: { time: '2027-01-27T08:00', text: 'وصلت الحديثة', kind: 'info' },
+        },
+      ],
+      [
+        'receiveShipment',
+        (db, lib) => {
+          const lines = lib.countForm(db.shipments[0]),
+            bill = db.bills.find(b => b.shipmentId && !b.cancelled)!;
+          lines[0].good = 175;
+          return { id: 'SH-2027-001', count: lib.toCount(db, db.shipments[0], lines, { billId: bill.id, amount: 100 }) };
+        },
+      ],
+      ['invoice', sale({ date: '2027-01-27', items: [{ productId: 'P-1', qty: 5, price: 90, batchId: 'B-27001-01' }] })],
+      ['shipmentCost', cost('clearance', 350, { pay: { account: '1112', method: 'transfer' } })],
+      ['billAdd', { ...bill, ref: 'K-0' }],
+      [
+        'voucher',
+        pay({ kind: 'payment', date: '2027-01-27', partyType: 'supplier', partyId: 'S-0002', partyName: 'خدمات', amount: 50 }),
+      ],
+      ['advanceApply', db => ({ billId: db.bills.at(-1)!.id, amount: 50 })],
+      ['billCancel', db => ({ id: db.bills.at(-1)!.id, reason: 'مكررة' })],
+    ],
+  ],
+  [
     '2027-02-01',
     [
       ['dispose', db => ({ batchId: batch(db, 'P-2').id, qty: batch(db, 'P-2').qty, reason: 'منتهي الصلاحية' })],
@@ -325,21 +425,9 @@ const MONTH: [string, Step[]][] = [
       ['payroll', db => ({ month: '2027-01', lines: db.payroll[0].lines })],
       [
         'commissionApprove',
-        (db, plan) => ({ month: '2027-01', base: 'sales', lines: plan.commissionLines(db, '2027-01').filter(l => l.amount > 0) }),
+        (db, lib) => ({ month: '2027-01', base: 'sales', lines: lib.commissionLines(db, '2027-01').filter(l => l.amount > 0) }),
       ],
-      [
-        'billAdd',
-        {
-          supplierId: 'S-0002',
-          ref: 'K-1',
-          date: '2027-02-01',
-          dueDate: '2027-02-15',
-          desc: 'كهرباء',
-          amount: 200,
-          vat: 30,
-          debitAccount: '5290',
-        },
-      ],
+      ['billAdd', bill],
       ['companyImport', db => ({ products: [{ ...db.products[0], cost: 55 }], tasks: [{ ...task, id: 'T-09' }] })],
     ],
   ],
@@ -377,7 +465,7 @@ async function openOn(day: string, saved: string) {
   vi.resetModules();
   const { applyOp, toLog } = await import('../src/data/ops'),
     { companyDB } = await import('../src/data/seed/empty'),
-    plan = await import('../src/lib/plan'),
+    lib = { ...(await import('../src/lib/plan')), ...(await import('../src/lib/shipForm')) },
     log = JSON.parse(saved) as Op[];
   let db = companyDB();
   for (const op of log) {
@@ -388,7 +476,7 @@ async function openOn(day: string, saved: string) {
     db: () => db,
     log,
     act([t, p]: Step) {
-      const op = { t, at: `${day}T10:00`, p: toLog(typeof p === 'function' ? p(db, plan) : p) };
+      const op = { t, at: `${day}T10:00`, p: toLog(typeof p === 'function' ? p(db, lib) : p) };
       applyOp(db, op);
       db = { ...db };
       log.push(op);
@@ -420,8 +508,17 @@ it('gives the same books whenever the log is opened', async () => {
   }
   // An operation that is added later belongs in this month too
   const done = new Set((JSON.parse(saved) as Op[]).map(o => o.t));
-  for (const file of ['salesOps', 'companyOps', 'adminOps'] as const) {
+  for (const file of ['salesOps', 'companyOps', 'adminOps', 'shipOps'] as const) {
     const ops = Object.values(await import(`../src/data/${file}.ts`)).find(x => typeof x === 'object') as object;
     for (const t of Object.keys(ops)) expect(done, `${file}: ${t}`).toContain(t);
+  }
+  // At a release: RELEASED=2027-01-31 npx vitest run tests/replay.test.ts   keeps this month for released.test.ts
+  if (process.env.RELEASED) {
+    const app = await openOn('2027-02-08', saved),
+      show = JSON.stringify((await import('./helpers')).figures(app.db()), null, 1);
+    writeFileSync(
+      new URL(`released/${process.env.RELEASED}.json`, import.meta.url),
+      `{"log": [\n${app.log.map(o => JSON.stringify(o)).join(',\n')}\n],\n"figures": ${show}}\n`,
+    );
   }
 });

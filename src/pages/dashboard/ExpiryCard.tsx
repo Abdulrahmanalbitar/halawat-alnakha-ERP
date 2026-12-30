@@ -4,7 +4,7 @@ import { useDB } from '../../data/store';
 import { Badge, Button, Card, CardHeader, Empty, Progress, cn } from '../../components/ui';
 import { ProductIcon } from '../../components/brand';
 import { BUCKET_LABEL, BUCKET_TONE, expiryRows } from '../../lib/selectors';
-import { arDays, arItems } from '../../lib/ar';
+import { arDays, arItems, batchWord } from '../../lib/ar';
 import { fmtDate } from '../../lib/dates';
 import { money0, num } from '../../lib/format';
 import { sumBy } from '../../lib/num';
@@ -65,7 +65,7 @@ export function ExpiryCard() {
                 >
                   <div className="text-2xs text-ink-2">{BUCKET_LABEL[b]}</div>
                   <div className="mt-1 text-xl font-semibold tabular-nums">
-                    {list.length} <span className="text-xs font-normal text-ink-3">دفعات</span>
+                    {list.length} <span className="text-xs font-normal text-ink-3">{batchWord(list.length)}</span>
                   </div>
                   <div className="text-2xs text-ink-3 tabular-nums">
                     {num(sumBy(list, x => x.b.qty))} كرتونة · {money0(sumBy(list, x => x.b.qty * x.b.unitCost))} ر.س

@@ -1,11 +1,13 @@
 import { landedCost } from '../../data/engine';
-import { arItems } from '../ar';
-import { num } from '../format';
+import { arDays, arItems } from '../ar';
+import { diffDays } from '../dates';
+import { num, pct } from '../format';
 import { sumBy } from '../num';
 import { BUCKET_LABEL, batchMap, expiryRows, productMap, stockByProduct, supplierMap } from '../selectors';
 import { MOVE_CLASS, turnover } from '../stock';
 import { col, sar, type Cell, type Report } from './kit';
 
+const LOST = 'ناقص أو تالف في الشحن';
 const STOCK_EMPTY = 'تظهر الأصناف بعد إدخال رصيد المستودع أو استلام بضاعة';
 export const GOODS_REPORTS: Report[] = [
   {
@@ -172,6 +174,13 @@ export const GOODS_REPORTS: Report[] = [
               Math.abs(m.qty),
               Math.abs(m.qty) * (bm.get(m.batchId)?.unitCost ?? 0),
             ]),
+          ...db.shipments
+            .filter(s => s.deliveredDate && s.deliveredDate >= a && s.deliveredDate <= b)
+            .flatMap(s =>
+              (s.count?.lines ?? [])
+                .filter(l => l.lost > 0)
+                .map(l => [s.deliveredDate!, name(l.productId), LOST, `الشحنة ${s.id}`, l.lost, l.lost * l.unitCost]),
+            ),
         ];
       const total = (kind: string) =>
         sumBy(
@@ -185,8 +194,9 @@ export const GOODS_REPORTS: Report[] = [
           sar('مرتجع سليم', total('مرتجع سليم')),
           sar('مرتجع تالف', total('مرتجع تالف')),
           sar('إتلاف بالتكلفة', total('إتلاف')),
+          ...(total(LOST) ? [sar(LOST, total(LOST))] : []),
         ],
-        note: 'المرتجع بسعر البيع قبل الضريبة، والإتلاف بالتكلفة الواصلة.',
+        note: 'المرتجع بسعر البيع قبل الضريبة، والإتلاف والنقص بالتكلفة الواصلة.',
       };
     },
   },
@@ -225,6 +235,50 @@ export const GOODS_REPORTS: Report[] = [
         }),
       chart: { col: 6 },
     }),
+  },
+  {
+    id: 'trip',
+    group: 'المشتريات',
+    title: 'رحلات الشحنات',
+    sub: 'مدة كل رحلة وتأخرها عن موعدها، والناقص والتالف عند الاستلام',
+    empty: 'تظهر الرحلات بعد استلام أول شحنة في المستودع',
+    run: db => {
+      const done = db.shipments.filter(s => s.deliveredDate),
+        days = done.map(s => diffDays(s.deliveredDate!, s.departDate)),
+        late = done.map(s => Math.max(0, diffDays(s.deliveredDate!, s.stages.at(-1)!.planned.slice(0, 10)))),
+        lost = done.map(s => sumBy(s.count?.lines ?? [], l => l.lost)),
+        cartons = sumBy(done, s => s.cartons);
+      return {
+        cols: [
+          col('الشحنة'),
+          col('المورد'),
+          col('الانطلاق', 'date'),
+          col('الاستلام', 'date'),
+          col('أيام الرحلة', 'num'),
+          col('أيام التأخير', 'num'),
+          col('الكراتين', 'num'),
+          col('ناقص وتالف', 'num'),
+        ],
+        rows: done.map((s, i) => [
+          s.id,
+          supplierMap(db).get(s.supplierId)?.name ?? '',
+          s.departDate,
+          s.deliveredDate!,
+          days[i],
+          late[i],
+          s.cartons,
+          lost[i],
+        ]),
+        kpis: done.length
+          ? [
+              { l: 'متوسط الرحلة', v: arDays(Math.round(sumBy(days, d => d) / done.length)) },
+              { l: 'وصلت في موعدها', v: pct(late.filter(d => !d).length / done.length, 0) },
+              { l: 'ناقص وتالف', v: pct(cartons ? sumBy(lost, n => n) / cartons : 0) },
+            ]
+          : undefined,
+        chart: { col: 4 },
+      };
+    },
   },
   {
     id: 'supp',

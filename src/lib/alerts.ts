@@ -4,7 +4,9 @@ import { TODAY, addDays, dayName, weekday } from './dates';
 import { money0, num } from './format';
 import { sumBy } from './num';
 import { dueRows, followUps, taskState } from './plan';
-import { billsOut, docExpiry, expiryRows, isHeld, memo } from './selectors';
+import { billsOut, docExpiry, expiryRows, memo } from './selectors';
+import { shipChecks } from './shipAdvice';
+import { isLoading } from './shipments';
 import { lowStock } from './stock';
 
 export interface Alert {
@@ -72,22 +74,29 @@ export const alerts = (db: DB): Alert[] =>
     add(low.length, () => ({
       key: 'low',
       tone: gone ? 'bad' : 'warn',
-      text: `${arItems(low.length)} تحتاج إعادة طلب${gone ? `، منها ${num(gone)} غير متوفر للبيع` : ''}`,
+      text: `${arCount(low.length, ['صنف واحد يحتاج', 'صنفان يحتاجان', 'أصناف تحتاج', 'صنفاً تحتاج'])} إعادة طلب${gone ? `، منها ${num(gone)} غير متوفر للبيع` : ''}`,
       sub: names(low.map(x => x.p.name)),
       to: '/inventory/turnover',
       cta: 'عرض الأصناف',
     }));
 
     // ---------- shipments and papers ----------
-    for (const s of db.shipments.filter(isHeld))
-      out.push({
-        key: `held-${s.id}`,
-        tone: 'bad',
-        text: `الشحنة ${s.id} محتجزة`,
-        sub: s.stages[s.cur]?.label ?? 'في المنفذ',
-        to: `/shipments/${s.id}`,
-        cta: 'ملف الشحنة',
-      });
+    // The most urgent point of every shipment. One that has arrived stays for a month, in case a cost of it was forgotten.
+    for (const s of db.shipments) {
+      if (s.deliveredDate && s.deliveredDate < addDays(TODAY, -30)) continue;
+      const list = shipChecks(db, s),
+        first = list.find(c => c.tone === 'bad' || c.tone === 'warn');
+      for (const c of [first, list.find(x => x.key === 'room' && !isLoading(s))])
+        if (c)
+          out.push({
+            key: `ship-${s.id}-${c.key}`,
+            tone: c.tone === 'bad' ? 'bad' : c === first ? 'warn' : 'info',
+            text: `${s.id}: ${c.text}`,
+            sub: c.sub ?? '',
+            to: `/shipments/${s.id}`,
+            cta: 'ملف الشحنة',
+          });
+    }
     const docs = db.compliance.filter(d => docExpiry(d).days <= 30);
     add(docs.length, () => ({
       key: 'docs',
@@ -148,11 +157,15 @@ export const alerts = (db: DB): Alert[] =>
       });
     const bo = billsOut(db),
       bills = db.bills.filter(b => (bo.get(b.id) ?? 0) > 0.01 && b.dueDate <= addDays(TODAY, 7));
+    const lateBills = bills.filter(b => b.dueDate < TODAY),
+      owed = (l: typeof bills) => `${money0(sumBy(l, b => bo.get(b.id)!))} ر.س`;
     add(bills.length, () => ({
       key: 'bills',
-      tone: bills.some(b => b.dueDate < TODAY) ? 'warn' : 'info',
-      text: `${money0(sumBy(bills, b => bo.get(b.id)!))} ر.س مستحقة للموردين خلال أسبوع`,
-      sub: arCount(bills.length, ['فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة']),
+      tone: lateBills.length ? 'warn' : 'info',
+      text: `${owed(bills)} ${lateBills.length === bills.length ? 'تأخر دفعها للموردين' : 'مستحقة للموردين خلال أسبوع'}`,
+      sub:
+        arCount(bills.length, ['فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة']) +
+        (lateBills.length && lateBills.length < bills.length ? `، منها ${owed(lateBills)} متأخرة` : ''),
       to: '/finance/payables',
       cta: 'ذمم الموردين',
     }));

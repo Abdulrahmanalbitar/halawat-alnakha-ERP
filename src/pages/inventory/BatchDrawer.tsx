@@ -35,7 +35,7 @@ import { TODAY, addDays, fmtDate, fmtHijri } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
 import { arCartons, arCustomers, arDays, arInvoices } from '../../lib/ar';
 import { batchOrigin, batchSupplier } from '../../lib/stock';
-import { leftoverAtExpiry, whoReceived } from './shared';
+import { leftoverAtExpiry, paceKnown, whoReceived } from './shared';
 import { printPage } from '../../lib/export';
 
 export function PromoModal({ batch, onClose }: { batch: Batch; onClose: () => void }) {
@@ -248,7 +248,7 @@ export function LabelModal({ batch, onClose }: { batch: Batch; onClose: () => vo
         </>
       }
     >
-      <div className="print-sheet rounded-xl border-2 border-ink p-4 print:mx-auto print:w-[100mm]">
+      <div className="print-sheet print-goods rounded-xl border-2 border-ink p-4 print:mx-auto print:w-[100mm]">
         <div className="flex items-start justify-between">
           <Logo />
           <QR text={`HN|${p.id}|${batch.lot}|${batch.expiryDate}`} size={76} />
@@ -432,6 +432,8 @@ export function BatchDrawer({
                 'لا يوجد رصيد من هذه الدفعة.'
               ) : e.days <= 0 ? (
                 'الدفعة منتهية ولا يمكن بيعها. الخيار المتبقي هو الإتلاف بمحضر.'
+              ) : !paceKnown(db) ? (
+                'يبدأ التوقع بعد أسبوعين من المبيعات، عندما تُعرف سرعة بيع الصنف.'
               ) : left > 0 ? (
                 <>
                   بمعدل البيع الحالي ({v.toFixed(1)} كرتونة يومياً) سيبقى <b className="text-bad">{num(left)} كرتونة</b> عند تاريخ

@@ -3,7 +3,7 @@ import { useDB } from '../data/store';
 import { Segmented, Stat } from '../components/ui';
 import { cashPosition, collectionsBetween, expiryRows, salesBetween, stockByProduct } from '../lib/selectors';
 import { D, TODAY, dayName, fmtDate } from '../lib/dates';
-import { arCount, arInvoices } from '../lib/ar';
+import { arInvoices, batchWord } from '../lib/ar';
 import { compact, num, pct } from '../lib/format';
 import { sumBy } from '../lib/num';
 import { Attention } from './dashboard/Attention';
@@ -84,7 +84,7 @@ export default function Dashboard() {
         <Stat
           label="تنتهي خلال 90 يوماً"
           value={soon.length}
-          unit={arCount(soon.length, ['دفعة', 'دفعة', 'دفعات', 'دفعة']).replace(/^[\d,]+ /, '')}
+          unit={batchWord(soon.length)}
           delta={expired ? `${expired} منتهية` : undefined}
           deltaTone="bad"
           hint={`بقيمة ${compact(sumBy(soon, x => x.b.qty * x.b.unitCost))} ر.س`}
@@ -96,7 +96,7 @@ export default function Dashboard() {
           <TruckCard shipId={shipId} onShip={setShipId} className="max-xl:-order-2" />
           <PlanCard />
           <ExpiryCard />
-          {db.invoices.length > 0 && (
+          {db.invoices.length > 0 ? (
             <>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <DailySales />
@@ -104,6 +104,8 @@ export default function Dashboard() {
               </div>
               <LatestInvoices />
             </>
+          ) : (
+            db.shipments.some(s => s.status !== 'delivered') && <Network onShip={setShipId} />
           )}
         </div>
         <div className="space-y-4">

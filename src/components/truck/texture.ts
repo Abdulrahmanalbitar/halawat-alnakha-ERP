@@ -29,8 +29,8 @@ function drawMark(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: numb
   ctx.stroke(new Path2D('M23.5 41.5c4.6 3 12 3.2 17.9-1.6'));
   ctx.restore();
 }
-/** Livery for the reefer trailer side: brand band, mark, Arabic wordmark and cold-chain badge. */
-export function trailerLivery() {
+/** The side of the trailer: brand band, mark, Arabic wordmark, and the degrees it is kept at when it is a cooled one. */
+export function trailerLivery(degrees?: number) {
   const W = 2048,
     H = 400;
   const c = document.createElement('canvas');
@@ -82,15 +82,17 @@ export function trailerLivery() {
   ctx.fillText('استيراد وتوزيع المواد الغذائية', W - 314, 238);
   // cold chain badge (left side)
   ctx.textAlign = 'center';
-  roundRect(ctx, 90, 70, 330, 120, 60);
-  ctx.fillStyle = '#F1ECFB';
-  ctx.fill();
-  ctx.font = '700 54px "IBM Plex Sans Arabic", Tahoma, sans-serif';
-  ctx.fillStyle = '#3F1337';
-  ctx.fillText('❄ 18°م', 255, 140);
-  ctx.font = '500 26px "IBM Plex Sans Arabic", Tahoma, sans-serif';
-  ctx.fillStyle = '#6C3FC5';
-  ctx.fillText('سلسلة تبريد متصلة', 255, 176);
+  if (degrees !== undefined) {
+    roundRect(ctx, 90, 70, 330, 120, 60);
+    ctx.fillStyle = '#F1ECFB';
+    ctx.fill();
+    ctx.font = '700 54px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+    ctx.fillStyle = '#3F1337';
+    ctx.fillText(`❄ ${degrees}°م`, 255, 140);
+    ctx.font = '500 26px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+    ctx.fillStyle = '#6C3FC5';
+    ctx.fillText('نقل مبرّد', 255, 176);
+  }
   ctx.font = '500 30px "IBM Plex Sans Arabic", Tahoma, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   ctx.fillText('الرياض · حلب · دمشق', W * 0.5, H - 34);

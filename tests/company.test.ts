@@ -11,7 +11,8 @@ import { blankEmployee, gosiRates } from '../src/lib/payroll';
 import { commissionLines } from '../src/lib/plan';
 import { madeOn } from '../src/lib/selectors';
 import { setupSteps } from '../src/lib/setup';
-import { bal, company, customer, expectHealthy, product, rep, run, sell } from './helpers';
+import { leftoverAtExpiry, paceKnown } from '../src/pages/inventory/shared';
+import { bal, company, customer, expectHealthy, product, rep, run, sell, sum } from './helpers';
 
 const DAY = '2027-01-14';
 let db: DB;
@@ -166,6 +167,15 @@ describe('the warehouse', () => {
     fix({ productionDate: '2026-07-31' });
     expect([b.expiryDate, b.productionDate, madeOn(b)]).toEqual(['2027-07-31', '2026-07-31', '31 يوليو 2026']);
     expect(db.audit[0].detail).toContain('2027-06-30');
+  });
+  it('does not guess what will be left at expiry before two weeks of sales', () => {
+    const left = () => sum([...leftoverAtExpiry({ ...db }).values()]);
+    expect([paceKnown(db), left()]).toEqual([false, 0]);
+    sell(db, 1);
+    expect([paceKnown(db), left()]).toEqual([false, 0]); // one sale is no pace, so nothing is called at risk yet
+    db.invoices.find(i => !i.opening)!.date = '2026-12-31';
+    expect(paceKnown(db)).toBe(true);
+    expect(left()).toBeGreaterThan(0);
   });
   it('moves a batch without changing its value', () => {
     const b = db.batches[0];

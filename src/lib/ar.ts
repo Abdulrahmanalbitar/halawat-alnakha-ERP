@@ -20,3 +20,5 @@ export const arItems = noun('صنف', 'صنفان', 'أصناف', 'صنفاً');
 export const arReps = noun('مندوب', 'مندوبان', 'مناديب', 'مندوباً');
 export const arEmployees = noun('موظف', 'موظفان', 'موظفين', 'موظفاً');
 export const arBatches = noun('دفعة', 'دفعتان', 'دفعات', 'دفعة');
+/** The word beside a count in large print: 1 دفعة، 5 دفعات، 12 دفعة. */
+export const batchWord = (n: number) => (n % 100 >= 3 && n % 100 <= 10 ? 'دفعات' : 'دفعة');

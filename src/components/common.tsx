@@ -1,18 +1,19 @@
 import { arDays } from '../lib/ar';
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Banknote, Download, Printer } from 'lucide-react';
+import { Banknote, Copy, Download, MessageCircle, Printer } from 'lucide-react';
 import type { Batch, BatchStatus, Product } from '../data/types';
 import { ACC } from '../data/engine';
-import { useDB } from '../data/store';
+import { useDB, useStore } from '../data/store';
 import { ProductIcon } from './brand';
-import { Badge, Button, Select, type Tone } from './ui';
+import { Badge, Button, Field, LinkButton, Modal, Select, Textarea, type Tone } from './ui';
 import { bankAccounts } from '../lib/accounts';
 import { barcodeBits } from '../lib/barcode';
 import { BUCKET_TONE, accountMap, balances, expiryInfo } from '../lib/selectors';
 import { money0 } from '../lib/format';
 import { fmtDate, fmtHijri } from '../lib/dates';
 import { downloadCSV, printPage } from '../lib/export';
+import { copyText } from '../lib/platform';
 
 export const BATCH_STATUS: Record<BatchStatus, { label: string; tone: Tone }> = {
   available: { label: 'متاحة للبيع', tone: 'ok' },
@@ -138,5 +139,102 @@ export function PayButton({ amount, label, onPay }: { amount: number; label: str
         {ok ? label : 'الرصيد لا يكفي'}
       </Button>
     </>
+  );
+}
+
+/** Asks why before something is taken back. The reason stays in the records. */
+export function ReasonModal({
+  title,
+  sub,
+  reasons,
+  yes,
+  onYes,
+  onClose,
+  children,
+}: {
+  title: string;
+  sub: string;
+  /** The usual ones, the likeliest first. */
+  reasons: string[];
+  yes: string;
+  onYes: (reason: string) => void;
+  onClose: () => void;
+  children?: React.ReactNode;
+}) {
+  const [why, setWhy] = useState(reasons[0]),
+    [note, setNote] = useState('');
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={title}
+      sub={sub}
+      width={440}
+      footer={
+        <>
+          <Button onClick={onClose}>رجوع</Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              onYes(note.trim() || why);
+              onClose();
+            }}
+          >
+            {yes}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {children}
+        <Field label="السبب">
+          <Select value={why} onChange={e => setWhy(e.target.value)}>
+            {reasons.map(x => (
+              <option key={x}>{x}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="سبب آخر أو ملاحظة">
+          <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+/** A few lines to send to someone outside the system: copied, or handed to WhatsApp. */
+export function SendText({ title, sub, text, onClose }: { title: string; sub?: string; text: string; onClose: () => void }) {
+  const toast = useStore(x => x.toast);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      width={460}
+      title={title}
+      sub={sub}
+      footer={
+        <>
+          <Button
+            icon={<Copy className="h-4 w-4" />}
+            onClick={async () =>
+              (await copyText(text)) ? toast('تم نسخ النص', 'ok') : toast('المتصفح منع النسخ، حدد النص وانسخه', 'bad')
+            }
+          >
+            نسخ
+          </Button>
+          <LinkButton
+            variant="primary"
+            icon={<MessageCircle className="h-4 w-4" />}
+            href={`https://wa.me/?text=${encodeURIComponent(text)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            واتساب
+          </LinkButton>
+        </>
+      }
+    >
+      <pre className="whitespace-pre-wrap rounded-xl bg-canvas p-3 font-sans text-sm leading-6">{text}</pre>
+    </Modal>
   );
 }

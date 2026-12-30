@@ -157,10 +157,11 @@ export interface PurchaseOrder {
   expectedDate: string;
   notes?: string;
   approvedBy?: string;
+  /** Holds what this order had left when its truck was full. */
+  restOf?: string;
 }
 
-export type StageKey =
-  'loading' | 'aleppo' | 'nasib' | 'transship' | 'jaber' | 'transit' | 'omari' | 'haditha' | 'onroad' | 'warehouse';
+export type StageKey = 'loading' | 'nasib' | 'transship' | 'jaber' | 'transit' | 'omari' | 'haditha' | 'onroad' | 'warehouse';
 export interface ShipStage {
   key: StageKey;
   label: string;
@@ -178,6 +179,8 @@ export interface CostLine {
   vatRecoverable?: number;
   partyId?: string;
   auto?: boolean;
+  /** The supplier's bill it was booked with. */
+  billId?: string;
 }
 export interface ShipEvent {
   time: string;
@@ -187,7 +190,8 @@ export interface ShipEvent {
 export interface ShipDoc {
   key: string;
   label: string;
-  status: 'ok' | 'pending' | 'missing' | 'review';
+  /** `pending` is not needed yet, `na` is not needed for this load. */
+  status: 'ok' | 'pending' | 'missing' | 'review' | 'na';
   ref?: string;
   date?: string;
 }
@@ -195,8 +199,45 @@ export interface Pallet {
   productId: string;
   cartons: number;
   lot: string;
+  /** Empty until someone writes it. The goods can travel without it, but they cannot enter the warehouse. */
   expiryDate: string;
-  productionDate: string;
+  productionDate?: string;
+  /** Price of a carton on the supplier's invoice. Without one, the price on the product card counts. */
+  priceUsd?: number;
+  /** The purchase order these cartons belong to. */
+  poId?: string;
+}
+export interface Truck {
+  plate: string;
+  driver: string;
+  phone: string;
+  trailer: string;
+  carrierId: string;
+}
+/** What the device on a truck sends. The demo plays it. A truck without one is where someone last wrote that it arrived. */
+export interface ShipFeed {
+  temps: number[];
+  humidity: number;
+  fuelPct: number;
+  speed: number;
+}
+/** What was counted when the truck was opened, with the landed cost that each carton entered the stock at. */
+export interface ShipCount {
+  lines: {
+    productId: string;
+    lot: string;
+    expiryDate: string;
+    productionDate?: string;
+    cartons: number;
+    /** Missing or damaged. */
+    lost: number;
+    unitCost: number;
+  }[];
+  /** Landed cost of what was lost. */
+  loss: number;
+  /** The part of the loss that a supplier or the carrier bears, taken off one of his bills. */
+  claim?: { billId: string; amount: number };
+  note?: string;
 }
 export interface Shipment {
   id: string;
@@ -208,17 +249,15 @@ export interface Shipment {
   eta: string;
   etaTime: string;
   deliveredDate?: string;
-  truckSy: { plate: string; driver: string; phone: string };
-  truckSa: { plate: string; driver: string; phone: string; trailer: string; carrierId: string };
+  /** The truck that leaves the factory, when the goods change trucks at the border. */
+  truckSy?: Truck;
+  truckSa: Truck;
   stages: ShipStage[];
   cur: number;
   progress: number;
-  delayMin: number;
-  reeferSet: number;
-  temps: number[];
-  humidity: number;
-  fuelPct: number;
-  speed: number;
+  /** Degrees asked for in a cooled trailer. */
+  reeferSet?: number;
+  feed?: ShipFeed;
   pallets: Pallet[];
   docs: ShipDoc[];
   costs: CostLine[];
@@ -228,7 +267,14 @@ export interface Shipment {
   weightKg: number;
   cartons: number;
   declarationNo?: string;
-  risk: 'low' | 'medium' | 'high';
+  /** What the assistant makes of the device's readings. */
+  risk?: 'low' | 'medium' | 'high';
+  /** The suppliers' invoices for the goods, booked when the truck left. */
+  billIds?: string[];
+  /** Number of the lead seal on the trailer doors. */
+  seal?: string;
+  note?: string;
+  count?: ShipCount;
 }
 
 export type CustomerType =
@@ -375,6 +421,8 @@ export type PartyType = 'customer' | 'supplier' | 'employee' | 'rep' | 'expense'
 export interface Allocation {
   docId: string;
   amount: number;
+  /** Paid ahead of the bill and taken off it later, by this entry. */
+  jeId?: string;
 }
 export interface Voucher {
   id: string;
@@ -419,6 +467,13 @@ export interface Bill {
   amountFx: number;
   jeId?: string;
   shipmentId?: string;
+  /** Its VAT was paid at customs, so it has its own line in the VAT return. */
+  importVat?: boolean;
+  /** Taken off the bill afterwards, such as for cartons that never arrived. */
+  credited?: number;
+  /** The day it was taken back. Its entry is reversed and nothing is owed on it. */
+  cancelled?: string;
+  cancelReason?: string;
 }
 
 export interface Rep {

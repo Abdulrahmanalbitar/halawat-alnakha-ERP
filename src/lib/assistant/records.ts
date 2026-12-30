@@ -1,12 +1,13 @@
 import type { DB } from '../../data/types';
 import { agingBuckets } from '../../data/engine';
-import { arCount, arDays } from '../ar';
+import { arDays } from '../ar';
 import { realCustomers } from '../customers';
 import { TODAY, diffDays, fmtDate, relDays } from '../dates';
 import { money, money0, num, pct } from '../format';
 import { HEAT, STAGE, isOpenLead, lastPurchase } from '../plan';
-import { custBalances, isHeld, stockByProduct, supplierMap, velocity } from '../selectors';
+import { custBalances, stockByProduct, velocity } from '../selectors';
 import { voucher, type Rule } from './kit';
+import { comingText } from './ships';
 
 /** A request to show as an example, with a customer that is really in the books and owes something. */
 export const sampleReceipt = (db: DB) => {
@@ -42,30 +43,6 @@ const invoice: Rule = ({ has, cust }) => {
     links: [{ label: 'فتح الفاتورة', to: `/sales/invoices?new=1${cust ? `&customer=${cust.id}` : ''}`, primary: true }],
   };
 };
-const shipments: Rule = ({ db, has }) => {
-  if (!has('شاحن', 'شحن', 'وصلت', 'الحدود', 'الحديثه', 'جمارك')) return;
-  const l = db.shipments
-      .filter(s => !['delivered', 'planned'].includes(s.status))
-      .sort((a, b) => b.progress - a.progress || a.eta.localeCompare(b.eta)),
-    loading = l.filter(s => s.status === 'loading').length,
-    n = (x: number) => arCount(x, ['شحنة واحدة', 'شحنتان', 'شحنات', 'شحنة']);
-  if (!l.length) return { text: 'لا توجد شحنات بالطريق الآن.', links: [{ label: 'أوامر الشراء', to: '/purchasing/orders' }] };
-  const moving = l.length - loading,
-    state = [moving && `${n(moving)} بالطريق`, loading && `${n(loading)} قيد التحميل في المصنع`].filter(Boolean).join(' و');
-  return {
-    text: `عندنا ${state}. الأقرب للوصول ${l[0].id}، متوقعة ${fmtDate(l[0].eta)} الساعة ${l[0].etaTime}.`,
-    table: {
-      head: ['الشحنة', 'أين هي', 'الوصول المتوقع', 'المورد'],
-      rows: l.map(s => [
-        s.id,
-        s.stages[s.cur]?.label ?? '',
-        isHeld(s) ? 'بعد الفسح' : `${fmtDate(s.eta)} ${s.etaTime}`,
-        supplierMap(db).get(s.supplierId)?.name ?? '',
-      ]),
-    },
-    links: [{ label: 'فتح التتبع المباشر', to: '/shipments' }],
-  };
-};
 // ---------- one product, customer or lead ----------
 const product: Rule = ({ db, has, prod }) => {
   if (!prod || has('مبيعات')) return;
@@ -77,7 +54,8 @@ const product: Rule = ({ db, has, prod }) => {
     text:
       `${prod.name}: المتاح ${num(s.sellable)} كرتونة${v ? (s.sellable < v ? '، وهي أقل من بيع يوم واحد' : ` تكفي ${arDays(Math.floor(s.sellable / v))}`) : ''}.` +
       ` سعر الجملة ${money(prod.priceWholesale)} والتجزئة ${money(prod.priceRetail)} ر.س.` +
-      (waiting ? ` وهناك ${num(waiting)} كرتونة تنتظر كتابة تاريخ الصلاحية.` : ''),
+      (waiting ? ` وهناك ${num(waiting)} كرتونة تنتظر كتابة تاريخ الصلاحية.` : '') +
+      comingText(db, prod.id),
     table: b.length
       ? {
           head: ['الدفعة', 'الانتهاء', 'الكمية', 'الموقع'],
@@ -119,5 +97,5 @@ const lead: Rule = ({ lead: l }) => {
     links: [{ label: 'العملاء المحتملون', to: '/customers/leads' }],
   };
 };
-export const PAPER_RULES = [receipt, payment, invoice, shipments];
+export const PAPER_RULES = [receipt, payment, invoice];
 export const PARTY_RULES = [product, customer, lead];

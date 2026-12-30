@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
   type AnchorHTMLAttributes,
@@ -154,15 +155,16 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn('mb-3 flex items-start justify-between gap-3', className)}>
-      <div className="flex items-start gap-2 min-w-0">
+    <div className={cn('mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2', className)}>
+      {/* Wide buttons go below the title on a phone instead of squeezing it */}
+      <div className="flex min-w-36 flex-1 items-start gap-2">
         {icon && <div className="mt-0.5 text-ink-3">{icon}</div>}
         <div className="min-w-0">
           <div className="text-[13.5px] font-semibold text-ink truncate">{title}</div>
           {sub && <div className="text-xs text-ink-3 mt-0.5">{sub}</div>}
         </div>
       </div>
-      {actions && <div className="flex items-center gap-1.5 shrink-0">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-1.5">{actions}</div>}
     </div>
   );
 }
@@ -434,6 +436,32 @@ export function SearchInput({
   );
 }
 
+/** Open windows, the last one on top. Escape closes only that one, so the form under it keeps what was typed. */
+const layers: object[] = [];
+function useEscape(open: boolean, onClose: () => void) {
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    if (!open) return;
+    const me = {},
+      h = (e: KeyboardEvent) => e.key === 'Escape' && layers.at(-1) === me && close.current();
+    layers.push(me);
+    window.addEventListener('keydown', h);
+    return () => {
+      layers.splice(layers.indexOf(me), 1);
+      window.removeEventListener('keydown', h);
+    };
+  }, [open]);
+}
+/** Tells a screen reader that a window opened, and its name. */
+const dialog = (title: ReactNode) => ({
+  role: 'dialog',
+  'aria-modal': true,
+  'aria-label': typeof title === 'string' ? title : undefined,
+});
+
 export function Modal({
   open,
   onClose,
@@ -451,17 +479,13 @@ export function Modal({
   footer?: ReactNode;
   width?: number;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [open, onClose]);
+  useEscape(open, onClose);
   if (!open) return null;
   return createPortal(
     <div className="overlay fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="no-print absolute inset-0 bg-plum-900/30 backdrop-blur-[3px]" onClick={onClose} />
       <div
+        {...dialog(title)}
         className="overlay-panel relative max-h-[92vh] w-full overflow-auto rounded-2xl bg-white shadow-pop animate-fadeUp"
         style={{ maxWidth: width }}
       >
@@ -502,17 +526,13 @@ export function Drawer({
   width?: number;
   footer?: ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [open, onClose]);
+  useEscape(open, onClose);
   if (!open) return null;
   return createPortal(
     <div className="overlay fixed inset-0 z-40">
       <div className="no-print absolute inset-0 bg-plum-900/20" onClick={onClose} />
       <div
+        {...dialog(title)}
         className="overlay-panel absolute inset-y-0 end-0 flex w-full flex-col bg-white shadow-pop animate-fadeUp"
         style={{ maxWidth: width }}
       >

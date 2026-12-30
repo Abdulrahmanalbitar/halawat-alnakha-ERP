@@ -4,7 +4,7 @@ import { useDB } from '../../data/store';
 import { Badge, Button, Card, CardHeader, Empty } from '../../components/ui';
 import { BarChart, HBars } from '../../components/charts';
 import { RegionMap } from '../../components/map/RegionMap';
-import { SHIP_STATUS, shipTone } from '../shipments/shared';
+import { mapTruck } from '../shipments/shared';
 import { zatcaOf } from '../sales/shared';
 import { customerMap, salesByDay } from '../../lib/selectors';
 import { TODAY, addDays, dayName, fmtDateShort, parse } from '../../lib/dates';
@@ -47,7 +47,7 @@ export function Network({ onShip }: { onShip: (id: string) => void }) {
     <Card>
       <CardHeader
         icon={<Truck className="h-4 w-4" />}
-        title="الشبكة المباشرة"
+        title={live.some(s => s.feed) ? 'الشبكة المباشرة' : 'الشاحنات على الخريطة'}
         sub={arCount(live.length, ['شحنة نشطة', 'شحنتان نشطتان', 'شحنات نشطة', 'شحنة نشطة'])}
         actions={
           <Button size="sm" onClick={() => nav('/shipments')}>
@@ -57,13 +57,7 @@ export function Network({ onShip }: { onShip: (id: string) => void }) {
       />
       <RegionMap
         height={190}
-        trucks={live.map(x => ({
-          id: x.id,
-          progress: x.progress,
-          tone: shipTone(x),
-          label: x.id.slice(-3),
-          sub: SHIP_STATUS[x.status].label,
-        }))}
+        trucks={live.map(x => ({ ...mapTruck(x), label: x.id.slice(-3) }))}
         onSelect={onShip}
         showLabels={false}
       />

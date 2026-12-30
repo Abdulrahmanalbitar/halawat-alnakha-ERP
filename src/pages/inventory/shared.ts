@@ -2,10 +2,16 @@ import type { DB, Batch } from '../../data/types';
 import { memo, velocity } from '../../lib/selectors';
 import { addDays, daysFromToday, TODAY } from '../../lib/dates';
 
-/** Cartons of each batch that will probably still be unsold on its expiry day, at the current selling rate and FEFO order. */
+/** Two weeks of sales are needed before their pace says anything about what will be left over. */
+export const paceKnown = (db: DB) => db.invoices.some(i => !i.opening && i.date <= addDays(TODAY, -14));
+/**
+ * Cartons of each batch that will probably still be unsold on its expiry day, at the current selling rate and FEFO order.
+ * While that rate is not known yet, only batches that have expired are in it.
+ */
 export const leftoverAtExpiry = (db: DB) =>
   memo(db, 'leftover', () => {
     const out = new Map<string, number>(),
+      known = paceKnown(db),
       vel = velocity(db);
     const by = new Map<string, Batch[]>();
     for (const b of db.batches)
@@ -16,6 +22,7 @@ export const leftoverAtExpiry = (db: DB) =>
       let soldSoFar = 0;
       for (const b of list.sort((a, c) => a.expiryDate.localeCompare(c.expiryDate))) {
         const days = Math.max(0, daysFromToday(b.expiryDate));
+        if (days && !known) continue;
         const canSell = Math.max(0, v * days - soldSoFar);
         const sold = Math.min(b.qty, canSell);
         soldSoFar += sold;

@@ -23,6 +23,7 @@ import {
   isHeld,
   PO_LABEL,
 } from './selectors';
+import { firstExpiry, isLate, missingPapers, whereIs } from './shipments';
 import { MOVE_CLASS, turnover } from './stock';
 import { quarter, vatReturn } from './vat';
 
@@ -111,7 +112,11 @@ export function aiBrief(db: DB): string {
         .filter(s => s.status !== 'delivered')
         .map(
           s =>
-            `${s.id} من ${sm.get(s.supplierId)?.name ?? s.origin}: ${s.stages[s.cur]?.label ?? s.status}، ${isHeld(s) ? `محتجزة، كان موعدها ${s.eta}` : `الوصول المتوقع ${s.eta} ${s.etaTime}`}، ${n0(s.cartons)} كرتونة، بضاعة بقيمة ${n0(s.goodsUsd * s.rate)}، تأخير ${Math.round(s.delayMin / 60)} ساعة`,
+            `${s.id} من ${sm.get(s.supplierId)?.name ?? s.origin}: ${whereIs(s)}، ${isHeld(s) ? `محتجزة، كان موعدها ${s.eta}` : `الوصول المتوقع ${s.eta} ${s.etaTime}`}${isLate(s) ? ' (تأخرت عن موعدها)' : ''}، ${n0(s.cartons)} كرتونة، بضاعة بقيمة ${n0(s.goodsUsd * s.rate)}، أقرب انتهاء ${firstExpiry(s) ?? 'غير مكتوب'}، مستندات ناقصة: ${
+              missingPapers(s)
+                .map(d => d.label)
+                .join(' و') || 'لا يوجد'
+            }`,
         ),
     ),
     `ذمم العملاء: ${n0(owing)}، منها متأخر ${n0(lateRows.reduce((s, x) => s + x[1].sum, 0))} على ${lateRows.length} عميلاً.`,
