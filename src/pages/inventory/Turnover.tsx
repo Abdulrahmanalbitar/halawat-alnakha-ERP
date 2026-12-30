@@ -113,6 +113,7 @@ export default function Turnover() {
         ) : (
           <div className="flex items-center gap-2">
             <NumberInput
+              whole
               aria-label={`حد التنبيه ${r.p.name}`}
               className={cn(
                 '!h-8 !w-20',

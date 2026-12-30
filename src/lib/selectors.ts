@@ -1,4 +1,4 @@
-import type { DB, Batch, POStatus, Shipment } from '../data/types';
+import type { DB, Batch, Invoice, POStatus, Shipment } from '../data/types';
 import { ACC, ledgerTotals, partyBalances, invoiceOutstanding, billOutstanding, isDebitNature } from '../data/engine';
 import { moneyAccounts } from './accounts';
 import { TODAY, daysFromToday, addDays, diffDays, fmtDate, fmtDateShort } from './dates';
@@ -107,6 +107,14 @@ export const suppBalances = (db: DB) =>
 export const repCash = (db: DB) => memo(db, 'repcash', () => partyBalances(db, ACC.repCash));
 export const outstanding = (db: DB) => memo(db, 'out', () => invoiceOutstanding(db));
 export const billsOut = (db: DB) => memo(db, 'billsout', () => billOutstanding(db));
+/** Cartons of each batch on an invoice that did not come back yet. */
+export function returnable(db: DB, inv: Pick<Invoice, 'id' | 'lines'>) {
+  const m = new Map<string, number>(),
+    add = (batchId: string, qty: number) => m.set(batchId, (m.get(batchId) ?? 0) + qty);
+  for (const l of inv.lines) add(l.batchId, l.qty);
+  for (const n of db.creditNotes) if (n.invoiceId === inv.id) for (const l of n.lines) add(l.batchId, -l.qty);
+  return m;
+}
 
 /** The first day that has an entry; a company can enter older papers later, so it is not simply the first line. */
 export const firstDay = (db: DB) => memo(db, 'first', () => db.journal.reduce((a, j) => (j.date < a ? j.date : a), TODAY));

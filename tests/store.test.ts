@@ -81,7 +81,26 @@ describe('operations', () => {
 describe('a new visit to the page', () => {
   it('shows the same books, also where someone emptied a field', async () => {
     await s().startCompany({ ...start, suppliers: [supplier] });
-    const van = { id: '', model: 'هايلوكس', plate: 'أ ب ج 1', type: 'van', status: 'available', assignedTo: 'R-01' };
+    const van = {
+      id: '',
+      model: 'هايلوكس',
+      plate: 'أ ب ج 1',
+      plateEn: '',
+      type: 'فان',
+      year: 2024,
+      istimaraExpiry: '',
+      insuranceExpiry: '',
+      inspectionExpiry: '',
+      opCardExpiry: '',
+      odometer: 0,
+      nextServiceKm: 0,
+      fuelPct: 1,
+      reefer: false,
+      status: 'active',
+      maintenance: [],
+      fuelLog: [],
+      assignedTo: 'R-01',
+    };
     s().act('customerSave', { id: 'C-0002', patch: { note: 'ينقصه ختم العقد', crNo: '1010000000' } });
     s().act('customerSave', { id: 'C-0002', patch: { note: undefined, crNo: undefined } });
     s().act('vehicleSave', { vehicle: van });

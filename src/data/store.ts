@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { DB } from './types';
 import { complete } from './complete';
+import { prepare } from './entry';
 import { applyOp, fromLog, toLog, type Op, type OpResult } from './ops';
 import { SERVER } from './remote';
 import { buildDB } from './seed/build';
@@ -155,10 +156,14 @@ export const useStore = create<State>((set, get) => {
     act: async (t, p) => {
       const db = get().db,
         at = now();
+      let touched = false;
       try {
-        const op: Op = { t, at, p: toLog(complete(db, roleOf(db), t, fromLog(toLog(p)), at)) },
-          r = applyOp(db, op);
-        const ops = [...get().ops, op];
+        // The demo can be tried with anything; what goes into the books of a company is checked first
+        const ready = db.mode === 'company' ? prepare : complete,
+          op: Op = { t, at, p: toLog(ready(db, roleOf(db), t, fromLog(toLog(p)), at)) };
+        touched = true;
+        const r = applyOp(db, op),
+          ops = [...get().ops, op];
         const saved = saveOps(db.mode, ops);
         set({ db: { ...db }, v: get().v + 1, ops });
         if (r.message) get().toast(r.message, 'ok');
@@ -168,7 +173,7 @@ export const useStore = create<State>((set, get) => {
         const error = e instanceof Error ? e.message : String(e);
         get().toast(error, 'bad');
         // Whatever the operation had changed before it failed goes with it
-        set({ db: build(db.mode, get().ops).db, v: get().v + 1 });
+        if (touched) set({ db: build(db.mode, get().ops).db, v: get().v + 1 });
         return { ok: false, error };
       }
     },
@@ -238,7 +243,19 @@ export const backupDue = ({ db, ops, copied }: Pick<State, 'db' | 'ops' | 'copie
   db.mode === 'company' && ops.length > copied.ops && (ops[copied.ops].at.slice(0, 10) < TODAY || ops.length - copied.ops >= 50);
 
 export const useDB = () => useStore(s => s.db);
-export const useAct = () => useStore(s => s.act);
+/** On a number box while its text cannot be read. */
+export const UNREAD = 'data-unread';
+/** Records an entry. None goes out while a number on the page cannot be read, because the form has nothing in its place. */
+const act: State['act'] = async (t, p) => {
+  const { act, toast } = useStore.getState(),
+    box = document.querySelector<HTMLInputElement>(`input[${UNREAD}]`);
+  if (!box) return act(t, p);
+  const error = 'صحّح الرقم في الخانة الحمراء أولاً';
+  toast(error, 'bad');
+  box.focus();
+  return { ok: false, error };
+};
+export const useAct = () => act;
 /** For buttons and figures: whether the person at this screen can do such a thing at all, or see it. */
 export const useMay = () => {
   const role = useStore(s => roleOf(s.db));

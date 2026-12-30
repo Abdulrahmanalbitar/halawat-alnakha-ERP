@@ -13,8 +13,6 @@ import { money, num, pct } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 import { ProductForm } from '../inventory/ProductForm';
 
-const whole = (v: number | '') => (v === '' ? '' : Math.max(0, Math.round(v)));
-
 /** The goods on the truck, batch by batch, each with its expiry date. */
 export function LoadLines({
   lines,
@@ -180,16 +178,18 @@ function Line({
         </Field>
         <Field label="كراتين" className="col-span-2 md:col-span-1">
           <NumberInput
+            whole
             className={cn(!cartons && !!l.productId && '!border-warn')}
             value={l.cartons}
-            onValue={v => set({ cartons: whole(v) })}
+            onValue={cartons => set({ cartons })}
           />
         </Field>
         <Field label="طبليات" className="col-span-2 md:col-span-1">
           <NumberInput
+            whole
             placeholder={cartons ? String(palletsFor(p, cartons)) : 'تلقائي'}
             value={l.pallets}
-            onValue={v => set({ pallets: whole(v) || '' })}
+            onValue={v => set({ pallets: v || '' })}
           />
         </Field>
         <Field

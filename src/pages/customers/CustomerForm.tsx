@@ -238,7 +238,13 @@ export function CustomerForm({ customer, lead, onClose }: { customer?: Customer;
                 <NumberInput value={f.creditLimit || ''} onValue={v => set({ creditLimit: v || 0 })} />
               </Field>
               <Field label="مدة السداد (أيام)">
-                <NumberInput value={f.termsDays || ''} placeholder="30" onValue={v => set({ termsDays: v || 0 })} />
+                <NumberInput
+                  whole
+                  most={3650}
+                  value={f.termsDays || ''}
+                  placeholder="30"
+                  onValue={v => set({ termsDays: v || 0 })}
+                />
               </Field>
               <div className="col-span-2">
                 <div className="mb-1.5 text-xs font-medium text-ink-2">أوراق الحساب الآجل</div>

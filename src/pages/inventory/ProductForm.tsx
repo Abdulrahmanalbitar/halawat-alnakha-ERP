@@ -58,7 +58,7 @@ export function ProductForm({
       priceRetail: p.priceRetail || p.priceWholesale,
       cost: Number(cost) || undefined,
     };
-    if ((await act('productSave', { product: x })).ok) {
+    if ((await act('productSave', { product: x, isNew: !product })).ok) {
       onSaved?.(x.id);
       onClose();
     }
@@ -123,13 +123,13 @@ export function ProductForm({
           </Select>
         </Field>
         <Field label="حبات الكرتونة" className="sm:col-span-2">
-          <NumberInput {...number('unitsPerCarton')} />
+          <NumberInput whole {...number('unitsPerCarton')} />
         </Field>
         <Field label="وزن الكرتونة (كغ)" className="sm:col-span-2">
-          <NumberInput {...number('cartonKg')} />
+          <NumberInput most={1e5} {...number('cartonKg')} />
         </Field>
         <Field label="مدة الصلاحية (أشهر)" className="col-span-2">
-          <NumberInput {...number('shelfLifeMonths')} />
+          <NumberInput whole most={600} {...number('shelfLifeMonths')} />
         </Field>
         {(costly || pricing) && (
           <div className="col-span-2 flex flex-wrap gap-3 rounded-xl bg-canvas p-3 sm:col-span-6">
@@ -170,7 +170,7 @@ export function ProductForm({
           </Select>
         </Field>
         <Field label="حد التنبيه (كرتونة)" className="sm:col-span-1">
-          <NumberInput {...number('minStock')} />
+          <NumberInput whole {...number('minStock')} />
         </Field>
         <Field label="الباركود" className="sm:col-span-2">
           <Input inputMode="numeric" {...code('barcode')} />

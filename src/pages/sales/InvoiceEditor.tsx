@@ -218,6 +218,7 @@ export function InvoiceEditor({
                   ))}
                 </Select>
                 <NumberInput
+                  whole
                   className="order-1 md:order-none"
                   aria-label="الكمية"
                   placeholder="الكمية"
@@ -233,6 +234,7 @@ export function InvoiceEditor({
                   onValue={v => set(i, { price: v })}
                 />
                 <NumberInput
+                  most={100}
                   className="order-1 md:order-none"
                   aria-label="خصم %"
                   placeholder={pricing ? 'خصم%' : '0'}

@@ -167,7 +167,15 @@ function Goods({ po, first }: { po?: PurchaseOrder; first: boolean }) {
     }));
     const r = open
       ? await act('stockOpening', { lines: list })
-      : await act('stockIn', { supplierId: sid, ref: ref.trim(), date, dueDate: due, vat, poId: po?.id, lines: list });
+      : await act('stockIn', {
+          supplierId: sid,
+          ref: ref.trim(),
+          date,
+          dueDate: due < date ? date : due,
+          vat,
+          poId: po?.id,
+          lines: list,
+        });
     if (r.ok) nav('/inventory/batches');
   };
   return (
@@ -255,7 +263,7 @@ function Goods({ po, first }: { po?: PurchaseOrder; first: boolean }) {
                   </div>
                 </Field>
                 <Field label="كراتين">
-                  <NumberInput value={l.qty} onValue={v => set(l.key, { qty: v })} />
+                  <NumberInput whole value={l.qty} onValue={v => set(l.key, { qty: v })} />
                 </Field>
                 <Field label="تكلفة الكرتونة">
                   <NumberInput value={l.unitCost} onValue={v => set(l.key, { unitCost: v })} />
@@ -394,10 +402,11 @@ function Pending({ db }: { db: DB }) {
                   return (
                     <div key={i} className="mt-2 flex items-center gap-1.5">
                       <NumberInput
+                        whole
                         aria-label={`عدد كراتين ${p.name}`}
                         className="!h-9 !w-20 shrink-0"
                         value={s.qty}
-                        onValue={v => put({ qty: v === '' ? '' : Math.max(0, Math.round(v)) })}
+                        onValue={qty => put({ qty })}
                       />
                       <Input
                         type="date"

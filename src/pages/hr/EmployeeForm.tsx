@@ -137,7 +137,7 @@ export function EmployeeForm({ employee, onClose }: { employee?: Employee; onClo
           <Input {...date('passportExpiry')} />
         </Field>
         <Field label="رصيد الإجازات (أيام)">
-          <NumberInput value={e.leaveBalance} onValue={v => set({ leaveBalance: v || 0 })} />
+          <NumberInput signed most={1000} value={e.leaveBalance} onValue={v => set({ leaveBalance: v || 0 })} />
         </Field>
       </div>
       <div className="mb-2 mt-5 text-sm font-semibold">الراتب الشهري</div>

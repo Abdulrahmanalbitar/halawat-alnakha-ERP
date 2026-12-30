@@ -114,10 +114,10 @@ export default function Ledger() {
             </Select>
           </Field>
           <Field label="من">
-            <Input type="date" value={from} onChange={e => setFrom(e.target.value)} />
+            <Input type="date" value={from} onChange={e => e.target.value && setFrom(e.target.value)} />
           </Field>
           <Field label="إلى">
-            <Input type="date" value={to} onChange={e => setTo(e.target.value)} />
+            <Input type="date" value={to} onChange={e => e.target.value && setTo(e.target.value)} />
           </Field>
           {parties.length > 0 && (
             <Field label="الطرف">

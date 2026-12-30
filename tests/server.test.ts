@@ -9,6 +9,7 @@ import { START, expectHealthy } from './helpers';
 import { BOSS, hired, listen, office, opened, type Office } from './office';
 import type { DB } from '../src/data/types';
 import { apply, fromServer, type Change } from '../src/data/mirror';
+import { RULES } from '../src/data/rules';
 import { OPS } from '../src/lib/access';
 import month from './released/2026-12-30.json';
 
@@ -227,8 +228,17 @@ describe('the books', () => {
       expect(await store.act(t, {}), t).toMatchObject({ ok: false, error: 'ليست لديك صلاحية لهذه العملية' });
     const v = o.books.v;
     expect((await boss.act('customerSave', JSON.parse('{"id":"C-0002","patch":{"__proto__":{"x":1}}}'))).ok).toBe(false);
-    expect((await boss.act('stockPost', { id: 'ST-1' })).error).toMatch(/تعذر/); // a fault inside is not shown
+    vi.spyOn(RULES, 'stockPost').mockImplementationOnce(() => {
+      throw new TypeError('a fault inside');
+    });
+    expect((await boss.act('stockPost', { id: 'ST-1' })).error).toMatch(/تعذر/); // and is not shown
     expect((await boss.act('companyStart', START)).ok).toBe(false);
+    // The people of a company with a server have a page and passwords of their own
+    for (const [t, p] of [
+      ['userStatus', { id: 'U-01', status: 'disabled' }],
+      ['companySave', { company: {}, me: { name: 'x', title: '' } }],
+    ] as const)
+      expect((await boss.act(t, p)).error, t).toMatch(/صفحة المستخدمين/);
     expect(o.books.v).toBe(v);
     expect((await boss.get('/api/security')).body.events.filter((e: any) => e.kind === 'refused')).toHaveLength(7);
   });

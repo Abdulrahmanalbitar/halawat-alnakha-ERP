@@ -107,10 +107,10 @@ export function VehicleForm({ vehicle, onClose }: { vehicle?: Vehicle; onClose: 
           </Select>
         </Field>
         <Field label="العداد (كم)">
-          <NumberInput value={v.odometer || ''} onValue={n => set({ odometer: n || 0 })} />
+          <NumberInput whole most={1e7} value={v.odometer || ''} onValue={n => set({ odometer: n || 0 })} />
         </Field>
         <Field label="الصيانة القادمة عند (كم)">
-          <NumberInput value={v.nextServiceKm || ''} onValue={n => set({ nextServiceKm: n || 0 })} />
+          <NumberInput whole most={1e7} value={v.nextServiceKm || ''} onValue={n => set({ nextServiceKm: n || 0 })} />
         </Field>
       </div>
       <div className="mb-2 mt-5 text-sm font-semibold">تنتهي في</div>

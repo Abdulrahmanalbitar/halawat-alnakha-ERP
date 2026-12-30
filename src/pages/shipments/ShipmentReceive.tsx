@@ -327,7 +327,7 @@ function Row({
       )}
       <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-[110px_160px_160px_minmax(0,1fr)] md:items-start">
         <Field label="وصل سليماً">
-          <NumberInput value={l.good} onValue={v => set({ good: v === '' ? '' : Math.max(0, Math.round(v)) })} />
+          <NumberInput whole value={l.good} onValue={good => set({ good })} />
         </Field>
         <Field label="تاريخ الانتهاء" error={no || undefined} hint={l.expiryDate ? daysText(left) : undefined}>
           <Input

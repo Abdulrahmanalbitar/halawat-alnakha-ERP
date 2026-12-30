@@ -207,6 +207,7 @@ function Editor({ s }: { s?: Shipment }) {
                     <span className="flex items-center gap-1.5 text-sm text-ink-3">
                       على
                       <NumberInput
+                        signed
                         aria-label="درجة التبريد"
                         className="!h-8 !w-14 !px-2"
                         value={f.reeferSet}

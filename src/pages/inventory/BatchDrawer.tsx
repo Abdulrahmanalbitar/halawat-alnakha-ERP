@@ -32,7 +32,6 @@ import { BATCH_STATUS, Barcode, daysText, ProductCell, QR } from '../../componen
 import { Logo } from '../../components/brand';
 import { BUCKET_TONE, customerMap, expiryInfo, madeOn, productMap, velocity } from '../../lib/selectors';
 import { TODAY, addDays, fmtDate, fmtHijri } from '../../lib/dates';
-import {} from '../../lib/access';
 import { money, money0, num } from '../../lib/format';
 import { arCartons, arCustomers, arDays, arInvoices } from '../../lib/ar';
 import { batchOrigin, batchSupplier } from '../../lib/stock';
@@ -85,10 +84,10 @@ export function PromoModal({ batch, onClose }: { batch: Batch; onClose: () => vo
     >
       <div className="grid grid-cols-2 gap-3">
         <Field label="نسبة الخصم %">
-          <NumberInput value={disc} onValue={setDisc} />
+          <NumberInput most={100} value={disc} onValue={setDisc} />
         </Field>
         <Field label="مدة العرض (أيام)">
-          <NumberInput value={days} onValue={setDays} />
+          <NumberInput whole value={days} onValue={setDays} />
         </Field>
         <Field label="الفئة المستهدفة" className="col-span-2">
           <Select value={target} onChange={x => setTarget(x.target.value)}>
@@ -151,7 +150,7 @@ export function DisposeModal({ batch, onClose }: { batch: Batch; onClose: () => 
           hint={`المتوفر ${num(batch.qty)}`}
           error={Number(qty) > batch.qty ? 'أكبر من المتوفر' : undefined}
         >
-          <NumberInput value={qty} onValue={setQty} />
+          <NumberInput whole value={qty} onValue={setQty} />
         </Field>
         <Field label="السبب">
           <Input value={reason} onChange={e => setReason(e.target.value)} />

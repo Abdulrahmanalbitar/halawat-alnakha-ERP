@@ -144,7 +144,7 @@ function ManualEntry({ onClose }: { onClose: (id?: string) => void }) {
       </div>
       <div className="grid grid-cols-[170px_minmax(0,1fr)] gap-3">
         <Field label="التاريخ">
-          <Input type="date" max={TODAY} value={date} onChange={e => setDate(e.target.value)} />
+          <Input type="date" max={TODAY} value={date} onChange={e => setDate(e.target.value || TODAY)} />
         </Field>
         <Field label="البيان">
           <Input value={memo} onChange={e => setMemo(e.target.value)} placeholder="شرح القيد" />

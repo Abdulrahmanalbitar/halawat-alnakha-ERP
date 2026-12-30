@@ -55,7 +55,7 @@ function LeaveModal({ onClose }: { onClose: () => void }) {
           <Button onClick={onClose}>إلغاء</Button>
           <Button
             variant="primary"
-            disabled={d < 1}
+            disabled={!(d >= 1)}
             onClick={async () => {
               const r = await act('leaveAdd', {
                 id: freeId(db.leaves, 'LV', 3),

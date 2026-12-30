@@ -1,12 +1,12 @@
 import { now } from './clock';
 import type { Store } from './store';
 import type { DB } from '../src/data/types';
-import { complete } from '../src/data/complete';
+import { NotAllowed, OddEntry, prepare } from '../src/data/entry';
 import { figures, unsound } from '../src/data/health';
 import { Mirror } from '../src/data/mirror';
 import { applyOp, fromLog, toLog, type Op } from '../src/data/ops';
 import { companyDB } from '../src/data/seed/empty';
-import { NOT_ALLOWED, mayDo, viewFor } from '../src/lib/access';
+import { mayAct, viewFor } from '../src/lib/access';
 import { newDay } from '../src/lib/dates';
 
 /** Who asks, and from where. */
@@ -55,6 +55,10 @@ export const isPlain = (x: unknown, deep = 0): boolean =>
         : Array.isArray(x)
           ? x.every(y => isPlain(y, deep + 1))
           : Object.entries(x).every(([k, y]) => !NAMES.has(k) && isPlain(y, deep + 1));
+
+/** The server has a list of people of its own, with their passwords. The one in the books is for a company on one device. */
+const elsewhere = ({ t, p }: { t: string; p: unknown }) =>
+  t === 'userAdd' || t === 'userStatus' || (t === 'companySave' && !!(p as { me?: unknown } | undefined)?.me);
 
 /** A new version of the program would show the company other figures than the ones it closed with. */
 export class ChangedFigures extends Error {}
@@ -118,15 +122,15 @@ export class Books {
       role = this.role(who.role);
     let touched = false;
     try {
-      if (!isPlain(x.p)) return { ok: false, error: 'بيانات العملية غير صالحة' };
-      const p = fromLog(x.p ?? {});
-      if (!mayDo(role, x.t, p, this.db)) return { ok: false, error: NOT_ALLOWED, refused: true };
+      if (!mayAct(role, x.t)) throw new NotAllowed();
+      if (!isPlain(x.p)) throw new OddEntry(x.t);
+      if (elsewhere(x)) return { ok: false, error: 'تُعدّل أسماء المستخدمين وصلاحياتهم من صفحة المستخدمين' };
       if ((x.t === 'companyStart') === this.v > 0)
         return { ok: false, error: this.v ? 'بدأت الشركة العمل من قبل' : 'لم تُفتح دفاتر الشركة بعد' };
       const op: Op = {
         t: x.t,
         at,
-        p: toLog(complete(this.db, role, x.t, p, at)),
+        p: toLog(prepare(this.db, role, x.t, fromLog(x.p ?? {}), at)),
         by: { id: who.id, name: who.name },
         ip: who.ip,
       };
@@ -142,7 +146,8 @@ export class Books {
     } catch (e) {
       // Whatever the entry had changed before it failed goes with it
       if (touched) this.db = this.build();
-      return { ok: false, error: forPeople(e) };
+      if (e instanceof OddEntry) console.error(`Refused an entry of ${who.id}: ${e.message}`);
+      return { ok: false, error: forPeople(e), ...(e instanceof NotAllowed ? { refused: true } : {}) };
     }
   }
 

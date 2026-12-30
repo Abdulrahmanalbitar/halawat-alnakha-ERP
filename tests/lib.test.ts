@@ -3,6 +3,7 @@ import { tafqit } from '../src/lib/tafqit';
 import { arCustomers, arDays, arInvoices, arItems } from '../src/lib/ar';
 import { barcodeBits, isEan13, withCheck } from '../src/lib/barcode';
 import { isValidVatNo, zatcaQr } from '../src/lib/zatca';
+import { readNumber } from '../src/lib/num';
 import { bestOrder, routeKm } from '../src/lib/route';
 import { ask, isOpenEnded } from '../src/lib/assistant';
 import { aiBrief } from '../src/lib/aiBrief';
@@ -19,6 +20,32 @@ describe('tafqit', () => {
     [1000000, 'مليون'],
   ])('%s', (n, part) => expect(tafqit(n)).toContain(part));
   it('names dollars', () => expect(tafqit(100, 'USD')).toContain('دولار'));
+});
+describe('a number box', () => {
+  it.each([
+    ['', ''],
+    [' ', ''],
+    ['1500', 1500],
+    ['١٬٥٠٠٫٧٥', 1500.75],
+    ['۱۲', 12],
+    ['1,500.5', 1500.5],
+    ['1 500', 1500],
+    ['\u200e90\u200f', 90],
+    ['12.', 12],
+    ['.5', 0.5],
+    ['15o0', undefined],
+    ['12،5', undefined],
+    ['1.2.3', undefined],
+    ['-5', undefined],
+    ['1e5', undefined],
+    ['Infinity', undefined],
+    ['99999999999', undefined],
+  ])('reads %j', (text, n) => expect(readNumber(text)).toBe(n));
+  it('takes whole numbers, a minus or an end only where asked', () => {
+    expect(['2', '2.', '2.0', '2.5'].map(x => readNumber(x, { whole: true }))).toEqual([2, 2, 2, undefined]);
+    expect(['-18', '-', '-.5'].map(x => readNumber(x, { signed: true }))).toEqual([-18, undefined, -0.5]);
+    expect(['100', '100.1'].map(x => readNumber(x, { most: 100 }))).toEqual([100, undefined]);
+  });
 });
 describe('Arabic counting', () => {
   it.each([

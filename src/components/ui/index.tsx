@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
@@ -13,8 +14,8 @@ import { createPortal, flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { X, ChevronLeft, ChevronRight, Search, ArrowUpDown, ArrowUp, ArrowDown, Inbox, Sparkles } from 'lucide-react';
-import { useMay, useOpens } from '../../data/store';
-import { normalizeDigits } from '../../lib/num';
+import { UNREAD, useMay, useOpens } from '../../data/store';
+import { readNumber } from '../../lib/num';
 
 export const cn = clsx;
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'ai' | 'neutral' | 'plum' | 'gold' | 'dark';
@@ -423,7 +424,7 @@ export function Field({
 }
 const inputCls =
   'h-9 w-full rounded-xl border border-line-2 bg-white px-3 text-sm text-ink placeholder:text-ink-4 focus:border-plum-400 focus:outline-none focus:ring-2 focus:ring-plum-100 disabled:bg-canvas';
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: ComponentProps<'input'>) {
   return <input {...rest} className={cn(inputCls, className)} />;
 }
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -436,33 +437,49 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
 export function Textarea({ className, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...rest} className={cn(inputCls, 'h-auto py-2', className)} />;
 }
-/** Number input that accepts Arabic-Indic digits and keeps the raw text while typing. */
+/** A hidden figure arrives as NaN and has no text. */
+const shown = (n: number | '') => (n === '' || Number.isNaN(n) ? '' : String(n));
+/**
+ * A box for a number in Arabic or Latin digits. The text stays as it is typed. When it cannot be read, the box turns red, the form
+ * has no number from it, and `useAct` records nothing until it is put right. A `whole` box takes no part of a carton or a day, only
+ * a `signed` one goes below zero, and `most` is the end of a percentage.
+ */
 export function NumberInput({
   value,
   onValue,
+  whole,
+  signed,
+  most,
   className,
   ...rest
 }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
   value: number | '';
   onValue: (n: number | '') => void;
+  whole?: boolean;
+  signed?: boolean;
+  most?: number;
 }) {
-  const [text, setText] = useState(value === '' ? '' : String(value));
+  const read = (x: string) => readNumber(x, { whole, signed, most }),
+    [text, setText] = useState(() => shown(value)),
+    typed = read(text),
+    odd = typed === undefined;
   useEffect(() => {
-    const n = Number(normalizeDigits(text));
-    if (value !== (text === '' ? '' : n)) setText(value === '' ? '' : String(value));
+    // The form has another number than the one in the box. For many forms an empty box and a zero are the same
+    if ((value || 0) !== (typed || 0)) setText(shown(value));
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <input
-      inputMode="decimal"
+      inputMode={whole ? 'numeric' : 'decimal'}
       {...rest}
+      {...(odd
+        ? { [UNREAD]: '', 'aria-invalid': true, title: `${whole ? 'عدد صحيح' : 'رقم'}${most ? ` حتى ${most}` : ' بلا حروف'}` }
+        : {})}
       value={text}
       onChange={e => {
-        const t = e.target.value;
-        setText(t);
-        const n = normalizeDigits(t).trim();
-        onValue(n === '' ? '' : isNaN(Number(n)) ? '' : Number(n));
+        setText(e.target.value);
+        onValue(read(e.target.value) ?? '');
       }}
-      className={cn(inputCls, 'tabular-nums', className)}
+      className={cn(inputCls, 'tabular-nums', className, odd && '!border-bad !ring-2 !ring-bad/20')}
       dir="ltr"
       style={{ textAlign: 'right' }}
     />

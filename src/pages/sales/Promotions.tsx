@@ -171,20 +171,20 @@ export function NewOffer({
         </Field>
         {kind === 'price' ? (
           <Field label="الخصم %">
-            <NumberInput value={disc} onValue={setDisc} />
+            <NumberInput most={100} value={disc} onValue={setDisc} />
           </Field>
         ) : (
           <>
             <Field label="يشتري (كرتونة)">
-              <NumberInput value={buy} onValue={setBuy} />
+              <NumberInput whole value={buy} onValue={setBuy} />
             </Field>
             <Field label="يأخذ مجاناً">
-              <NumberInput value={free} onValue={setFree} />
+              <NumberInput whole value={free} onValue={setFree} />
             </Field>
           </>
         )}
         <Field label="المدة (أيام)">
-          <NumberInput value={days} onValue={setDays} />
+          <NumberInput whole value={days} onValue={setDays} />
         </Field>
         <Field label="الفئة" className={kind === 'price' ? 'col-span-2' : undefined}>
           <Select value={target} onChange={e => setTarget(e.target.value)}>

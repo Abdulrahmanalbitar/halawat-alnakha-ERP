@@ -235,16 +235,16 @@ function RepModal({ rep, onClose }: { rep: Rep; onClose: () => void }) {
           <NumberInput value={r.target || ''} onValue={v => set({ target: n(v) })} />
         </Field>
         <Field label="زيارات في الأسبوع">
-          <NumberInput value={r.weeklyVisits || ''} onValue={v => set({ weeklyVisits: n(v) })} />
+          <NumberInput whole most={1000} value={r.weeklyVisits || ''} onValue={v => set({ weeklyVisits: n(v) })} />
         </Field>
         <Field label="حسابات جديدة في الشهر">
-          <NumberInput value={r.newAccounts || ''} onValue={v => set({ newAccounts: n(v) })} />
+          <NumberInput whole most={1000} value={r.newAccounts || ''} onValue={v => set({ newAccounts: n(v) })} />
         </Field>
         <Field
           label="نسبة العمولة %"
           hint={r.target ? `${money0((r.target * r.commissionPct) / 100)} ر.س عند تحقيق الهدف` : undefined}
         >
-          <NumberInput value={r.commissionPct || ''} onValue={v => set({ commissionPct: n(v) })} />
+          <NumberInput most={100} value={r.commissionPct || ''} onValue={v => set({ commissionPct: n(v) })} />
         </Field>
       </div>
     </Modal>
@@ -281,7 +281,7 @@ function RulesModal({ onClose }: { onClose: () => void }) {
           <NumberInput value={p.goal || ''} onValue={v => set({ goal: n(v) })} />
         </Field>
         <Field label="أيام العمل في الشهر" hint="الهدف اليومي = الشهري ÷ هذا العدد">
-          <NumberInput value={p.workDays || ''} onValue={v => set({ workDays: n(v) })} />
+          <NumberInput whole most={31} value={p.workDays || ''} onValue={v => set({ workDays: n(v) })} />
         </Field>
         <Field label="تُحسب العمولة على">
           <Select value={p.commissionBase} onChange={e => set({ commissionBase: e.target.value as SalesPlan['commissionBase'] })}>
@@ -302,14 +302,14 @@ function RulesModal({ onClose }: { onClose: () => void }) {
           </Select>
         </Field>
         <Field label="تذكير العميل قبل الاستحقاق (أيام)">
-          <NumberInput value={p.remindDays || ''} onValue={v => set({ remindDays: n(v) })} />
+          <NumberInput whole most={365} value={p.remindDays || ''} onValue={v => set({ remindDays: n(v) })} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="سريع الدوران من %">
-            <NumberInput value={Math.round(p.fast * 100)} onValue={v => set({ fast: n(v) / 100 })} />
+            <NumberInput most={100} value={Math.round(p.fast * 100)} onValue={v => set({ fast: n(v) / 100 })} />
           </Field>
           <Field label="متوسط من %">
-            <NumberInput value={Math.round(p.medium * 100)} onValue={v => set({ medium: n(v) / 100 })} />
+            <NumberInput most={100} value={Math.round(p.medium * 100)} onValue={v => set({ medium: n(v) / 100 })} />
           </Field>
         </div>
       </div>

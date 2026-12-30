@@ -295,6 +295,8 @@ const MORE: Record<string, (p: any, db: DB) => (Need | false | undefined)[]> = {
     return [!!c && RISK.some(k => k in (p.patch ?? {}) && (p.patch[k] ?? 0) !== (c[k] ?? 0)) && 'customers.approve'];
   },
   productSave: (p, db) => [!db.products.some(x => x.id === p.product?.id) && 'purchasing.create|sales.approve'],
+  // Paid on the spot: the money leaves the bank with it
+  shipmentCost: p => [p.pay && 'finance.create'],
 };
 
 /** The role of the person at this screen. Books on a device of one's own have no doorman, so whoever opens them is the manager. */
@@ -315,9 +317,11 @@ export const mayTry = (role: Role | undefined, op: string | string[]): boolean =
           ? has(role, FIGURES[x])
           : (x === 'admin' || x.includes('.')) && has(role, x),
     );
-/** For the entry itself. */
+/** Whether an entry of this kind is one that this person can make at all. */
+export const mayAct = (role: Role | undefined, op: string) => Object.hasOwn(NEEDS, op) && mayTry(role, op);
+/** The same for one entry with all that it says. */
 export const mayDo = (role: Role | undefined, op: string, p: unknown, db: DB) =>
-  Object.hasOwn(NEEDS, op) && mayTry(role, op) && (MORE[op]?.(p ?? {}, db) ?? []).every(n => !n || has(role, n));
+  mayAct(role, op) && (MORE[op]?.(p ?? {}, db) ?? []).every(n => !n || has(role, n));
 /** Sale prices are set by the people who run the sales, or by the buyer who enters a new item. */
 export const setsPrices = (role: Role | undefined, isNew: boolean) =>
   has(role, isNew ? 'sales.approve|purchasing.create' : 'sales.approve');

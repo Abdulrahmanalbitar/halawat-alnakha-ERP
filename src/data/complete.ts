@@ -1,7 +1,9 @@
 import type { DB, Role } from './types';
 import { freeId } from './opsKit';
 import { seesCost, setsPrices } from '../lib/access';
+import { productMap } from '../lib/selectors';
 import { countForm, toCount, type CountLine } from '../lib/shipForm';
+import { loadOf } from '../lib/shipments';
 import { productCosts } from '../lib/stock';
 
 /** Lists whose new records arrive with their number, which someone else may have taken a moment ago. */
@@ -10,6 +12,13 @@ const NUMBERED: Record<string, keyof DB> = {
   promoAdd: 'promotions',
   poAdd: 'pos',
   leaveAdd: 'leaves',
+};
+/** Who a voucher is for, when he has a card in the system and so a name that was not typed on the voucher. */
+const PARTIES: Record<string, 'customers' | 'suppliers' | 'employees' | 'reps'> = {
+  customer: 'customers',
+  supplier: 'suppliers',
+  employee: 'employees',
+  rep: 'reps',
 };
 const next = (list: { id: string }[], id: string) => {
   const m = /^(.+)-(\d+)$/.exec(id);
@@ -26,10 +35,20 @@ export function complete(db: DB, role: Role | undefined, t: string, p: any, at: 
   switch (t) {
     case 'leadConvert':
       return { ...p, customer: { ...p.customer, id: next(db.customers, p.customer.id) } };
-    case 'invoice':
-      return { ...p, date: day, time };
+    case 'invoice': {
+      if (!p.visitId) return { ...p, date: day, time };
+      // The visit that this sale closes may have been written down from another device meanwhile
+      const open = db.visits.some(v => v.id === p.visitId && v.customerId === p.customerId && v.status !== 'done');
+      return { ...p, date: day, time, visitId: open ? p.visitId : undefined };
+    }
     case 'orderInvoice':
       return { ...p, time };
+    case 'creditNote':
+      return { ...p, date: day };
+    case 'voucher': {
+      const list: { id: string; name: string }[] | undefined = db[PARTIES[p.partyType]];
+      return { ...p, date: day, time, partyName: list?.find(x => x.id === p.partyId)?.name ?? p.partyName };
+    }
     case 'productSave': {
       const old = db.products.find(x => x.id === p.product.id),
         product = { ...p.product };
@@ -43,6 +62,10 @@ export function complete(db: DB, role: Role | undefined, t: string, p: any, at: 
       const cost = new Map(productCosts(db));
       for (const x of db.pendingStock ?? []) cost.set(x.productId, x.unitCost);
       return { ...p, lines: p.lines.map((l: { productId: string }) => ({ ...l, unitCost: cost.get(l.productId) ?? 0 })) };
+    }
+    case 'shipmentSave': {
+      const { goodsUsd, weightKg, cartons } = loadOf(p.shipment.pallets, productMap(db));
+      return { ...p, shipment: { ...p.shipment, goodsUsd, weightKg, cartons } };
     }
     case 'receiveShipment': {
       const { form, claim, note, count: _, ...rest } = p,

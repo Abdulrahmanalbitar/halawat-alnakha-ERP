@@ -417,7 +417,7 @@ function StatementCheck({ book }: { book: number }) {
     <Card>
       <CardHeader title="مطابقة مع كشف البنك" sub="اكتب الرصيد الظاهر في تطبيق البنك" />
       <Field label="رصيد كشف البنك">
-        <NumberInput value={stmt} onValue={setStmt} placeholder="0.00" />
+        <NumberInput signed value={stmt} onValue={setStmt} placeholder="0.00" />
       </Field>
       <div className="mt-4 flex justify-between text-sm">
         <span className="text-ink-3">الرصيد في الدفاتر</span>

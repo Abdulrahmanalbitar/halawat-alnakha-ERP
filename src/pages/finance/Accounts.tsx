@@ -176,7 +176,7 @@ function AccountForm({ account, onClose }: { account?: Account; onClose: () => v
           <Button
             variant="primary"
             disabled={!name.trim() || name.trim() === account?.name}
-            onClick={async () => (await act('accountSave', { account: { code, name, parent } })).ok && onClose()}
+            onClick={async () => (await act('accountSave', { account: { code, name, parent }, isNew: !account })).ok && onClose()}
           >
             حفظ
           </Button>

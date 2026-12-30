@@ -4,7 +4,7 @@ import type { Invoice } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import { Button, Field, Modal, NumberInput, Segmented, Select } from '../../components/ui';
 import { ProductCell } from '../../components/common';
-import { batchMap, customerMap, productMap } from '../../lib/selectors';
+import { batchMap, customerMap, productMap, returnable } from '../../lib/selectors';
 import { TODAY, fmtDate } from '../../lib/dates';
 import { money, num } from '../../lib/format';
 
@@ -23,13 +23,8 @@ export function ReturnModal({ invoice, onClose }: { invoice: Invoice; onClose: (
   const [qty, setQty] = useState<Record<string, number | ''>>({});
   const [reason, setReason] = useState(RETURN_REASONS[0]);
   const [restock, setRestock] = useState<'yes' | 'no'>('no');
-  const already = (bid: string) =>
-    db.creditNotes
-      .filter(c => c.invoiceId === invoice.id)
-      .flatMap(c => c.lines)
-      .filter(l => l.batchId === bid)
-      .reduce((s, l) => s + l.qty, 0);
-  const sel = invoice.lines.map(l => ({ l, q: Number(qty[l.batchId] || 0), max: l.qty - already(l.batchId) }));
+  const left = returnable(db, invoice),
+    sel = invoice.lines.map(l => ({ l, q: Number(qty[l.batchId] || 0), max: left.get(l.batchId)! }));
   const t = invoiceTotals(sel.map(x => ({ ...x.l, qty: x.q })));
   const bad = sel.some(x => x.q > x.max || x.q < 0);
   return (
@@ -83,6 +78,7 @@ export function ReturnModal({ invoice, onClose }: { invoice: Invoice; onClose: (
             </div>
             <span className="text-xs text-ink-3">متاح للإرجاع {num(max)}</span>
             <NumberInput
+              whole
               className="!w-24"
               value={qty[l.batchId] ?? ''}
               placeholder="0"

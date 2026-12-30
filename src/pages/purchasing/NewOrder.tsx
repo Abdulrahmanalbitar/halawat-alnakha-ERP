@@ -98,6 +98,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
         </Field>
         <Field label="تغطية (أيام)">
           <NumberInput
+            whole
             value={cover}
             onValue={v => {
               setCover(v);
@@ -133,6 +134,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
                   <td className="px-3 tabular-nums text-ink-3">{(vel.get(p.id) ?? 0).toFixed(1)}</td>
                   <td className="w-24 px-1">
                     <NumberInput
+                      whole
                       className="!h-8"
                       value={l.qty}
                       onValue={v => setLines(lines.map((x, k) => (k === i ? { ...x, qty: v } : x)))}

@@ -50,7 +50,7 @@ export function OpeningBalances({ onClose }: { onClose: () => void }) {
               const r = await act('openBalances', {
                 accounts: used
                   .filter(x => x.isNew || x.name !== accountMap(db).get(x.code)!.name)
-                  .map(x => ({ code: x.code, name: x.name, parent: '110' })),
+                  .map(x => ({ code: x.code, name: x.name, parent: '110', isNew: x.isNew })),
                 lines: used.map(x => ({ account: x.code, amount: Number(x.amount || 0) })),
               });
               if (r.ok) onClose();
@@ -77,6 +77,7 @@ export function OpeningBalances({ onClose }: { onClose: () => void }) {
             />
             <div className="w-36 shrink-0">
               <NumberInput
+                signed
                 aria-label={`رصيد ${r.name}`}
                 autoFocus={!k}
                 placeholder="0.00"

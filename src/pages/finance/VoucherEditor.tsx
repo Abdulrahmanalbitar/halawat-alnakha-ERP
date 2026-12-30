@@ -2,7 +2,7 @@ import { arDays } from '../../lib/ar';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, CheckCircle2, Timer, Wand2 } from 'lucide-react';
-import type { Account, DB, PartyType, PayMethod } from '../../data/types';
+import type { DB, PartyType, PayMethod } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import { ACC, autoAllocate, voucherLines, type VoucherInput } from '../../data/engine';
 import {
@@ -22,7 +22,7 @@ import {
 import { accountMap, balances, billsOut, custBalances, outstanding, repCash, suppBalances } from '../../lib/selectors';
 import { TODAY, addDays, daysFromToday, fmtDate, fmtDateShort, fmtHijri } from '../../lib/dates';
 import { money, money0 } from '../../lib/format';
-import { bankAccounts, openingCash } from '../../lib/accounts';
+import { bankAccounts, isOtherIncome, openingCash } from '../../lib/accounts';
 import { r2 } from '../../lib/num';
 import { tafqit } from '../../lib/tafqit';
 import { hhmm } from '../sales/shared';
@@ -39,9 +39,6 @@ const defAccount = (db: DB, m: PayMethod, k: string): string => {
   const banks = bankAccounts(db).map(a => a.code);
   return m !== 'cheque' || k !== 'payment' ? (banks.find(b => b === ACC.bankRajhi) ?? banks[0]) : banks[0];
 };
-/** What money can come in for besides sales: other income, the owners, and accounts that were added to those groups. */
-const NOT_OTHER = new Set<string>([ACC.sales, ACC.salesRet, ACC.salesDisc, ACC.retained]);
-const otherIncome = (a: Account) => (a.parent === '4' || a.parent === '3') && !NOT_OTHER.has(a.code);
 function Clock() {
   const [s, setS] = useState(0);
   useEffect(() => {
@@ -333,7 +330,7 @@ export default function VoucherEditor() {
                 <Field label="الحساب">
                   <Select className="!h-11" value={expAcc} onChange={e => setExpAcc(e.target.value)}>
                     {db.accounts
-                      .filter(a => !a.isGroup && (R ? otherIncome(a) : a.parent === '52'))
+                      .filter(a => !a.isGroup && (R ? isOtherIncome(a) : a.parent === '52'))
                       .map(a => (
                         <option key={a.code} value={a.code}>
                           {a.code} - {a.name}
