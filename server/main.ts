@@ -1,5 +1,5 @@
 import './clock';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,7 @@ import { Books, ChangedFigures } from './books';
 import { Door } from './door';
 import { serve } from './http';
 import { Keeper } from './keeper';
+import { openParcel } from './parcel';
 import { Store } from './store';
 
 /**
@@ -16,20 +17,30 @@ import { Store } from './store';
  *   node server.mjs password <login>    gives someone a new first password (stop the server before)
  *   node server.mjs code-off <login>    takes the second step off an account whose phone is lost
  *   node server.mjs check               reads the books and says whether they are whole
+ *   node server.mjs open <copy> <file>  opens a copy from outside with its key (KEY in the environment) into a new company file
  *
- * Settings come from the environment: PORT, HOST, DATA (folder of the company's file), APP (folder of the screens) and SITE, the
- * address on the internet when a program in front of this one holds the certificate. Then only that program can reach this one,
- * unless HOST says otherwise.
+ * Settings come from the environment: PORT, HOST, DATA (folder of the company's file), APP (folder of the screens), COPIES (a
+ * folder outside this machine for a closed copy each night) and SITE, the address on the internet when a program in front of this
+ * one holds the certificate. Then only that program can reach this one, unless HOST says otherwise.
  */
 const folder = dirname(fileURLToPath(import.meta.url)),
   env = process.env,
   data = resolve(env.DATA ?? join(folder, 'data')),
   port = Number(env.PORT ?? 8080),
-  [, , command, login] = process.argv;
+  [, , command, login, target] = process.argv;
 
 if (new Date().getTimezoneOffset() !== -180) stop('The clock of this machine could not be set to Riyadh time.');
 // The company's file is for the account that runs this program, and for nobody else on the machine
 process.umask(0o077);
+if (command === 'open') {
+  if (!login || !target || !env.KEY) stop('Say which copy to open, the new file for it, and its key in KEY.');
+  if (existsSync(target)) stop(`${target} is there already. Choose another name.`);
+  await openParcel(login, target, env.KEY).catch(e =>
+    stop(/ENOENT|not a copy/.test(String(e)) ? String(e) : 'The key does not fit, or the copy is damaged.'),
+  );
+  console.log(`Opened into ${target}. To work with it, put it in the DATA folder as company.db.`);
+  process.exit(0);
+}
 mkdirSync(data, { recursive: true });
 
 const store = open(),
@@ -53,7 +64,7 @@ if (command === 'password' || command === 'code-off') {
 }
 
 function start(books: Books) {
-  const keeper = new Keeper(data, store, books),
+  const keeper = new Keeper(data, store, books, env.COPIES && resolve(env.COPIES)),
     near = () =>
       Object.values(networkInterfaces())
         .flat()
@@ -69,8 +80,8 @@ function start(books: Books) {
     if (door.empty) console.log(`Code for the first set-up: ${door.setupCode}`);
     if (store.broken) console.error(`WARNING: the log was changed by hand at entry ${store.broken}.`);
   });
-  keeper.tick();
-  const night = setInterval(() => keeper.tick(), 5 * 60000);
+  void keeper.tick();
+  const night = setInterval(() => void keeper.tick(), 5 * 60000);
   const end = async () => {
     clearInterval(night);
     await close();

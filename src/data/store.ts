@@ -189,9 +189,13 @@ export const useStore = create<State>((set, get) => {
     },
     open: mode => show(mode, loadOps(mode)),
     startCompany: async p => {
-      const log: Op[] = [{ t: 'companyStart', at: now(), p: toLog(p) }];
+      const log: Op[] = [],
+        db = companyDB(),
+        at = now();
       try {
-        applyOp(companyDB(), log[0]); // a dry run: nothing is replaced unless the import can be applied
+        // A dry run: nothing is replaced unless the import can be applied
+        log.push({ t: 'companyStart', at, p: toLog(prepare(db, roleOf(db), 'companyStart', fromLog(toLog(p)), at)) });
+        applyOp(db, log[0]);
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
         get().toast(error, 'bad');

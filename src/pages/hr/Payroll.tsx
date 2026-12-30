@@ -28,6 +28,7 @@ import { downloadCSV, printPage } from '../../lib/export';
 import { arDays, arEmployees } from '../../lib/ar';
 import { TODAY, fmtMonth, monthKey } from '../../lib/dates';
 import { money, money0 } from '../../lib/format';
+import { r2 } from '../../lib/num';
 import { tafqit } from '../../lib/tafqit';
 import type { PayLine } from '../../lib/payroll';
 
@@ -383,17 +384,18 @@ function Runs() {
 /** Overtime and deductions of one employee, open until the payroll is approved. */
 function Extras({ line, onSave }: { line: PayLine; onSave: (overtime: number, deductions: number) => void }) {
   const [o, setO] = useState<number | ''>(line.overtime || ''),
-    [d, setD] = useState<number | ''>(line.deductions || '');
+    [d, setD] = useState<number | ''>(line.deductions || ''),
+    over = r2(line.net - line.overtime + line.deductions + Number(o) - Number(d)) < 0;
   return (
     <div className="mb-4 grid grid-cols-[1fr_1fr_auto] items-end gap-3 rounded-xl bg-canvas p-3">
       <Field label="إضافي">
         <NumberInput value={o} placeholder="0" onValue={setO} />
       </Field>
-      <Field label="غياب وتأخير وخصومات">
+      <Field label="غياب وتأخير وخصومات" error={over ? 'أكثر من الراتب' : undefined}>
         <NumberInput value={d} placeholder="0" onValue={setD} />
       </Field>
       <Button
-        disabled={Number(o) === line.overtime && Number(d) === line.deductions}
+        disabled={over || (Number(o) === line.overtime && Number(d) === line.deductions)}
         onClick={() => onSave(Number(o), Number(d))}
       >
         تطبيق

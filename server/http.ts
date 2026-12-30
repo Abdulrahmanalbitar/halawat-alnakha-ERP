@@ -114,8 +114,10 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         now: Date.now(),
         here: door.empty && a.here,
         me: a.me && card(a.me),
+        out: !a.me && door.sentOut(cookies(a.req).get(COOKIE)),
         // For the manager's first steps: whether anyone else can enter yet
         people: a.me?.role === 'admin' ? door.people().filter(p => p.active).length : undefined,
+        copyDue: a.me?.role === 'admin' && keeper.due,
       }),
     ],
     'POST /api/setup': ['open', async a => (letIn(a, await door.setup(a.body, a.from, a.here)), {})],
@@ -213,10 +215,20 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         return {};
       },
     ],
+    /** The key of the copies outside, for the manager to write down. */
+    'POST /api/security/copy-key': [
+      'manager',
+      async a => {
+        await door.confirm(a.me!, a.body.password, a.from);
+        door.note('backup', a.me, a.from.ip, 'اطلع على مفتاح النسخ الخارجية');
+        return { key: keeper.key };
+      },
+    ],
     'GET /api/backup': [
       'manager',
       a => {
         door.note('backup', a.me, a.from.ip, `نزّل نسخة احتياطية فيها ${books.v} عملية`);
+        keeper.taken();
         return books.backup();
       },
     ],

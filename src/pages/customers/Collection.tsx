@@ -52,10 +52,9 @@ export default function Collection() {
     nav = useNavigate(),
     rm = repMap(db),
     due = dueRows(db),
-    [params] = useSearchParams(),
-    [tab, setTab] = useState<'soon' | 'late'>(
-      params.get('tab') === 'late' || (!due.soon.length && due.late.length) ? 'late' : 'soon',
-    ),
+    [params, setParams] = useSearchParams(),
+    asked = params.get('tab'),
+    tab = asked === 'late' || (!asked && !due.soon.length && due.late.length) ? 'late' : 'soon',
     [contact, setContact] = useState<ContactInput | null>(null),
     [msg, setMsg] = useState<DueRow | null>(null);
   const rows = due[tab],
@@ -139,7 +138,7 @@ export default function Collection() {
       <Tabs
         className="no-print mb-4"
         value={tab}
-        onChange={setTab}
+        onChange={t => setParams({ tab: t }, { replace: true })}
         items={[
           { value: 'soon', label: 'يستحق قريباً', count: due.soon.length },
           { value: 'late', label: 'متأخر', count: due.late.length },

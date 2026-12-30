@@ -12,7 +12,7 @@ import { Store } from '../server/store';
 import type { Change } from '../src/data/mirror';
 
 /** The company's server with a folder of its own, as it runs in the office. */
-export async function office(set: { site?: string; data?: string } = {}) {
+export async function office(set: { site?: string; data?: string; outside?: string } = {}) {
   const data = set.data ?? mkdtempSync(join(tmpdir(), 'office-')),
     app = join(data, 'app');
   mkdirSync(join(app, 'assets'), { recursive: true });
@@ -21,7 +21,7 @@ export async function office(set: { site?: string; data?: string } = {}) {
   const store = new Store(join(data, 'company.db')),
     door = new Door(store),
     books = new Books(store),
-    keeper = new Keeper(data, store, books),
+    keeper = new Keeper(data, store, books, set.outside),
     { server, close } = serve(books, door, keeper, { app, site: set.site });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   const url = `http://localhost:${(server.address() as AddressInfo).port}`;

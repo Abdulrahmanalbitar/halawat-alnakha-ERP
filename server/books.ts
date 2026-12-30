@@ -106,6 +106,10 @@ export class Books {
   mark() {
     this.store.set('mark', JSON.stringify({ v: this.v, figures: JSON.stringify(figures(this.db)) }));
   }
+  /** The day of the first entry. */
+  get began() {
+    return this.ops[0]?.at.slice(0, 10);
+  }
   role(id: string) {
     return this.db.roles.find(r => r.id === id);
   }

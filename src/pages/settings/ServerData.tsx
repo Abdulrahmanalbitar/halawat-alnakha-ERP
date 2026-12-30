@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Database, Download, FileSpreadsheet, RotateCcw, Server } from 'lucide-react';
-import { ask } from '../../data/remote';
+import { ask, useSession } from '../../data/remote';
 import { useDB, useStore } from '../../data/store';
 import { Badge, Button, Card, CardHeader, Modal, Stat } from '../../components/ui';
 import { downloadJSON } from '../../lib/export';
@@ -20,8 +20,10 @@ export function ServerData() {
   const copy = async () => {
     setBusy(true);
     try {
-      if (await downloadJSON(`نسخة-حلاوة-النكهة-${TODAY}`, await ask('backup')))
+      if (await downloadJSON(`نسخة-حلاوة-النكهة-${TODAY}`, await ask('backup'))) {
+        useSession.setState({ copyDue: false });
         toast('النسخة على جهازك الآن. احفظها في مكان آمن', 'ok');
+      }
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'bad');
     }

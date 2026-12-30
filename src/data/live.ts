@@ -31,8 +31,8 @@ function dress(db: DB): DB {
 async function loadSession(): Promise<Session> {
   const s = await ask<Session>('session'),
     was = useSession.getState().me;
-  if (was && s.me && was.id !== s.me.id) {
-    // Someone else signed in on this device: nothing of the one before him stays on the screen
+  if (was && (s.me ? was.id !== s.me.id : s.out)) {
+    // Someone else signed in here, or the device is lost: nothing of the one before stays behind the door
     location.reload();
     return new Promise(() => {});
   }
@@ -42,6 +42,7 @@ async function loadSession(): Promise<Session> {
     here: s.here,
     me: s.me ?? (s.need === 'login' ? was : undefined), // his name is still in the field when he comes back
     people: s.people,
+    copyDue: s.copyDue,
     linked: true,
     stale: s.version !== SERVER,
   });

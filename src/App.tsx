@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { HashRouter, Routes, Route } from 'react-router-dom';
+import { HashRouter, Link, Routes, Route } from 'react-router-dom';
 import { Shell } from './components/layout/Shell';
 import { SERVER, useSession } from './data/remote';
 import { useStore } from './data/store';
@@ -11,6 +11,14 @@ const P = (f: () => Promise<{ default: React.ComponentType }>) => {
 const Loading = () => (
   <div className="flex h-[60vh] items-center justify-center">
     <div className="h-8 w-8 animate-spin rounded-full border-2 border-plum-200 border-t-plum-800" />
+  </div>
+);
+const Lost = () => (
+  <div className="p-10 text-center text-ink-3">
+    الصفحة غير موجودة
+    <Link to="/" className="mt-3 block text-sm font-medium text-plum-700 hover:underline">
+      العودة إلى الرئيسية
+    </Link>
   </div>
 );
 const routes: [string, ReactNode][] = [
@@ -88,7 +96,7 @@ export default function App() {
                 {routes.map(([path, el]) => (
                   <Route key={path} path={path} element={el} />
                 ))}
-                <Route path="*" element={<div className="p-10 text-center text-ink-3">الصفحة غير موجودة</div>} />
+                <Route path="*" element={<Lost />} />
               </Routes>
             </Suspense>
           </Shell>

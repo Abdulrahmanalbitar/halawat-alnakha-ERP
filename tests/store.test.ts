@@ -57,6 +57,15 @@ describe('two sets of books', () => {
   });
 });
 
+describe('an import on one device', () => {
+  it('goes through the same checks as every other entry', async () => {
+    const none = { ...start, opening: [{ productId: 'P-1', qty: 5, unitCost: 1, expiryDate: undefined }] },
+      early = { ...start, opening: [{ productId: 'P-1', qty: -5, unitCost: 1, expiryDate: addDays(TODAY, 9) }] };
+    for (const x of [none, early]) expect((await s().startCompany(x)).ok, JSON.stringify(x.opening)).toBe(false);
+    expect(s().hasCompany).toBe(false);
+  });
+});
+
 describe('operations', () => {
   it('leaves no trace of one that failed', async () => {
     await s().startCompany(start);

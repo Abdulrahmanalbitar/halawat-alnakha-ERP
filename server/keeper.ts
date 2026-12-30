@@ -3,25 +3,35 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { now } from './clock';
 import type { Books } from './books';
+import { closeParcel } from './parcel';
+import { readable } from './secrets';
 import type { Store } from './store';
 import { addDays } from '../src/lib/dates';
 
 const DAILY = 30,
   MONTHLY = 12,
   /** Hour of the night at which the day's copy is taken. */
-  NIGHT = '02:00';
-const NAME = /^\d{4}-\d\d-\d\d\.db$/;
+  NIGHT = '02:00',
+  /** Days without a copy anywhere else than on the server, after which the manager is reminded. */
+  WEEK = 7;
+const NAME = /^\d{4}-\d\d-\d\d\.db$/,
+  OUTSIDE = /^halawat-\d{4}-\d\d-\d\d\.hn$/;
 
 /** Keeps a copy of the company's file for each day, and remembers the few settings that belong to the server itself. */
 export class Keeper {
   private folder: string;
+  /** A folder that is not on this machine, or that something carries away from it. */
+  private outside?: string;
   private store: Store;
   private books: Books;
-  /** Why the last copy failed, when it did. */
+  private sending = false;
+  /** Why the last copy failed, when it did, and the last one that should have gone outside. */
   failed = '';
+  lost = '';
 
-  constructor(data: string, store: Store, books: Books) {
+  constructor(data: string, store: Store, books: Books, outside?: string) {
     this.folder = join(data, 'backups');
+    this.outside = outside;
     this.store = store;
     this.books = books;
     mkdirSync(this.folder, { recursive: true });
@@ -40,18 +50,39 @@ export class Keeper {
       files: this.files()
         .reverse()
         .map(f => ({ day: f.slice(0, 10), size: statSync(join(this.folder, f)).size })),
+      /** The last copy that is not on the server, by hand or by itself. */
+      away: this.store.get('away'),
+      outside: this.outside && { failed: this.lost },
     };
+  }
+  /** Remembers that the manager has a copy on a device of his own. */
+  taken() {
+    this.store.set('away', now().slice(0, 10));
+  }
+  /** Whether everything the company has is on this one machine for too long. */
+  get due() {
+    const since = this.store.get('away') ?? this.books.began;
+    return !!since && since < addDays(now().slice(0, 10), -WEEK);
+  }
+  /** What the copies outside are closed with. Without it nobody opens them, so it has to be on paper somewhere. */
+  get key() {
+    const key = this.store.get('copy-key') ?? `${readable()}-${readable()}`;
+    this.store.set('copy-key', key);
+    return key;
   }
   private files() {
     return readdirSync(this.folder)
       .filter(f => NAME.test(f))
       .sort();
   }
-  /** Takes the copy of the day when it is due. Called at the start and then every few minutes. */
+  /** Takes the copy of the day when it is due, and brings it outside. Called at the start and then every few minutes. */
   tick() {
     const [day, time] = now().split('T'),
       due = time >= NIGHT ? day : addDays(day, -1);
-    if (!this.books.v || (this.files().at(-1) ?? '') >= `${due}.db`) return;
+    if (this.books.v && (this.files().at(-1) ?? '') < `${due}.db`) this.night(due);
+    return this.send();
+  }
+  private night(due: string) {
     try {
       this.copy(due);
       this.books.mark();
@@ -61,6 +92,30 @@ export class Keeper {
       this.failed = `${now()}: ${e instanceof Error ? e.message : e}`;
       console.error('Backup failed:', e);
     }
+  }
+  /** Brings the last copy outside, closed with the key. A disk that was not there is tried again each time. */
+  private async send() {
+    const last = this.files().at(-1),
+      { outside } = this;
+    if (!outside || !last || this.sending) return;
+    this.sending = true;
+    try {
+      const there = () =>
+          readdirSync(outside)
+            .filter(f => OUTSIDE.test(f))
+            .sort(),
+        name = `halawat-${last.slice(0, 10)}.hn`;
+      if (!there().includes(name)) {
+        await closeParcel(join(this.folder, last), join(outside, name), this.key);
+        this.store.set('away', last.slice(0, 10));
+        for (const f of there().slice(0, -DAILY)) rmSync(join(outside, f));
+      }
+      this.lost = '';
+    } catch (e) {
+      if (!this.lost) console.error('The copy did not get outside:', e);
+      this.lost = `${now()}: ${e instanceof Error ? e.message : e}`;
+    }
+    this.sending = false;
   }
   /** Written under another name first, and kept only after it was opened and read in full. */
   private copy(day: string) {

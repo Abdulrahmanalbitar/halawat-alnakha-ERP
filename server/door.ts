@@ -213,7 +213,8 @@ export class Door {
   private open(p: Person, from: From, stay: boolean) {
     const t = token(),
       n = Date.now();
-    this.store.run(`DELETE FROM sessions WHERE NOT ${OPEN}`, n, n - IDLE);
+    // Kept for a month after its end, so that a device which comes back late is not taken for one that was sent out
+    this.store.run(`DELETE FROM sessions WHERE NOT ${OPEN}`, n - STAY, n - IDLE - STAY);
     this.store.run(
       'INSERT INTO sessions (token, person, created, used, ends, stay, ip, agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       hash(t),
@@ -240,6 +241,10 @@ export class Door {
       n = Date.now();
     if (x && n - x.session.used > MINUTE) this.store.run('UPDATE sessions SET used = ? WHERE token = ?', n, x.session.token);
     return x;
+  }
+  /** Whether this device was sent out. The session of one that was only left alone is still there, and has grown old. */
+  sentOut(cookie: string | undefined) {
+    return !!cookie && !this.store.one('SELECT token FROM sessions WHERE token = ?', hash(cookie));
   }
   /** Whether an open screen may stay open. To look at it is not to use it. */
   still(s: Session) {

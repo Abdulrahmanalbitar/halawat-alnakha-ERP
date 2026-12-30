@@ -1,9 +1,11 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Books, ChangedFigures } from '../server/books';
 import { placeOf } from '../server/door';
+import { openParcel } from '../server/parcel';
 import { Shadow } from '../server/rooms';
 import { codeAt, stepAt, stepOf, weak } from '../server/secrets';
 import { Store } from '../server/store';
@@ -203,6 +205,11 @@ describe('the door', () => {
     expect((await other.get('/api/state')).status).toBe(401);
     expect((await kept.get('/api/state')).status).toBe(200);
     expect(o.door.people()[0].devices).toBe(1);
+    // What was typed on a screen that only grew old stays behind the door. A device that was sent out keeps nothing
+    expect((await other.get('/api/session')).body).toMatchObject({ need: 'login', out: false });
+    o.door.sendOut('U-01', { id: 'U-01', name: '' }, '');
+    expect((await kept.get('/api/session')).body).toMatchObject({ need: 'login', out: true });
+    expect((await o.device().get('/api/session')).body).toMatchObject({ need: 'login', out: false });
     await kept.post('/api/login', { ...BOSS, stay: true });
     const third = o.device('third');
     await third.post('/api/login', BOSS);
@@ -367,6 +374,53 @@ describe('the books', () => {
     expect((await boss.post('/api/restore', file)).body).toMatchObject({ ok: true, v: file.ops.length });
     await expect(waiting.ended).resolves.toContain('event: again');
     expect(JSON.stringify((await boss.get('/api/backup')).body.ops)).toBe(JSON.stringify(file.ops));
+  });
+
+  it('brings each copy outside, closed with a key, and tries again when the disk was not there', async () => {
+    january();
+    const outside = join(mkdtempSync(join(tmpdir(), 'outside-')), 'disk'),
+      quiet = vi.spyOn(console, 'error').mockImplementation(() => {}),
+      o = await start({ outside }),
+      boss = await opened(o, START),
+      copies = async () => (await boss.get('/api/security')).body.copies;
+    await o.keeper.tick();
+    expect((await copies()).outside.failed).toMatch(/ENOENT/);
+    expect(quiet).toHaveBeenCalledOnce();
+    mkdirSync(outside);
+    await o.keeper.tick();
+    expect(await copies()).toMatchObject({ away: '2027-01-14', outside: { failed: '' } });
+    const parcel = join(outside, 'halawat-2027-01-14.hn'),
+      file = readFileSync(parcel);
+    expect(readdirSync(outside)).toEqual(['halawat-2027-01-14.hn']);
+    expect(file.includes('SQLite') || file.includes('companyStart')).toBe(false);
+
+    // The key is shown to the manager only, and only with his password
+    expect((await boss.post('/api/security/copy-key', { password: 'not this one' })).status).toBe(401);
+    const { key } = (await boss.post('/api/security/copy-key', { password: BOSS.password })).body,
+      to = join(outside, 'opened.db');
+    await openParcel(parcel, to, ` ${key.toUpperCase().replaceAll('-', ' ')}`); // as somebody reads it from paper
+    const found = new Store(to);
+    expect(found.load()).toHaveLength(o.books.v);
+    found.close();
+    // Neither a wrong key nor a changed byte gives a file, not even half of one
+    await expect(openParcel(parcel, join(outside, 'x.db'), 'abcd-efgh')).rejects.toThrow();
+    writeFileSync(parcel, Buffer.concat([file.subarray(0, -40), Buffer.from([file[file.length - 40] ^ 1]), file.subarray(-39)]));
+    await expect(openParcel(parcel, join(outside, 'x.db'), key)).rejects.toThrow();
+    expect(readdirSync(outside).filter(f => /^x|part$/.test(f))).toEqual([]);
+  });
+  it('reminds the manager when nothing left the server for a week', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      due = async () => {
+        await boss.post('/api/login', BOSS);
+        return (await boss.get('/api/session')).body.copyDue;
+      };
+    expect(await due()).toBe(false);
+    vi.setSystemTime(new Date('2027-01-22T10:30:00+03:00'));
+    expect(await due()).toBe(true);
+    await boss.get('/api/backup');
+    expect(await due()).toBe(false);
   });
 });
 

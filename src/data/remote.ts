@@ -27,21 +27,39 @@ export class Refused extends Error {
   }
 }
 
-const PATIENCE = 30_000;
-/** Asks the server something, or sends it something when there is a `body`. */
-export async function ask<T>(path: string, body?: unknown, read: (text: string) => unknown = JSON.parse): Promise<T> {
-  let res: Response, text: string;
+/** How long nothing may arrive before the line counts as dead. A large answer over a poor line takes longer in all. */
+const PATIENCE = 30_000,
+  /** A file that is sent does not say how far it is. */
+  SENDING = 10 * 60_000;
+async function talk(path: string, body?: string) {
+  const line = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined,
+    text = '';
+  const wait = (ms = PATIENCE) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => line.abort(), ms);
+  };
   try {
-    res = await fetch(`/api/${path}`, {
-      signal: AbortSignal.timeout(PATIENCE),
-      ...(body === undefined
-        ? {}
-        : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-    });
-    text = await res.text();
+    wait(body && body.length > 1e6 ? SENDING : PATIENCE);
+    const res = await fetch(`/api/${path}`, {
+        signal: line.signal,
+        ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }),
+      }),
+      parts = res.body?.pipeThrough(new TextDecoderStream()).getReader();
+    for (let x = await parts?.read(); x && !x.done; x = await parts!.read()) {
+      wait();
+      text += x.value;
+    }
+    return { res, text };
   } catch {
     throw new Unreachable();
+  } finally {
+    clearTimeout(timer);
   }
+}
+/** Asks the server something, or sends it something when there is a `body`. */
+export async function ask<T>(path: string, body?: unknown, read: (text: string) => unknown = JSON.parse): Promise<T> {
+  const { res, text } = await talk(path, body === undefined ? undefined : JSON.stringify(body));
   // While the server restarts, the program in front of it answers in its place
   if ([502, 503, 504].includes(res.status)) throw new Unreachable();
   let x: { error?: string; need?: string };
@@ -76,8 +94,12 @@ export interface Session {
   /** The first set-up, at the server itself. */
   here?: boolean;
   me?: Me;
+  /** This device was sent out, by the manager or by its owner. A session that only grew old does not say so. */
+  out?: boolean;
   /** For the manager: how many people may enter. */
   people?: number;
+  /** For the manager: all that the company has is on the server alone, for a week by now. */
+  copyDue?: boolean;
   /** The server's clock. */
   now: number;
   version: string;

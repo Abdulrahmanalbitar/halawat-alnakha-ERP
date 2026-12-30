@@ -1,6 +1,6 @@
 import { arDays } from '../../lib/ar';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, CheckCircle2, Timer, Wand2 } from 'lucide-react';
 import type { DB, PartyType, PayMethod } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
@@ -54,7 +54,12 @@ function Clock() {
   );
 }
 
+/** Another address is another voucher, also when the page is open already, as from the menu «إنشاء». */
 export default function VoucherEditor() {
+  const { search } = useLocation();
+  return <Editor key={search} />;
+}
+function Editor() {
   const db = useDB(),
     act = useAct(),
     nav = useNavigate(),
@@ -240,7 +245,9 @@ export default function VoucherEditor() {
         : pt === 'rep'
           ? (repCash(db).get(pid) ?? 0)
           : 0;
-  const R = kind === 'receipt';
+  const R = kind === 'receipt',
+    /** The name of an account with its balance is long, so it takes four of the six columns, or half beside a cash remark. */
+    wide = { third: 'md:col-span-2', half: 'md:col-span-3', most: 'md:col-span-4', all: 'md:col-span-6' };
   return (
     <div>
       <PageHeader
@@ -448,9 +455,9 @@ export default function VoucherEditor() {
                   </button>
                 ))}
             </div>
-            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-6">
               {!(method === 'cheque' && R) && (
-                <Field label={R ? 'إلى حساب' : 'من حساب'}>
+                <Field label={R ? 'إلى حساب' : 'من حساب'} className={method === 'cash' ? wide.half : wide.most}>
                   <Select value={acc} onChange={e => setAcc(e.target.value)}>
                     {(method === 'cash' ? [ACC.cash] : method === 'mada' ? [ACC.mada] : bankAccounts(db).map(a => a.code)).map(
                       a => (
@@ -464,11 +471,11 @@ export default function VoucherEditor() {
               )}
               {method === 'cheque' ? (
                 <>
-                  <Field label="رقم الشيك" error={ok || chq.no || !sar ? undefined : 'مطلوب'}>
+                  <Field label="رقم الشيك" className={wide.third} error={ok || chq.no || !sar ? undefined : 'مطلوب'}>
                     <Input dir="ltr" value={chq.no} onChange={e => setChq({ ...chq, no: e.target.value })} />
                   </Field>
                   {R && (
-                    <Field label="البنك">
+                    <Field label="البنك" className={wide.third}>
                       <Select value={chq.bank} onChange={e => setChq({ ...chq, bank: e.target.value })}>
                         {['البنك الأهلي السعودي', 'مصرف الراجحي', 'بنك الرياض', 'البنك العربي الوطني', 'مصرف الإنماء'].map(b => (
                           <option key={b}>{b}</option>
@@ -476,18 +483,18 @@ export default function VoucherEditor() {
                       </Select>
                     </Field>
                   )}
-                  <Field label="تاريخ الاستحقاق">
+                  <Field label="تاريخ الاستحقاق" className={wide.third}>
                     <Input type="date" value={chq.due} onChange={e => setChq({ ...chq, due: e.target.value })} />
                   </Field>
                 </>
               ) : (
                 method !== 'cash' && (
-                  <Field label="رقم العملية">
+                  <Field label="رقم العملية" className={wide.third}>
                     <Input dir="ltr" value={ref} onChange={e => setRef(e.target.value)} placeholder="اختياري" />
                   </Field>
                 )
               )}
-              <Field label="البيان" className={method === 'cash' ? 'md:col-span-2' : ''}>
+              <Field label="البيان" className={method === 'cash' ? wide.half : method === 'cheque' && !R ? wide.most : wide.all}>
                 <Input value={memo} onChange={e => setMemo(e.target.value)} placeholder={autoMemo || 'وذلك عن...'} />
               </Field>
             </div>

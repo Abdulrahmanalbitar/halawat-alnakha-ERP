@@ -156,6 +156,9 @@ describe('forecast', () => {
   });
 });
 describe('CSV', () => {
+  it('leaves a figure empty that the person may not see', () => {
+    expect(toCSV(['الصنف', 'التكلفة'], [['سكاكر', NaN]])).toBe('\uFEFFالصنف,التكلفة\r\nسكاكر,');
+  });
   it('quotes separators and defuses formulas', () => {
     expect(
       toCSV(
