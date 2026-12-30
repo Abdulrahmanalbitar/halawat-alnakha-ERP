@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Lock, LogOut, MonitorSmartphone, Pencil, Smartphone, UserPlus } from 'lucide-react';
+import { KeyRound, Lock, LockOpen, LogOut, MonitorSmartphone, Pencil, Smartphone, UserPlus } from 'lucide-react';
 import { useSession } from '../../data/remote';
 import { useDB } from '../../data/store';
 import { Avatar, Badge, Button, DataTable, Field, initials, Input, KV, Modal, Select } from '../../components/ui';
@@ -122,6 +122,14 @@ export function People() {
             <KV k="داخل الآن على" v={p.devices ? arCount(p.devices, ['جهاز واحد', 'جهازين', 'أجهزة', 'جهازاً']) : 'لا يوجد'} />
           </div>
           <div className="mt-4 grid gap-2">
+            {p.locked && (
+              <Act
+                icon={LockOpen}
+                title="فتح القفل"
+                sub="إذا كان هو من أخطأ وتذكّر كلمته الآن. وإلا فاتركه، يُفتح وحده"
+                onClick={async () => done(await tell('people/unlock', { id: p.id }, 'فُتح القفل'))}
+              />
+            )}
             <Act
               icon={KeyRound}
               title="كلمة سر جديدة"

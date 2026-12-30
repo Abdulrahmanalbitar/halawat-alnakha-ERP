@@ -75,6 +75,21 @@ export function device(url: string, agent: string, headers: Record<string, strin
   return {
     jar,
     ask,
+    /** The head of a request first and its body later, as over a poor line. */
+    slowly: (path: string, body: unknown, meanwhile: () => unknown) =>
+      new Promise<number | undefined>((done, fail) => {
+        const req = request(url + path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: url, ...head() },
+        });
+        req.on('response', res => done(res.resume().statusCode)).on('error', fail);
+        req.write(' ', () =>
+          setTimeout(async () => {
+            await meanwhile();
+            req.end(JSON.stringify(body));
+          }, 50),
+        );
+      }),
     open: (path: string) =>
       new Promise<IncomingMessage>((done, fail) =>
         request(url + path, { headers: head() }, done)
@@ -83,17 +98,18 @@ export function device(url: string, agent: string, headers: Record<string, strin
       ),
     get: (path: string, more?: Record<string, string>) => ask('GET', path, undefined, more),
     post: (path: string, body: unknown = {}, more?: Record<string, string>) => ask('POST', path, body, more),
-    act: async (t: string, p: unknown, more: { id?: string; v?: number } = {}) =>
+    act: async (t: string, p: unknown, more: { id?: string; v?: number; seal?: string } = {}) =>
       (await ask('POST', '/api/act', { id: `test-entry-${String(++n).padStart(8, '0')}`, t, p, ...more })).body,
   };
 }
 
-/** The open line on which the server tells a screen what changed. */
-export async function listen(d: Device, v: number) {
-  const got: [v: number, changes: Change[]][] = [];
+export type Step = [v: number, seal: string, changes: Change[]];
+/** The open line on which the server tells a screen what changed since the entry it has. */
+export async function listen(d: Device, { v, seal }: { v: number; seal: string }) {
+  const got: Step[] = [];
   let text = '',
     wake = () => {};
-  const res = await d.open(`/api/live?v=${v}`);
+  const res = await d.open(`/api/live?v=${v}&seal=${seal}`);
   res.on('data', x => {
     text += x;
     for (let i; (i = text.indexOf('\n\n')) >= 0 && !text.startsWith('event: again'); text = text.slice(i + 2)) {

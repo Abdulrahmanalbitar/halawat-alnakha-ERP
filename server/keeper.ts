@@ -55,6 +55,7 @@ export class Keeper {
     try {
       this.copy(due);
       this.books.mark();
+      this.books.check();
       this.failed = '';
     } catch (e) {
       this.failed = `${now()}: ${e instanceof Error ? e.message : e}`;

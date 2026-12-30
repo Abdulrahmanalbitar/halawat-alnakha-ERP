@@ -11,7 +11,9 @@ import { monogram } from '../lib/reps';
  * The store when the company's server keeps the books. The screens use it as before: the server records the entries, and each
  * entry of anyone reaches every open screen as soon as it is recorded.
  */
-type Step = [v: number, changes: Change[]];
+type Step = [v: number, seal: string, changes: Change[]];
+/** The seal of the last entry on this screen. Should the server have other books by now, the seal does not fit theirs. */
+let seal = '';
 const store = useStore,
   read = (text: string) => fromServer(text, !!store.getState().db.hidden?.length);
 
@@ -55,10 +57,11 @@ export const reload = () =>
       const s = await loadSession();
       if (s.need && s.need !== 'books') return;
       if (!store.getState().loaded) newDay(dayNow());
-      const x = await ask<{ v: number; books: DB }>('state', undefined, text => {
+      const x = await ask<{ v: number; seal: string; books: DB }>('state', undefined, text => {
         const hidden = !!JSON.parse(text.match(/"hidden":(\[[^\]]*\])/)?.[1] ?? '[]').length;
         return fromServer(text, hidden);
       });
+      seal = x.seal;
       store.setState({ db: dress(x.books), v: x.v, loaded: true });
       follow();
     } catch (e) {
@@ -74,9 +77,10 @@ function take(steps: Step[]) {
   const fresh = steps.filter(([n]) => n > v);
   if (!fresh.length) return;
   if (fresh[0][0] !== v + 1) return void reload();
-  for (const [n, changes] of fresh) {
+  for (const [n, mark, changes] of fresh) {
     db = apply(db, changes);
     v = n;
+    seal = mark;
   }
   store.setState({ db: dress(db), v });
   // The manager has just opened the books that everyone was waiting for
@@ -120,7 +124,7 @@ async function check() {
 function follow() {
   stopLine();
   if (document.hidden) return;
-  const l = new EventSource(`/api/live?v=${store.getState().v}`),
+  const l = new EventSource(`/api/live?v=${store.getState().v}&seal=${seal}`),
     alive = () => {
       clearTimeout(silence);
       silence = setTimeout(lost, SILENCE);
@@ -190,7 +194,7 @@ async function send(t: string, p: unknown): Promise<ActResult> {
       try {
         const { ok, ref, message, error, steps } = await ask<
           Partial<Record<'ref' | 'message' | 'error', string>> & { ok: boolean; steps?: Step[] }
-        >('act', { id, t, p, v: store.getState().v }, read);
+        >('act', { id, t, p, v: store.getState().v, seal }, read);
         if (!ok) {
           toast(error!, 'bad');
           return { ok, error: error! };

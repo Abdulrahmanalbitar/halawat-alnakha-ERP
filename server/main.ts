@@ -18,7 +18,8 @@ import { Store } from './store';
  *   node server.mjs check               reads the books and says whether they are whole
  *
  * Settings come from the environment: PORT, HOST, DATA (folder of the company's file), APP (folder of the screens) and SITE, the
- * address on the internet when a program in front of this one holds the certificate.
+ * address on the internet when a program in front of this one holds the certificate. Then only that program can reach this one,
+ * unless HOST says otherwise.
  */
 const folder = dirname(fileURLToPath(import.meta.url)),
   env = process.env,
@@ -27,6 +28,8 @@ const folder = dirname(fileURLToPath(import.meta.url)),
   [, , command, login] = process.argv;
 
 if (new Date().getTimezoneOffset() !== -180) stop('The clock of this machine could not be set to Riyadh time.');
+// The company's file is for the account that runs this program, and for nobody else on the machine
+process.umask(0o077);
 mkdirSync(data, { recursive: true });
 
 const store = open(),
@@ -60,7 +63,7 @@ function start(books: Books) {
   server.on('error', (e: NodeJS.ErrnoException) =>
     stop(e.code === 'EADDRINUSE' ? `Port ${port} is taken: the system may be running already.` : e.message),
   );
-  server.listen(port, env.HOST ?? '0.0.0.0', () => {
+  server.listen(port, env.HOST ?? (env.SITE ? '127.0.0.1' : '0.0.0.0'), () => {
     console.log(env.SITE ? `Open: ${env.SITE}` : ['Open on this computer:', `  http://localhost:${port}`].join('\n'));
     if (!env.SITE && near().length) console.log(['From a phone on the same Wi-Fi:', ...near().map(x => `  ${x}`)].join('\n'));
     if (door.empty) console.log(`Code for the first set-up: ${door.setupCode}`);

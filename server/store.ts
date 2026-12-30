@@ -163,6 +163,12 @@ export class Store {
   emptyLog() {
     this.together(() => this.sql.exec(`DROP TABLE ops; DELETE FROM meta WHERE k = 'mark'; ${SCHEMA}`));
   }
+  /** The first letters of an entry's seal: two logs with the same entry at this place are the same up to here. */
+  sealOf(seq: number) {
+    const hash =
+      seq === this.last.seq ? this.last.hash : this.one<{ hash: string }>('SELECT hash FROM ops WHERE seq = ?', seq)?.hash;
+    return (hash ?? '').slice(0, 12);
+  }
   /** What became of an entry that was sent before. */
   entry(id: string) {
     return this.one<{ seq: number; t: string; by: string | null; ref: string | null; message: string | null }>(

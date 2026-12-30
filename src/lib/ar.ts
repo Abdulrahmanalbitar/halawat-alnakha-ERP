@@ -12,6 +12,8 @@ export function arCount(n: number, [one, two, few, many]: [string, string, strin
 const noun = (one: string, two: string, few: string, many: string) => (n: number, of?: 'of') =>
   arCount(n, [one, of ? two.replace(/ان$/, 'ين') : two, few, many]);
 export const arDays = noun('يوم', 'يومين', 'أيام', 'يوماً');
+export const arMinutes = noun('دقيقة', 'دقيقتين', 'دقائق', 'دقيقة');
+export const arHours = noun('ساعة', 'ساعتين', 'ساعات', 'ساعة');
 export const arInvoices = noun('فاتورة', 'فاتورتين', 'فواتير', 'فاتورة');
 export const arCustomers = noun('عميل', 'عميلان', 'عملاء', 'عميلاً');
 export const arVisits = noun('زيارة', 'زيارتان', 'زيارات', 'زيارة');

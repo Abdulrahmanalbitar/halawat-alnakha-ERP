@@ -1,4 +1,4 @@
-import type { DB } from './types';
+import type { DB, JournalEntry } from './types';
 import { ACC, billOutstanding, invoiceOutstanding, ledgerTotals } from './engine';
 import { r2 } from '../lib/num';
 
@@ -6,6 +6,12 @@ const total = (n: Iterable<number>) => {
   let t = 0;
   for (const x of n) t += x;
   return t;
+};
+/** Asked of every entry after every operation, so it takes no memory. */
+const uneven = (j: JournalEntry) => {
+  let t = 0;
+  for (const l of j.lines) t += l.debit - l.credit;
+  return !(Math.abs(t) < 0.006);
 };
 /**
  * The three rules that every operation has to keep: entries in balance, stock equal to its account, and what each customer and
@@ -15,7 +21,7 @@ export function unsound(db: DB): string | undefined {
   const t = ledgerTotals(db),
     bal = (code: string) => (t.get(code)?.debit ?? 0) - (t.get(code)?.credit ?? 0),
     off = (a: number, b: number, by: number) => !(Math.abs(a - b) < by);
-  if (db.journal.some(j => off(total(j.lines.map(l => l.debit - l.credit)), 0, 0.006))) return 'قيد غير متوازن';
+  if (db.journal.some(uneven)) return 'قيد غير متوازن';
   if (off(total([...t.values()].map(x => x.debit - x.credit)), 0, 0.05)) return 'ميزان المراجعة غير متوازن';
   if (db.batches.some(b => !(b.qty >= 0))) return 'كمية دفعة أقل من صفر';
   if (off(total(db.batches.map(b => b.qty * b.unitCost)), bal(ACC.inventory), 0.5)) return 'قيمة المخزون لا تساوي حسابه';

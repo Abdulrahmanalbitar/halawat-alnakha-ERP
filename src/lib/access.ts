@@ -103,34 +103,57 @@ const hide = <T extends object>(x: T, keys: (keyof T)[]): T => {
   return y;
 };
 
-/** The books as this person may see them. The manager sees them as they are. */
-export function viewFor(db: DB, role: Role | undefined): DB {
-  if (role?.id === 'admin') return db;
-  const v = { ...db, seq: {} } as DB,
-    hidden: string[] = [];
+/** What is done with a list, or with another part of the books, before it reaches someone. */
+export interface Rule {
+  /** The records he gets. */
+  keep?: (x: any) => boolean;
+  /** What is left of each of them. */
+  cut?: (x: any) => unknown;
+}
+/** He gets nothing of this list. */
+export const NONE: Rule = { keep: () => false };
+export interface Lens {
+  /** Lists and kinds of figures that were taken out. Without it everything is shown as it is. */
+  hidden?: string[];
+  rules: Map<string, Rule>;
+}
+/** How someone with this role looks at the books. The manager sees them as they are. */
+export function lensOf(role: Role | undefined): Lens {
+  const rules = new Map<string, Rule>();
+  if (role?.id === 'admin') return { rules };
+  type Of<K extends keyof DB> = NonNullable<DB[K]> extends (infer R)[] ? R : DB[K];
+  const hidden: string[] = [],
+    keep = <K extends keyof DB>(k: K, f: (x: Of<K>) => boolean) => {
+      if (rules.get(k) !== NONE) rules.set(k, { ...rules.get(k), keep: f });
+    },
+    cut = <K extends keyof DB>(k: K, f: (x: Of<K>) => unknown) => {
+      const r = rules.get(k),
+        before = r?.cut;
+      if (r !== NONE) rules.set(k, { ...r, cut: before ? x => f(before(x) as Of<K>) : f });
+    };
+
   for (const [k, need] of Object.entries(LISTS) as [keyof DB, Need][])
     if (!has(role, need)) {
-      (v as unknown as Record<string, unknown>)[k] = [];
+      rules.set(k, NONE);
       hidden.push(k);
     }
-  if (!has(role, 'settings.view')) v.roles = role ? [role] : [];
+  cut('seq', () => ({}));
+  if (!has(role, 'settings.view')) keep('roles', r => r.id === role?.id);
 
   if (!has(role, 'finance.view')) {
     hidden.push('journal');
     const open = new Set(PARTY.filter(([, need]) => has(role, need)).map(([a]) => a));
-    v.journal = db.journal.flatMap(j => {
-      const lines = j.lines.filter(l => open.has(l.account));
-      return lines.length ? [{ ...j, memo: '', lines }] : [];
-    });
-    v.vouchers = db.vouchers.filter(x => VOUCHERS[x.partyType] && has(role, VOUCHERS[x.partyType]));
+    keep('journal', j => j.lines.some(l => open.has(l.account)));
+    cut('journal', j => ({ ...j, memo: '', lines: j.lines.filter(l => open.has(l.account)) }));
+    keep('vouchers', x => !!VOUCHERS[x.partyType] && has(role, VOUCHERS[x.partyType]));
   }
   if (!has(role, COST)) {
     hidden.push('cost');
-    v.products = v.products.map(p => hide(p, ['cost', 'costUsd']));
-    v.batches = v.batches.map(b => hide(b, ['unitCost']));
-    v.pendingStock = v.pendingStock?.map(x => hide(x, ['unitCost']));
-    v.pos = v.pos.map(o => ({ ...o, lines: o.lines.map(l => hide(l, ['priceUsd'])) }));
-    v.shipments = v.shipments.map(s => ({
+    cut('products', p => hide(p, ['cost', 'costUsd']));
+    cut('batches', b => hide(b, ['unitCost']));
+    cut('pendingStock', x => hide(x, ['unitCost']));
+    cut('pos', o => ({ ...o, lines: o.lines.map(l => hide(l, ['priceUsd'])) }));
+    cut('shipments', s => ({
       ...hide(s, ['goodsUsd']),
       pallets: s.pallets.map(p => hide(p, ['priceUsd'])),
       costs: s.costs.map(c => hide(c, ['amount', 'vatRecoverable'])),
@@ -140,32 +163,41 @@ export function viewFor(db: DB, role: Role | undefined): DB {
         lines: s.count.lines.map(l => hide(l, ['unitCost'])),
       },
     }));
-    v.invoices = v.invoices.map(i => hide(i, ['cost']));
+    cut('invoices', i => hide(i, ['cost']));
   }
   if (!has(role, MONEY)) {
     hidden.push('money');
     const line = <T extends { price: number }>(l: T) => hide(l, ['price']);
-    v.invoices = v.invoices.map(i => ({
+    cut('invoices', i => ({
       ...hide(i, ['subtotal', 'discount', 'net', 'vat', 'total', 'cost']),
       lines: i.lines.map(line),
     }));
-    v.creditNotes = v.creditNotes.map(n => ({ ...hide(n, ['net', 'vat', 'total', 'applied']), lines: n.lines.map(line) }));
-    v.orders = v.orders.map(o => ({ ...o, lines: o.lines.map(line) }));
-    v.visits = v.visits.map(x => hide(x, ['amount']));
-    v.customers = v.customers.map(c => hide(c, ['creditLimit', 'termsDays']));
-    v.reps = v.reps.map(r => hide(r, ['target', 'commissionPct']));
-    v.plan = hide(db.plan, ['goal']);
+    cut('creditNotes', n => ({ ...hide(n, ['net', 'vat', 'total', 'applied']), lines: n.lines.map(line) }));
+    cut('orders', o => ({ ...o, lines: o.lines.map(line) }));
+    cut('visits', x => hide(x, ['amount']));
+    cut('customers', c => hide(c, ['creditLimit', 'termsDays']));
+    cut('reps', r => hide(r, ['target', 'commissionPct']));
+    cut('plan', p => hide(p, ['goal']));
   }
   // A paper that is about to expire names the employee; the rest of the file stays with the people who pay the salaries
   if (!has(role, 'hr.view'))
-    v.employees = v.employees.map(e => ({
-      ...hide(e, ['basic', 'housing', 'transport', 'other']),
-      iban: '',
-      idNo: '',
-      phone: '',
-    }));
-  v.hidden = hidden;
-  return v;
+    cut('employees', e => ({ ...hide(e, ['basic', 'housing', 'transport', 'other']), iban: '', idNo: '', phone: '' }));
+  return { hidden, rules };
+}
+/** What someone gets of one part of the books: a list, or anything else. */
+export function shown(x: unknown, r: Rule | undefined): unknown {
+  if (!r) return x;
+  if (r === NONE) return [];
+  if (!Array.isArray(x)) return x === undefined || !r.cut ? x : r.cut(x);
+  const kept = r.keep ? x.filter(r.keep) : x;
+  return r.cut ? kept.map(r.cut) : kept;
+}
+/** The books as someone with this role may see them. */
+export function viewFor(db: DB, role: Role | undefined, lens = lensOf(role)): DB {
+  if (!lens.hidden) return db;
+  const v: Record<string, unknown> = { ...db, hidden: lens.hidden };
+  for (const [k, r] of lens.rules) v[k] = shown(v[k], r);
+  return v as unknown as DB;
 }
 export const seesCost = (role: Role | undefined) => has(role, COST);
 /** Whether a figure (`cost`, `money`) or a list is in the books this person got. */

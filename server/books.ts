@@ -1,12 +1,12 @@
 import { now } from './clock';
+import { Room, Shadow } from './rooms';
 import type { Store } from './store';
 import type { DB } from '../src/data/types';
 import { NotAllowed, OddEntry, prepare } from '../src/data/entry';
 import { figures, unsound } from '../src/data/health';
-import { Mirror } from '../src/data/mirror';
 import { applyOp, fromLog, toLog, type Op } from '../src/data/ops';
 import { companyDB } from '../src/data/seed/empty';
-import { mayAct, viewFor } from '../src/lib/access';
+import { mayAct } from '../src/lib/access';
 import { newDay } from '../src/lib/dates';
 
 /** Who asks, and from where. */
@@ -24,17 +24,8 @@ export interface Backup {
   ops: Op[];
 }
 
-/** People with the same role look at the same books: what was sent to them last, and what each entry changed since. */
-interface Room {
-  mirror: Mirror;
-  /** The last steps, for a screen that was away for a while. A step is the number of an entry with what it changed. */
-  recent: { v: number; step: string }[];
-  screens: Set<(step: string) => void>;
-  /** When the last screen left. */
-  empty: number;
-}
-const KEEP = 300,
-  AWAY = 30 * 60000;
+/** A room that nobody has looked into for this long is closed. */
+const AWAY = 30 * 60000;
 
 /** An Arabic message was written for the person; anything else is a fault of the program, and goes to the server's own output. */
 export const forPeople = (e: unknown) => {
@@ -44,17 +35,23 @@ export const forPeople = (e: unknown) => {
   return 'تعذر تنفيذ العملية. راجع البيانات وحاول مرة أخرى';
 };
 const NAMES = new Set(['__proto__', 'constructor', 'prototype']);
-/** Plain data of a sensible size, with no name that means something to the program itself. */
-export const isPlain = (x: unknown, deep = 0): boolean =>
-  typeof x === 'string'
-    ? x.length <= 20000 && !NAMES.has(x)
-    : typeof x !== 'object' || x === null
-      ? true
-      : deep > 12
-        ? false
-        : Array.isArray(x)
-          ? x.every(y => isPlain(y, deep + 1))
-          : Object.entries(x).every(([k, y]) => !NAMES.has(k) && isPlain(y, deep + 1));
+/** Plain data of a sensible size, with real numbers and no name that means something to the program itself. */
+export function isPlain(x: unknown, deep = 0): boolean {
+  if (typeof x === 'string') return x.length <= 20000 && !NAMES.has(x);
+  if (typeof x === 'number') return Number.isFinite(x);
+  if (typeof x !== 'object' || x === null) return true;
+  if (deep > 12) return false;
+  if (Array.isArray(x)) return x.every(y => isPlain(y, deep + 1));
+  return Object.entries(x).every(([k, y]) => !NAMES.has(k) && isPlain(y, deep + 1));
+}
+const short = (x: unknown) => typeof x === 'string' && x.length <= 200;
+/** An entry as a backup file has it: what, when, by whom and from where. */
+const isEntry = ({ t, at, p, by, ip }: Op) =>
+  short(t) &&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(at) &&
+  isPlain(p) &&
+  (by === undefined || (short(by?.id) && short(by?.name))) &&
+  (ip === undefined || short(ip));
 
 /** The server has a list of people of its own, with their passwords. The one in the books is for a company on one device. */
 const elsewhere = ({ t, p }: { t: string; p: unknown }) =>
@@ -68,6 +65,7 @@ export class Books {
   db: DB = companyDB();
   private ops: Op[] = [];
   private rooms = new Map<string, Room>();
+  private shadow = new Shadow({});
   private sound = true;
   private store: Store;
 
@@ -87,7 +85,8 @@ export class Books {
     this.ops = this.store.load();
     this.db = this.build(JSON.parse(this.store.get('mark') ?? 'null'));
     this.sound = !unsound(this.db);
-    this.rooms.clear();
+    this.shadow = new Shadow(this.db);
+    this.again();
   }
   private build(mark?: { v: number; figures: string } | null) {
     let db = companyDB();
@@ -153,41 +152,51 @@ export class Books {
 
   // ---------- the screens ----------
   private room(role: string) {
-    let r = this.rooms.get(role);
-    if (!r) {
-      r = { mirror: new Mirror(viewFor(this.db, this.role(role))), recent: [], screens: new Set(), empty: Date.now() };
-      this.rooms.set(role, r);
-    }
+    const r = this.rooms.get(role) ?? new Room(this.db, this.role(role));
+    this.rooms.set(role, r);
     return r;
   }
-  private tell() {
-    for (const [role, r] of this.rooms) {
-      if (!r.screens.size && Date.now() - r.empty > AWAY) {
-        this.rooms.delete(role);
-        continue;
-      }
-      const step = `[${this.v},[${r.mirror.changes(viewFor(this.db, this.role(role))).join()}]]`;
-      r.recent.push({ v: this.v, step });
-      if (r.recent.length > KEEP) r.recent.shift();
-      for (const show of r.screens) show(step);
+  /** These screens fetch all the books anew. */
+  private again(rooms = [...this.rooms]) {
+    for (const [role, r] of rooms) {
+      this.rooms.delete(role);
+      for (const show of r.screens) show();
     }
   }
-  /** All the books, as this role may see them. */
+  /** Sends every screen what the last entry changed. The entry is in the books by now, so a fault here is not the person's. */
+  private tell() {
+    try {
+      const found = this.shadow.changes(this.db),
+        seal = this.store.sealOf(this.v);
+      for (const [role, r] of this.rooms)
+        if (!r.screens.size && Date.now() - r.empty > AWAY) this.rooms.delete(role);
+        else if (r.fits(this.role(role))) r.tell(this.v, seal, this.db, found);
+        else this.again([[role, r]]);
+    } catch (e) {
+      console.error(e);
+      this.shadow = new Shadow(this.db);
+      this.again();
+    }
+  }
+  /** Compares every record in full, for the night. Something that no screen was told of is a fault of the program. */
+  check() {
+    const missed = this.shadow.changes(this.db, true).map(f => f.key);
+    if (!missed.length) return;
+    console.error('These changes did not reach the screens:', ...missed);
+    this.again();
+  }
+  /** All the books, as this role may see them, with the number and the seal of the last entry in them. */
   state(role: string) {
-    return `{"v":${this.v},"books":${this.room(role).mirror.json}}`;
+    return `{"v":${this.v},"seal":"${this.store.sealOf(this.v)}","books":${this.room(role).state(this.db)}}`;
   }
-  /** The steps after entry `v`, or nothing when that is too long ago and the books have to be fetched again. */
-  since(role: string, v: unknown) {
-    const { recent } = this.room(role);
-    if (v === this.v) return '';
-    if (typeof v !== 'number' || !(v < this.v) || !recent.length || recent[0].v > v + 1) return undefined;
-    return recent
-      .filter(x => x.v > v)
-      .map(x => x.step)
-      .join();
+  /** The steps after the entry a screen has, or nothing when the books have to be fetched again: too long ago, or other books. */
+  since(role: string, v: unknown, seal: unknown) {
+    const room = this.room(role);
+    if (typeof v !== 'number' || !(v <= this.v) || this.store.sealOf(v) !== seal) return undefined;
+    return v === this.v ? '' : room.since(v);
   }
-  /** Calls `show` with the step of each new entry, until the function it returns is called. */
-  watch(role: string, show: (step: string) => void) {
+  /** Calls `show` with the step of each new entry, or with nothing when all has to be fetched again. Ends with the function it returns. */
+  watch(role: string, show: (step?: string) => void) {
     const r = this.room(role);
     r.screens.add(show);
     return () => {
@@ -207,9 +216,8 @@ export class Books {
     if (b?.app !== 'halawat-alnakha-erp' || !Array.isArray(b.ops) || b.ops[0]?.t !== 'companyStart')
       return { ok: false, error: 'هذا الملف ليس نسخة احتياطية من النظام' };
     try {
-      if (!b.ops.every(o => isPlain(o.p) && typeof o.t === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(o.at)))
-        throw new Error('ملف النسخة الاحتياطية تالف');
-      this.ops = b.ops.map(({ t, at, p, by, ip }) => ({ t, at, p, by, ip }));
+      if (!b.ops.every(o => o && isEntry(o))) throw new Error('ملف النسخة الاحتياطية تالف');
+      this.ops = b.ops.map(({ t, at, p, by, ip }) => ({ t, at, p, by: by && { id: by.id, name: by.name }, ip }));
       const wrong = unsound(this.build());
       if (wrong) throw new Error(`أرقام النسخة غير متطابقة: ${wrong}`);
       const start = Date.now().toString(36);

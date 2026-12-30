@@ -3,15 +3,20 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Books, ChangedFigures } from '../server/books';
+import { placeOf } from '../server/door';
+import { Shadow } from '../server/rooms';
 import { codeAt, stepAt, stepOf, weak } from '../server/secrets';
 import { Store } from '../server/store';
 import { START, expectHealthy } from './helpers';
-import { BOSS, hired, listen, office, opened, type Office } from './office';
+import { BOSS, hired, listen, office, opened, type Office, type Step } from './office';
 import type { DB } from '../src/data/types';
-import { apply, fromServer, type Change } from '../src/data/mirror';
+import { apply, fromServer } from '../src/data/mirror';
 import { RULES } from '../src/data/rules';
 import { OPS } from '../src/lib/access';
 import month from './released/2026-12-30.json';
+
+// Passwords are slow to check on purpose
+vi.setConfig({ testTimeout: 30000 });
 
 let open: Office[] = [];
 const start = async (set?: Parameters<typeof office>[0]) => {
@@ -49,6 +54,7 @@ describe('the door', () => {
     expect((await far.post('/api/setup', { ...BOSS, code: o.door.setupCode })).status).toBe(200);
     expect((await far.get('/api/session')).body).toMatchObject({ need: 'books', me: { login: 'boss', role: 'admin' } });
     expect((await o.device().post('/api/setup', { ...BOSS, login: 'second' })).status).toBe(409);
+    expect(o.store.get('setup')).toBeUndefined(); // the code was for once
   });
   it('gives a new person a password that only opens the page for choosing his own', async () => {
     const o = await start(),
@@ -85,9 +91,32 @@ describe('the door', () => {
     // A name that does not exist is treated the same way
     const nobody = await thief.post('/api/login', { login: 'nobody', password: 'x'.repeat(12) });
     expect([nobody.status, nobody.body.error]).toEqual([401, 'اسم المستخدم أو كلمة السر غير صحيحة']);
-    // A quarter of an hour later the door is open again
+    // A quarter of an hour later the door is open again, and closes for twice as long the next time
+    const later = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60000),
+      wrong = { login: 'sara', password: 'x'.repeat(12) },
+      five = async () => {
+        for (let i = 0; i < 5; i++) await thief.post('/api/login', wrong);
+        return (await thief.post('/api/login', right)).body.error;
+      };
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 16 * 60000 });
+    expect(await five()).toMatch(/بعد 30 دقيقة/);
+    later(31);
+    expect(await five()).toMatch(/بعد 60 دقيقة/);
+    later(61);
+    expect(await five()).toMatch(/بعد ساعتين/);
+    // The manager can open it, and a right password wipes the slate clean
+    const id = (await boss.get('/api/people')).body.find((p: any) => p.login === 'sara').id;
+    await boss.post('/api/login', BOSS);
+    expect((await boss.post('/api/people/unlock', { id })).status).toBe(200);
     expect((await thief.post('/api/login', right)).status).toBe(200);
+  });
+  it('keeps no name that nobody has, for it can be a password', async () => {
+    const o = await start(),
+      boss = await opened(o, START);
+    await o.device().post('/api/login', { login: 'qamar-kitab-9', password: 'boss' });
+    const { events } = (await boss.get('/api/security')).body;
+    expect(events[0]).toMatchObject({ kind: 'fail', name: 'qam…' });
+    expect(JSON.stringify(events)).not.toContain('kitab');
   });
   it('closes to one address after forty wrong tries, whatever the names, and never for right ones', async () => {
     const o = await start(),
@@ -102,8 +131,15 @@ describe('the door', () => {
       expect(four.map(r => r.status)).toEqual([200, 200, 200, 200]);
     }
     expect(await wrongs(9, 36)).toBe(4);
-    expect((await right()).status).toBe(429);
-  }, 20000);
+    // This device is the manager's own. For another one at the same address the door stays closed
+    expect((await right()).status).toBe(200);
+    expect((await o.device().post('/api/login', BOSS)).status).toBe(429);
+  });
+  it('takes a block of IPv6 addresses for one place', () => {
+    expect(
+      ['2001:db8:1:2::9', '2001:DB8:1:2:a:b:c:d', '2001:db8:1:3::9', '::1', 'fe80::1%eth0', '10.0.0.7'].map(placeOf),
+    ).toEqual(['2001:db8:1:2', '2001:db8:1:2', '2001:db8:1:3', '0:0:0:0', 'fe80:0:0:0', '10.0.0.7']);
+  });
   it('asks for the code of the phone once it is set, takes each code once, and has spare ones', async () => {
     const o = await start(),
       boss = await opened(o, START),
@@ -157,9 +193,16 @@ describe('the door', () => {
     const other = o.device('other');
     await other.post('/api/login', BOSS);
     expect((await boss.get('/api/me/devices')).body).toHaveLength(3);
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 13 * 3600000 });
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: Date.now() });
+    const state = (await other.get('/api/state')).body,
+      [line, keptLine] = [await listen(other, state), await listen(kept, state)];
+    vi.setSystemTime(Date.now() + 13 * 3600000);
+    vi.advanceTimersByTime(30000);
+    await expect(line.ended).resolves.toContain('event: again'); // a screen left open says goodbye by itself
+    keptLine.close();
     expect((await other.get('/api/state')).status).toBe(401);
     expect((await kept.get('/api/state')).status).toBe(200);
+    expect(o.door.people()[0].devices).toBe(1);
     await kept.post('/api/login', { ...BOSS, stay: true });
     const third = o.device('third');
     await third.post('/api/login', BOSS);
@@ -228,6 +271,8 @@ describe('the books', () => {
       expect(await store.act(t, {}), t).toMatchObject({ ok: false, error: 'ليست لديك صلاحية لهذه العملية' });
     const v = o.books.v;
     expect((await boss.act('customerSave', JSON.parse('{"id":"C-0002","patch":{"__proto__":{"x":1}}}'))).ok).toBe(false);
+    const endless = '{"id":"test-entry-endless-01","t":"dispose","p":{"batchId":"B","qty":1e999,"reason":"x"}}';
+    expect((await boss.post('/api/act', endless)).body.error).toMatch(/لم تُقبل البيانات/);
     vi.spyOn(RULES, 'stockPost').mockImplementationOnce(() => {
       throw new TypeError('a fault inside');
     });
@@ -315,8 +360,12 @@ describe('the books', () => {
       (await boss.post('/api/restore', { ...file, ops: [...file.ops, { t: 'nonsense', at: '2027-01-14T10:00', p: {} }] })).body
         .ok,
     ).toBe(false);
+    for (const x of [{ by: { id: 'U-01', name: { x: 1 } } }, { by: 'U-01' }, { ip: 5 }, { at: 'yesterday' }])
+      expect((await boss.post('/api/restore', { ...file, ops: [{ ...file.ops[0], ...x }] })).body.error).toMatch(/تالف/);
     expect(o.books.v).toBe(0);
+    const waiting = await listen(boss, { v: 0, seal: '' });
     expect((await boss.post('/api/restore', file)).body).toMatchObject({ ok: true, v: file.ops.length });
+    await expect(waiting.ended).resolves.toContain('event: again');
     expect(JSON.stringify((await boss.get('/api/backup')).body.ops)).toBe(JSON.stringify(file.ops));
   });
 });
@@ -327,8 +376,8 @@ describe('what each person sees', () => {
     const o = await start(),
       boss = await opened(o, START),
       sara = await hired(o, boss, 'sara', 'sales_manager'),
-      { v, books } = (await sara.get('/api/state')).body,
-      line = await listen(sara, v);
+      { v, seal, books } = (await sara.get('/api/state')).body,
+      line = await listen(sara, { v, seal });
     let screen = books as DB;
     await boss.act('invoice', sale(3));
     await boss.act('journal', {
@@ -339,28 +388,72 @@ describe('what each person sees', () => {
         { account: '1101', debit: 0, credit: 25 },
       ],
     });
-    for (const [, c] of await line.next(2)) screen = apply(screen, c);
+    for (const [, , c] of await line.next(2)) screen = apply(screen, c);
     const now = (await sara.get('/api/state')).body;
     expect(screen).toEqual(now.books);
     expect(now.v).toBe(v + 2);
     line.close();
     // The phone was in a pocket for a while
     await boss.act('invoice', sale(1));
-    const back = await listen(sara, v + 2),
-      [[n, c]] = await back.next(1);
-    expect(n).toBe(v + 3);
-    expect(apply(screen, c)).toEqual((await sara.get('/api/state')).body.books);
+    const back = await listen(sara, now),
+      [[n, mark, c]] = await back.next(1),
+      then = (await sara.get('/api/state')).body;
+    expect([n, mark]).toEqual([v + 3, then.seal]);
+    expect(apply(screen, c)).toEqual(then.books);
     // The answer to one's own entry carries everything since the last one the screen had
-    const { steps } = await sara.act('invoice', sale(2), { v });
-    expect(steps.map((s: [number]) => s[0])).toEqual([v + 1, v + 2, v + 3, v + 4]);
-    expect(steps.reduce((x: DB, s: [number, Change[]]) => apply(x, s[1]), books)).toEqual(
-      (await sara.get('/api/state')).body.books,
-    );
+    const { steps } = await sara.act('invoice', sale(2), { v, seal });
+    expect(steps.map((s: Step) => s[0])).toEqual([v + 1, v + 2, v + 3, v + 4]);
+    expect(steps.reduce((x: DB, s: Step) => apply(x, s[2]), books)).toEqual((await sara.get('/api/state')).body.books);
     // Too far behind: fetch the books again. The same when the person's rights change
-    await expect((await listen(sara, 0)).ended).resolves.toContain('event: again');
+    await expect((await listen(sara, { v: 0, seal: '' })).ended).resolves.toContain('event: again');
     const id = (await sara.get('/api/session')).body.me.id;
     await boss.post('/api/people/change', { id, role: 'warehouse' });
     await expect(back.ended).resolves.toContain('event: again');
+  });
+  it('is fetched again when the server has other books by now, or the role may see something else', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      sara = await hired(o, boss, 'sara', 'sales_manager'),
+      trial = (await sara.get('/api/state')).body,
+      line = await listen(sara, trial);
+    await boss.act('rolePerm', { role: 'sales_manager', module: 'finance', perm: 'view' });
+    await expect(line.ended).resolves.toContain('event: again');
+    const wide = (await sara.get('/api/state')).body;
+    expect([trial.books.accounts.length, wide.books.accounts.length > 20]).toEqual([0, true]);
+    // The trial is over, and the real books have come just as far while the phone was in a pocket
+    expect((await boss.post('/api/restart', { password: BOSS.password })).status).toBe(200);
+    await boss.act('companyStart', { ...START, customers: [], dues: [] });
+    await boss.act('priceUpdate', { id: 'P-1', priceKey: 91, priceWholesale: 91, priceRetail: 101 });
+    expect(o.books.v).toBe(wide.v);
+    await expect((await listen(sara, wide)).ended).resolves.toContain('event: again');
+    expect((await sara.act('invoice', sale(1), wide)).steps).toBeUndefined();
+  });
+  it('ends once, however often a screen is told to go', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      line = await listen(boss, (await boss.get('/api/state')).body);
+    // All of it before the line had the time to close: one word more on it would stop the whole server
+    for (let i = 0; i < 3; i++) o.door.onChange('U-01');
+    const who = { id: 'U-01', name: BOSS.name, role: 'admin', ip: '10.0.0.1' };
+    expect(o.books.act(who, { id: 'test-entry-of-the-books', t: 'invoice', p: sale(1) })).toMatchObject({ ok: true });
+    expect((await line.ended).match(/event: again/g)).toHaveLength(1);
+  });
+  it('comes late, but never as a failure, when the screens cannot be told', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      line = await listen(boss, (await boss.get('/api/state')).body),
+      quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(Shadow.prototype, 'changes').mockImplementationOnce(() => {
+      throw new Error('a fault inside');
+    });
+    expect(await boss.act('invoice', sale(3))).toMatchObject({ ok: true });
+    await expect(line.ended).resolves.toContain('event: again');
+    expect((await boss.get('/api/state')).body.books.invoices).toHaveLength(START.dues.length + 1);
+    expect(quiet).toHaveBeenCalledOnce();
+    quiet.mockRestore();
   });
   it('is only what his work needs', async () => {
     const o = await start(),
@@ -439,6 +532,11 @@ describe('requests', () => {
     expect((await boss.act('journal', 'x', { id: 'short' })).error).toBe('طلب غير مفهوم');
     expect((await o.device().get('/api/state')).status).toBe(401);
     expect((await boss.get('/api/nothing')).status).toBe(404);
+    // Someone is sent out while what he wrote is still on its way
+    const person = { name: 'محاسب', login: 'acc', role: 'accountant' };
+    expect(await boss.slowly('/api/people', person, () => {})).toBe(200);
+    expect(await boss.slowly('/api/people', { ...person, login: 'acc2' }, () => boss.post('/api/logout'))).toBe(401);
+    expect(o.door.people()).toHaveLength(2);
   });
   it('get the screens with rules for the browser, and no other file of the machine', async () => {
     const o = await start({ site: 'https://erp.example.com' }),

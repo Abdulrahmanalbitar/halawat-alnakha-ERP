@@ -28,11 +28,16 @@ interface Ask {
 }
 /** `open` for everybody, `in` for a person who still has something to do before he can work, `manager` for the manager. */
 type Guard = 'open' | 'in' | 'work' | 'manager';
-type Route = [Guard, (a: Ask) => unknown];
+/** With the most that may be sent to it, where that is more than a small form. */
+type Route = [guard: Guard, run: (a: Ask) => unknown, most?: number];
 
-const SMALL = 20_000,
-  LARGE = 12_000_000,
-  BEAT = 25_000;
+const FORM = 20_000,
+  /** The first day of a company, with its customers and products from Excel. */
+  ENTRY = 12_000_000,
+  /** Years of entries. */
+  BACKUP = 400_000_000,
+  BEAT = 25_000,
+  AGAIN = 'event: again\ndata: {}\n\n';
 /** A screen that does not read what it is sent is let go, and asks again when it is back. */
 const BEHIND = 8_000_000;
 
@@ -42,10 +47,11 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     secure = own?.protocol === 'https:',
     COOKIE = secure ? '__Host-hn' : 'hn',
     DEVICE = secure ? '__Host-hn-device' : 'hn-device',
-    screens = new Map<string, Set<ServerResponse>>();
+    /** The open lines of each person. Called, a line tells its screen to fetch everything again, and ends. */
+    lines = new Map<string, Set<() => void>>();
 
   door.onChange = person => {
-    for (const s of screens.get(person) ?? []) s.end('event: again\ndata: {}\n\n');
+    for (const again of lines.get(person) ?? []) again();
   };
 
   const cookies = (req: IncomingMessage) =>
@@ -129,7 +135,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     'POST /api/act': [
       'work',
       a => {
-        const { id, t, p, v } = a.body as { id: string; t: string; p: unknown; v?: number };
+        const { id, t, p, v, seal } = a.body as { id: string; t: string; p: unknown; v?: number; seal?: string };
         if (typeof id !== 'string' || !/^[\w-]{16,60}$/.test(id) || typeof t !== 'string')
           throw new Refusal(400, 'طلب غير مفهوم');
         const r = books.act(caller(a), { id, t, p });
@@ -138,9 +144,10 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
           return r;
         }
         // The answer brings the screen up to date by itself, even where something on the way holds the live line back
-        const steps = books.since(a.me!.role, v);
+        const steps = books.since(a.me!.role, v, seal);
         return sendText(a, `${JSON.stringify(r).slice(0, -1)}${steps === undefined ? '' : `,"steps":[${steps}]`}}`);
       },
+      ENTRY,
     ],
 
     // ---------- one's own account ----------
@@ -189,6 +196,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
       'manager',
       async a => ({ password: await door.renew(String(a.body.id), a.me!, a.from.ip), address: address() }),
     ],
+    'POST /api/people/unlock': ['manager', a => (door.unlock(String(a.body.id), a.me!, a.from.ip), {})],
     'POST /api/people/code-off': ['manager', a => (door.noCode(String(a.body.id), a.me!, a.from.ip), {})],
     'POST /api/people/out': ['manager', a => (door.sendOut(String(a.body.id), a.me!, a.from.ip), {})],
     'GET /api/security': [
@@ -201,7 +209,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         keeper.codeForced = !!a.body.on;
         door.note('person', a.me, a.from.ip, a.body.on ? 'ألزم من يعتمد المبالغ بالتحقق بخطوتين' : 'أوقف إلزام التحقق بخطوتين');
         // Every open screen asks again what it needs, so it does not wait for the next time someone comes in
-        for (const id of screens.keys()) door.onChange(id);
+        for (const id of lines.keys()) door.onChange(id);
         return {};
       },
     ],
@@ -219,6 +227,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         if (r.ok) door.note('backup', a.me, a.from.ip, `استرجع نسخة احتياطية فيها ${r.v} عملية`);
         return r;
       },
+      BACKUP,
     ],
     /** After a trial: the books are put aside in a file, and the company begins with empty ones. */
     'POST /api/restart': [
@@ -227,7 +236,6 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         await door.confirm(a.me!, a.body.password, a.from);
         const file = keeper.putAside();
         door.note('backup', a.me, a.from.ip, `بدأ دفاتر جديدة، والقديمة محفوظة في ${file}`);
-        for (const list of screens.values()) for (const s of list) s.end('event: again\ndata: {}\n\n');
         return { file };
       },
     ],
@@ -235,29 +243,35 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
 
   /** Keeps a line open to a screen, and sends what each entry changed as soon as it is recorded. */
   function live(a: Ask) {
-    const { res } = a,
-      role = a.me!.role,
-      missed = books.since(role, Number(a.url.searchParams.get('v') ?? NaN)),
+    const { res, url } = a,
+      { id, role } = a.me!,
+      asked = url.searchParams,
+      missed = books.since(role, Number(asked.get('v') ?? NaN), asked.get('seal') ?? ''),
       write = (s: string) => {
+        // To write on a line that has ended is an error that would stop the whole server
+        if (res.writableEnded || res.destroyed) return;
         if (res.writableLength > BEHIND) res.destroy();
         else res.write(s);
+      },
+      again = () => {
+        write(AGAIN);
+        if (!res.writableEnded) res.end();
       };
+    res.on('error', () => {}); // the screen went away in the middle of a word
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
     write(`event: hello\ndata: ${JSON.stringify({ version: site.version })}\n\n`);
-    if (missed === undefined) {
-      res.end('event: again\ndata: {}\n\n');
-      return;
-    }
-    const show = (steps: string) => write(`data: [${steps}]\n\n`);
+    if (missed === undefined) return again();
+    const show = (steps?: string) => (steps === undefined ? again() : write(`data: [${steps}]\n\n`));
     if (missed) show(missed);
     const stop = books.watch(role, show),
-      beat = setInterval(() => write('event: beat\ndata: {}\n\n'), BEAT),
-      mine = screens.get(a.me!.id) ?? new Set();
-    screens.set(a.me!.id, mine.add(res));
+      // An open line does not keep a session alive, and does not outlive it
+      beat = setInterval(() => (door.still(a.session!) ? write('event: beat\ndata: {}\n\n') : again()), BEAT),
+      mine = lines.get(id) ?? new Set();
+    lines.set(id, mine.add(again));
     res.on('close', () => {
       stop();
       clearInterval(beat);
-      mine.delete(res);
+      mine.delete(again);
     });
   }
 
@@ -298,18 +312,19 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
   }
   /** Behind the program that holds the certificate, it alone says where a person comes from. */
   function addressOf(req: IncomingMessage) {
-    const near = req.socket.remoteAddress?.replace(/^::ffff:/, '') ?? '',
-      told = own
-        ? String(req.headers['x-forwarded-for'] ?? '')
-            .split(',')
-            .at(-1)
-            ?.trim()
-        : '';
-    return told || near;
+    const told = own
+      ? String(req.headers['x-forwarded-for'] ?? '')
+          .split(',')
+          .at(-1)!
+          .trim()
+      : '';
+    return (told || (req.socket.remoteAddress ?? '')).replace(/^::ffff:/, '').slice(0, 60);
   }
 
   async function answer(req: IncomingMessage, res: ServerResponse) {
-    const url = new URL(req.url ?? '/', 'http://x'),
+    const address = `http://x${req.url}`;
+    if (!URL.canParse(address)) throw new Refusal(400, 'طلب غير مفهوم');
+    const url = new URL(address),
       path = url.pathname;
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
@@ -347,7 +362,6 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     const jar = cookies(req),
       ip = addressOf(req),
       host = (req.headers.host ?? '').replace(/:\d+$/, ''),
-      seen = door.who(jar.get(COOKIE)),
       a: Ask = {
         req,
         res,
@@ -355,19 +369,27 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         body: undefined,
         from: { ip, agent: String(req.headers['user-agent'] ?? '').slice(0, 300), device: jar.get(DEVICE) },
         here: !own && ['127.0.0.1', '::1'].includes(ip) && ['localhost', '127.0.0.1', '[::1]'].includes(host),
-        me: seen?.person,
-        session: seen?.session,
       },
-      [guard, run] = route;
-    if (guard !== 'open' && !a.me) throw new Refusal(401, 'انتهت الجلسة. ادخل من جديد', 'login');
-    const blocked = need(a.me);
-    if ((guard === 'work' || guard === 'manager') && blocked && blocked !== 'books')
-      throw new Refusal(403, 'أكمل إعداد حسابك أولاً', blocked);
-    if (guard === 'manager' && a.me!.role !== 'admin') {
-      door.note('refused', a.me, ip, path);
-      throw new Refusal(403, 'هذه الصفحة لمدير النظام');
+      [guard, run, most = FORM] = route,
+      check = () => {
+        const seen = door.who(jar.get(COOKIE));
+        a.me = seen?.person;
+        a.session = seen?.session;
+        if (guard !== 'open' && !a.me) throw new Refusal(401, 'انتهت الجلسة. ادخل من جديد', 'login');
+        const blocked = need(a.me);
+        if ((guard === 'work' || guard === 'manager') && blocked && blocked !== 'books')
+          throw new Refusal(403, 'أكمل إعداد حسابك أولاً', blocked);
+        if (guard === 'manager' && a.me!.role !== 'admin') {
+          door.note('refused', a.me, ip, path);
+          throw new Refusal(403, 'هذه الصفحة لمدير النظام');
+        }
+      };
+    check();
+    if (req.method === 'POST') {
+      a.body = await read(req, most);
+      // What he sent can take a while to arrive, and he may have been stopped in the meantime
+      check();
     }
-    if (req.method === 'POST') a.body = await read(req, guard === 'work' || guard === 'manager' ? LARGE : SMALL);
     const out = await run(a);
     if (out !== undefined && !res.headersSent && !res.writableEnded && out !== res) sendText(a, JSON.stringify(out));
   }
@@ -387,7 +409,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     close: () =>
       new Promise<void>(done => {
         server.close(() => done());
-        for (const list of screens.values()) for (const s of list) s.end();
+        for (const list of lines.values()) for (const again of list) again();
         server.closeIdleConnections();
         setTimeout(() => server.closeAllConnections(), 2000).unref();
       }),
