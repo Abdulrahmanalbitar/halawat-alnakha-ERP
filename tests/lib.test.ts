@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { tafqit } from '../src/lib/tafqit';
 import { arCustomers, arDays, arInvoices, arItems } from '../src/lib/ar';
 import { barcodeBits, isEan13, withCheck } from '../src/lib/barcode';
 import { isValidVatNo, zatcaQr } from '../src/lib/zatca';
+import { dayNow, followClock, rightNow, timeNow } from '../src/lib/dates';
 import { readNumber } from '../src/lib/num';
 import { bestOrder, routeKm } from '../src/lib/route';
 import { ask, isOpenEnded } from '../src/lib/assistant';
@@ -45,6 +46,16 @@ describe('a number box', () => {
     expect(['2', '2.', '2.0', '2.5'].map(x => readNumber(x, { whole: true }))).toEqual([2, 2, 2, undefined]);
     expect(['-18', '-', '-.5'].map(x => readNumber(x, { signed: true }))).toEqual([-18, undefined, -0.5]);
     expect(['100', '100.1'].map(x => readNumber(x, { most: 100 }))).toEqual([100, undefined]);
+  });
+});
+describe('the clock', () => {
+  it('is the one of the server, in Riyadh, wherever the phone is', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-14T20:50:00Z') });
+    followClock(600000); // this phone is ten minutes late
+    expect([rightNow(), dayNow(), timeNow()]).toEqual(['2027-01-15T00:00', '2027-01-15', '00:00']);
+    followClock();
+    expect(rightNow()).toMatch(/^2027-01-1[45]T\d\d:50$/);
+    vi.useRealTimers();
   });
 });
 describe('Arabic counting', () => {

@@ -6,9 +6,8 @@ import { useAct, useDB } from '../../data/store';
 import { Badge, Button, Card, DataTable, PageHeader, Tabs, type Column, type Tone, PageLink } from '../../components/ui';
 import { ProductCell } from '../../components/common';
 import { customerMap, productMap, repMap, stockByProduct } from '../../lib/selectors';
-import { TODAY, fmtDate, fmtDateShort } from '../../lib/dates';
+import { TODAY, fmtDate, fmtDateShort, timeNow } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
-import { hhmm } from './shared';
 
 const COLS: { k: SalesOrder['status']; label: string; tone: Tone; next?: SalesOrder['status']; act?: string }[] = [
   { k: 'new', label: 'جديدة', tone: 'info', next: 'picking', act: 'بدء التجهيز' },
@@ -142,7 +141,7 @@ export default function Orders() {
                               disabled={short.length > 0}
                               icon={<FileText className="h-3.5 w-3.5" />}
                               onClick={async () => {
-                                const r = await act('orderInvoice', { id: o.id, time: hhmm() });
+                                const r = await act('orderInvoice', { id: o.id, time: timeNow() });
                                 if (r.ok) nav(`/sales/invoices/${r.ref}`);
                               }}
                             >

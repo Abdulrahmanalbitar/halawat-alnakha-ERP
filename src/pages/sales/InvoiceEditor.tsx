@@ -5,11 +5,10 @@ import { useAct, useDB, useMay } from '../../data/store';
 import { invoiceTotals, minExpiry, pickFEFO } from '../../data/engine';
 import { Badge, Button, Field, IconButton, Modal, NumberInput, Progress, Segmented, Select } from '../../components/ui';
 import { custBalances, productMap, stockByProduct } from '../../lib/selectors';
-import { TODAY, daysFromToday, fmtDate, fmtDateShort } from '../../lib/dates';
+import { TODAY, daysFromToday, fmtDate, fmtDateShort, timeNow } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
 import { bestOffer, offerLabel, runningOffer, toNextBonus, type OfferLine } from '../../lib/offers';
 import { arCartons } from '../../lib/ar';
-import { hhmm } from './shared';
 import { customerLabel, priceFor, shelfRule } from '../../lib/customers';
 
 interface L {
@@ -83,7 +82,7 @@ export function InvoiceEditor({
   const post = async () => {
     const r = await act('invoice', {
       date: TODAY,
-      time: hhmm(),
+      time: timeNow(),
       customerId: cid,
       repId: c!.repId || undefined,
       channel: 'warehouse',

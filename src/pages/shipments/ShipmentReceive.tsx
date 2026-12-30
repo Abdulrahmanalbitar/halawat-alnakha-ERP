@@ -22,12 +22,12 @@ import {
 } from '../../components/ui';
 import { ProductCell, daysText } from '../../components/common';
 import { arCartons, arItems } from '../../lib/ar';
-import { daysFromToday } from '../../lib/dates';
+import { daysFromToday, rightNow } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
 import { r2, sumBy } from '../../lib/num';
 import { productMap, supplierMap } from '../../lib/selectors';
 import { claimBills, countForm, countProblem, expiryFrom, lostOf, splitCount, toCount, type CountLine } from '../../lib/shipForm';
-import { COSTS, isLoading, rightNow, usualCosts } from '../../lib/shipments';
+import { COSTS, isLoading, usualCosts } from '../../lib/shipments';
 import { CostDialog } from './CostDialog';
 import { PackingList } from './PackingList';
 import { When } from './When';

@@ -4,7 +4,8 @@ import type { Shipment } from '../../data/types';
 import { useAct } from '../../data/store';
 import { Button, Field, Input, Modal, cn } from '../../components/ui';
 import { newArrival, nextSpot, saysSomething, spots, toMove, type MoveForm, type Spot } from '../../lib/shipMove';
-import { STOPS, fmtAt, hoursBetween, rightNow, whereIs } from '../../lib/shipments';
+import { rightNow } from '../../lib/dates';
+import { STOPS, fmtAt, hoursBetween, whereIs } from '../../lib/shipments';
 import { TruckFields } from './TruckFields';
 import { When } from './When';
 

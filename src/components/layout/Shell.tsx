@@ -21,10 +21,10 @@ import {
 import { NAV, ALL_PAGES, navFor } from './nav';
 import { Logo, LogoMark } from '../brand';
 import { cn, Avatar, Badge, Button } from '../ui';
-import { ask, dayNow, SERVER, useSession } from '../../data/remote';
+import { ask, SERVER, useSession } from '../../data/remote';
 import { backupDue, useMay, useStore, useDB } from '../../data/store';
 import { mayOpen, roleOf } from '../../lib/access';
-import { TODAY, fmtDate, fmtHijri, dayName } from '../../lib/dates';
+import { TODAY, dayNow, fmtDate, fmtHijri, dayName } from '../../lib/dates';
 import { expiryRows } from '../../lib/selectors';
 import { alerts } from '../../lib/alerts';
 import { ErrorBoundary } from './ErrorBoundary';

@@ -23,7 +23,7 @@ import {
 import { ProductCell } from '../../components/common';
 import { SHIP_STATUS } from '../shipments/shared';
 import { PaperDialog } from '../shipments/SmallDialogs';
-import { fmtDate } from '../../lib/dates';
+import { fmtDate, rightNow } from '../../lib/dates';
 import { money, money0, pct } from '../../lib/format';
 import { arCount } from '../../lib/ar';
 import { r2, sumBy } from '../../lib/num';
@@ -38,7 +38,6 @@ import {
   hoursBetween,
   missingPapers,
   paperState,
-  rightNow,
   stageAt,
   whereIs,
 } from '../../lib/shipments';

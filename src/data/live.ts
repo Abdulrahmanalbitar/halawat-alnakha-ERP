@@ -1,10 +1,10 @@
 import { companyDB } from './seed/empty';
 import { apply, fromServer, type Change } from './mirror';
 import { toLog } from './ops';
-import { ask, dayNow, newId, Refused, SERVER, Unreachable, useSession, type Session } from './remote';
+import { ask, newId, Refused, SERVER, Unreachable, useSession, type Session } from './remote';
 import { useStore, type ActResult } from './store';
 import type { DB } from './types';
-import { newDay } from '../lib/dates';
+import { dayNow, followClock, newDay } from '../lib/dates';
 import { monogram } from '../lib/reps';
 
 /**
@@ -34,12 +34,12 @@ async function loadSession(): Promise<Session> {
     location.reload();
     return new Promise(() => {});
   }
+  followClock(s.now - Date.now());
   useSession.setState({
     need: s.need,
     here: s.here,
     me: s.me ?? (s.need === 'login' ? was : undefined), // his name is still in the field when he comes back
     people: s.people,
-    skew: s.now - Date.now(),
     linked: true,
     stale: s.version !== SERVER,
   });

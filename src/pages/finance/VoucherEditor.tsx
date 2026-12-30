@@ -20,12 +20,11 @@ import {
   Select,
 } from '../../components/ui';
 import { accountMap, balances, billsOut, custBalances, outstanding, repCash, suppBalances } from '../../lib/selectors';
-import { TODAY, addDays, daysFromToday, fmtDate, fmtDateShort, fmtHijri } from '../../lib/dates';
+import { TODAY, addDays, daysFromToday, fmtDate, fmtDateShort, fmtHijri, timeNow } from '../../lib/dates';
 import { money, money0 } from '../../lib/format';
 import { bankAccounts, isOtherIncome, openingCash } from '../../lib/accounts';
 import { r2 } from '../../lib/num';
 import { tafqit } from '../../lib/tafqit';
-import { hhmm } from '../sales/shared';
 import { customerItems, JLines, METHOD, PARTY, PartyPicker, type PickItem } from './shared';
 
 const KINDS: Record<'receipt' | 'payment', PartyType[]> = {
@@ -161,7 +160,7 @@ export default function VoucherEditor() {
   const inp: VoucherInput = {
     kind,
     date: TODAY,
-    time: hhmm(),
+    time: timeNow(),
     partyType: pt,
     partyId: needAcc ? expAcc : pid,
     partyName: pn,

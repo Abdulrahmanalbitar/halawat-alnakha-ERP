@@ -21,7 +21,3 @@ export const paperOf = (i: Pick<Invoice, 'kind' | 'zatca'>) =>
 export const INTERNAL = 'نسخة داخلية قبل الربط مع زاتكا';
 export const CHANNEL = { van: 'مندوب', warehouse: 'مستودع', pos: 'المعرض' } as const;
 export const PAYMENT = { credit: 'آجل', cash: 'نقد', mada: 'مدى' } as const;
-export const hhmm = () => {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};

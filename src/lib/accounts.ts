@@ -11,7 +11,8 @@ export const bankAccounts = (db: DB) => moneyAccounts(db).filter(a => !NOT_BANK.
 export const isBank = (db: DB, code: string) => bankAccounts(db).some(a => a.code === code);
 const NOT_OTHER = new Set<string>([ACC.sales, ACC.salesRet, ACC.salesDisc, ACC.retained]);
 /** What money can come in for besides sales: other income, the owners, and accounts that were added to those groups. */
-export const isOtherIncome = (a?: Account) => !!a && !a.isGroup && (a.parent === '4' || a.parent === '3') && !NOT_OTHER.has(a.code);
+export const isOtherIncome = (a?: Account) =>
+  !!a && !a.isGroup && (a.parent === '4' || a.parent === '3') && !NOT_OTHER.has(a.code);
 
 /** The first free code for a new account under a group. */
 export function nextAccountCode(db: DB, parent: string) {

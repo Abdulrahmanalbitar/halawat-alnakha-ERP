@@ -8,9 +8,9 @@ import type { MapTruck } from '../../components/map/RegionMap';
 import { originProgress } from '../../data/geo/places';
 import { AIBadge, Card, Progress, cn, type Tone } from '../../components/ui';
 import { isHeld, productMap } from '../../lib/selectors';
-import { expectedAt, isLate, isLoading, missingPapers, rightNow, stopName, whereIs } from '../../lib/shipments';
+import { expectedAt, isLate, isLoading, missingPapers, stopName, whereIs } from '../../lib/shipments';
 import type { Check } from '../../lib/shipForm';
-import { daysFromToday, fmtDate, fmtDateShort } from '../../lib/dates';
+import { daysFromToday, fmtDate, fmtDateShort, rightNow } from '../../lib/dates';
 import { num } from '../../lib/format';
 
 export const SHIP_STATUS: Record<Shipment['status'], { label: string; tone: Tone }> = {

@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { dayInRiyadh, iso } from '../lib/dates';
 
 /**
  * The company's server hands out these screens with a mark in the page. Without the mark the system keeps its books on the device,
@@ -84,8 +83,6 @@ export interface Session {
   version: string;
 }
 interface SessionState extends Partial<Session> {
-  /** How far the clock of this device is from the server's. */
-  skew: number;
   /** Whether the line to the server is open. */
   linked: boolean;
   /** The server has newer screens than this page. */
@@ -93,6 +90,4 @@ interface SessionState extends Partial<Session> {
   /** An entry is on its way, and whether its answer got lost. */
   saving?: { lost: boolean; again: () => void; stop: () => void };
 }
-export const useSession = create<SessionState>(() => ({ skew: 0, linked: true, stale: false }));
-/** The day it is, by the server's clock where there is one: the clock of a phone can be wrong. */
-export const dayNow = () => (SERVER ? dayInRiyadh(Date.now() + useSession.getState().skew) : iso(new Date()));
+export const useSession = create<SessionState>(() => ({ linked: true, stale: false }));

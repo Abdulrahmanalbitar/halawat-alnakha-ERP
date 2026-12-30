@@ -9,7 +9,8 @@ import { money, num } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 import { productMap } from '../../lib/selectors';
 import { billForms, leftBehind, some, toDeparture, type BillForm } from '../../lib/shipForm';
-import { paperInfo, rightNow, truckOf, undated } from '../../lib/shipments';
+import { rightNow } from '../../lib/dates';
+import { paperInfo, truckOf, undated } from '../../lib/shipments';
 import { When } from './When';
 
 /** The truck leaves the factory: when, with which seal, and on which invoices. */

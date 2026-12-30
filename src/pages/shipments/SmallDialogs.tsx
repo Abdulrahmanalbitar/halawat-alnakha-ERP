@@ -2,9 +2,9 @@ import { useState } from 'react';
 import type { ShipDoc, Shipment } from '../../data/types';
 import { useAct } from '../../data/store';
 import { Button, Field, Input, Modal, Segmented } from '../../components/ui';
-import { TODAY } from '../../lib/dates';
+import { TODAY, rightNow } from '../../lib/dates';
 import { truckMove } from '../../lib/shipMove';
-import { PAPER_STATE, destination, paperInfo, rightNow } from '../../lib/shipments';
+import { PAPER_STATE, destination, paperInfo } from '../../lib/shipments';
 import { TruckFields } from './TruckFields';
 
 /** One paper of the shipment: how far it is, its number and its date. Without a paper it adds one that is not on the list. */

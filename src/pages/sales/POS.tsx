@@ -22,11 +22,11 @@ import { Logo, ProductIcon } from '../../components/brand';
 import { productMap, stockByProduct } from '../../lib/selectors';
 import { bestOffer, discText, freeIn, offerLabel, runningOffer } from '../../lib/offers';
 import { arCartons } from '../../lib/ar';
-import { TODAY, fmtDate } from '../../lib/dates';
+import { TODAY, fmtDate, timeNow } from '../../lib/dates';
 import { money, num } from '../../lib/format';
 import { zatcaQr } from '../../lib/zatca';
 import { priceFor } from '../../lib/customers';
-import { INTERNAL, hhmm, paperOf } from './shared';
+import { INTERNAL, paperOf } from './shared';
 import { printPage } from '../../lib/export';
 
 /** Cartons the customer pays for. Offers are worked out on top, so the free ones are never typed. */
@@ -115,7 +115,7 @@ export default function POS() {
   const finish = async () => {
     const r = await act('invoice', {
       date: TODAY,
-      time: hhmm(),
+      time: timeNow(),
       customerId: cid,
       channel: 'pos',
       payment: pay,
