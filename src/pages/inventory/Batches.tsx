@@ -51,7 +51,7 @@ export default function Batches() {
       ),
       sort: b => b.qty,
     },
-    { key: 'uc', header: 'تكلفة الكرتونة', align: 'end', cell: b => money(b.unitCost), sort: b => b.unitCost },
+    { key: 'uc', op: 'cost', header: 'تكلفة الكرتونة', align: 'end', cell: b => money(b.unitCost), sort: b => b.unitCost },
     {
       key: 's',
       header: 'الحالة',
@@ -94,7 +94,7 @@ export default function Batches() {
         <Stat label="متاحة للبيع" value={cnt('available')} />
         <Stat label="في حجر الفحص" value={cnt('quarantine')} hint="بانتظار نتيجة الجودة" />
         <Stat label="موقوفة أو مستدعاة" value={cnt('hold') + cnt('recalled')} />
-        <Stat label="قيمة المخزون" value={compact(db.batches.reduce((s, b) => s + b.qty * b.unitCost, 0))} unit="ر.س" />
+        <Stat op="cost" label="قيمة المخزون" value={compact(db.batches.reduce((s, b) => s + b.qty * b.unitCost, 0))} unit="ر.س" />
       </Card>
       <DataTable
         rows={rows}

@@ -2,18 +2,23 @@ import { arDays } from './ar';
 import { pad } from './num';
 
 /** All business dates are plain YYYY-MM-DD strings in the company's local calendar. */
-const startOfToday = () => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-};
-export const TODAY_DATE = startOfToday();
 export const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1, 2)}-${pad(d.getDate(), 2)}`;
-export const TODAY = iso(TODAY_DATE);
 export const parse = (s: string) => {
   const [y, m, d] = s.split('-').map(Number);
   return new Date(y, m - 1, d);
 };
+export let TODAY = iso(new Date());
+export let TODAY_DATE = parse(TODAY);
+/** The day it is in Riyadh at a moment, wherever the device is and whatever its own clock says. */
+export const dayInRiyadh = (ms: number) => new Date(ms + 3 * 3600000).toISOString().slice(0, 10);
+/**
+ * A page is opened for a day. The server stays open for months, so it looks at the calendar before each operation, and tells the
+ * screens which day it is.
+ */
+export function newDay(day = iso(new Date())) {
+  TODAY = day;
+  TODAY_DATE = parse(day);
+}
 export const addDays = (s: string, n: number) => {
   const d = parse(s);
   d.setDate(d.getDate() + n);

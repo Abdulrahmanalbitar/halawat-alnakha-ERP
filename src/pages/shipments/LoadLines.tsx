@@ -168,6 +168,7 @@ function Line({
               )}
             </Select>
             <IconButton
+              op="purchasing.create|sales.approve"
               type="button"
               label="صنف جديد"
               className="!h-9 !w-9 shrink-0 border border-line-2 bg-white"

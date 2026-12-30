@@ -32,9 +32,12 @@ export function OpeningInvoice({ i }: { i: Invoice }) {
         }
         actions={
           <>
-            <Button onClick={() => nav(`/customers/${c.id}`)}>ملف العميل</Button>
+            <Button op="customers.view" onClick={() => nav(`/customers/${c.id}`)}>
+              ملف العميل
+            </Button>
             {out > 0.01 && (
               <Button
+                op="voucher"
                 variant="primary"
                 icon={<Wallet className="h-4 w-4" />}
                 onClick={() => nav(`/finance/vouchers/new?kind=receipt&party=${c.id}&doc=${i.id}`)}

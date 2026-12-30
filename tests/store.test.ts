@@ -38,9 +38,9 @@ beforeEach(() => {
 });
 
 describe('two sets of books', () => {
-  it('keeps the company apart from the demo', () => {
+  it('keeps the company apart from the demo', async () => {
     const before = s().db.invoices.length;
-    expect(s().startCompany(start).ok).toBe(true);
+    expect((await s().startCompany(start)).ok).toBe(true);
     expect([s().db.mode, s().hasCompany, s().db.invoices.length]).toEqual(['company', true, 0]);
     s().act('invoice', invoice(5));
     s().open('demo');
@@ -49,23 +49,23 @@ describe('two sets of books', () => {
     expect(stockOf(s().db, 'P-1')).toBe(15);
     expectHealthy(s().db);
   });
-  it('replaces nothing when an import cannot be applied', () => {
-    s().startCompany(start);
+  it('replaces nothing when an import cannot be applied', async () => {
+    await s().startCompany(start);
     const bad = { ...start, opening: [{ productId: 'P-9', qty: 1, unitCost: 1, expiryDate: addDays(TODAY, 9) }] };
-    expect(s().startCompany(bad).ok).toBe(false);
+    expect((await s().startCompany(bad)).ok).toBe(false);
     expect(stockOf(s().db, 'P-1')).toBe(20);
   });
 });
 
 describe('operations', () => {
-  it('leaves no trace of one that failed', () => {
-    s().startCompany(start);
+  it('leaves no trace of one that failed', async () => {
+    await s().startCompany(start);
     const journal = s().db.journal.length;
-    expect(s().act('invoice', invoice(21))).toMatchObject({ ok: false });
+    expect(await s().act('invoice', invoice(21))).toMatchObject({ ok: false });
     expect([s().db.journal.length, stockOf(s().db, 'P-1'), s().ops.length]).toEqual([journal, 20, 1]);
   });
-  it('says so when the browser has no room to save', () => {
-    s().startCompany(start);
+  it('says so when the browser has no room to save', async () => {
+    await s().startCompany(start);
     disk.set('full', '1');
     s().act('invoice', invoice(1));
     expect(s().toasts.at(-1)!.text).toMatch(/نسخة احتياطية/);
@@ -79,8 +79,8 @@ describe('operations', () => {
 });
 
 describe('a new visit to the page', () => {
-  it('shows the same books, also where someone emptied a field', () => {
-    s().startCompany({ ...start, suppliers: [supplier] });
+  it('shows the same books, also where someone emptied a field', async () => {
+    await s().startCompany({ ...start, suppliers: [supplier] });
     const van = { id: '', model: 'هايلوكس', plate: 'أ ب ج 1', type: 'van', status: 'available', assignedTo: 'R-01' };
     s().act('customerSave', { id: 'C-0002', patch: { note: 'ينقصه ختم العقد', crNo: '1010000000' } });
     s().act('customerSave', { id: 'C-0002', patch: { note: undefined, crNo: undefined } });
@@ -98,22 +98,22 @@ describe('a new visit to the page', () => {
 });
 
 describe('backup', () => {
-  it('brings the books back on another device', () => {
-    s().startCompany(start);
+  it('brings the books back on another device', async () => {
+    await s().startCompany(start);
     s().act('invoice', invoice(5));
     const file = JSON.parse(JSON.stringify(s().backup()));
     s().dropCompany();
     expect([s().db.mode, s().hasCompany]).toEqual(['demo', false]);
-    expect(s().restore({ ops: [] })).toBe(false);
-    expect(s().restore(file)).toBe(true);
+    expect(await s().restore({ ops: [] })).toBe(false);
+    expect(await s().restore(file)).toBe(true);
     expect([s().db.mode, stockOf(s().db, 'P-1')]).toEqual(['company', 15]);
   });
-  it('is asked for when the work of an earlier day is in no backup file', () => {
-    s().startCompany(start);
+  it('is asked for when the work of an earlier day is in no backup file', async () => {
+    await s().startCompany(start);
     s().act('invoice', invoice(1));
     expect(backupDue(s())).toBe(false); // today's work: there is time until the evening
     const [first, ...rest] = s().ops;
-    s().restore({ ...s().backup(), ops: [{ ...first, at: `${addDays(TODAY, -1)}T09:00` }, ...rest] });
+    await s().restore({ ...s().backup(), ops: [{ ...first, at: `${addDays(TODAY, -1)}T09:00` }, ...rest] });
     expect(backupDue(s())).toBe(false);
     useStore.setState({ copied: { ops: 0, at: '' } });
     expect(backupDue(s())).toBe(true);

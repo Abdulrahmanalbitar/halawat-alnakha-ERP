@@ -31,6 +31,7 @@ const RUN = { approved: 'معتمدة', paid: 'مصروفة' } as const;
 export const FIELD_REPORTS: Report[] = [
   {
     id: 'perf',
+    op: 'distribution.view',
     group: 'المناديب',
     title: 'أداء المناديب مقابل الهدف',
     sub: 'المبيعات والتحصيل والزيارات والعملاء الجدد',
@@ -81,6 +82,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'comm',
+    op: 'distribution.approve|finance.view',
     group: 'المناديب',
     title: 'عمولات المناديب حسب الشهر',
     sub: 'المعتمد والمصروف والمتوقع لآخر 6 أشهر',
@@ -142,6 +144,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'visit',
+    op: 'customers.view|distribution.view|sales.view',
     group: 'المناديب',
     title: 'نتائج الزيارات والاتصالات',
     sub: 'كم تواصل تم، وكم منها خرج بطلبية',
@@ -207,6 +210,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'lead',
+    op: 'customers.view|distribution.view',
     group: 'العملاء',
     title: 'العملاء المحتملون حسب المرحلة',
     sub: 'كم فرصة في كل مرحلة وكم نتوقع منها شهرياً',
@@ -248,6 +252,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'idle',
+    op: 'money',
     group: 'العملاء',
     title: 'العملاء حسب آخر شراء',
     sub: 'من توقف عن الشراء ويحتاج زيارة',
@@ -296,6 +301,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'branch',
+    op: 'customers.view|distribution.view',
     group: 'العملاء',
     title: 'فروع العملاء وحالة العرض',
     sub: 'حالة الرف في كل فرع وآخر زيارة له',

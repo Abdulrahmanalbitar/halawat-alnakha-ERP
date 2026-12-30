@@ -40,6 +40,7 @@ export function Targets() {
           sub="تُطبق على كل المناديب وعلى التقارير"
           actions={
             <Button
+              op="planRules"
               size="sm"
               className="no-print"
               icon={<SlidersHorizontal className="h-3.5 w-3.5" />}
@@ -107,7 +108,12 @@ export function Targets() {
                 ])
               }
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEdit(blankRep(db.reps.length))}>
+            <Button
+              op="repSave"
+              variant="primary"
+              icon={<Plus className="h-4 w-4" />}
+              onClick={() => setEdit(blankRep(db.reps.length))}
+            >
               مندوب
             </Button>
           </>
@@ -146,7 +152,7 @@ export function Targets() {
             header: '',
             className: 'no-print',
             cell: r => (
-              <Button size="sm" icon={<Pencil className="h-3 w-3" />} onClick={() => setEdit(r)}>
+              <Button op="repSave" size="sm" icon={<Pencil className="h-3 w-3" />} onClick={() => setEdit(r)}>
                 تعديل
               </Button>
             ),
@@ -202,9 +208,9 @@ function RepModal({ rep, onClose }: { rep: Rep; onClose: () => void }) {
           <Button
             variant="primary"
             disabled={!r.name.trim() || !r.target}
-            onClick={() => {
+            onClick={async () => {
               const name = r.name.trim();
-              if (act('repSave', { rep: { ...r, name, avatar: rep.id ? r.avatar : monogram(name) } }).ok) onClose();
+              if ((await act('repSave', { rep: { ...r, name, avatar: rep.id ? r.avatar : monogram(name) } })).ok) onClose();
             }}
           >
             حفظ
@@ -263,7 +269,7 @@ function RulesModal({ onClose }: { onClose: () => void }) {
           <Button
             variant="primary"
             disabled={!p.workDays || p.medium >= p.fast}
-            onClick={() => act('planRules', { patch: p }).ok && onClose()}
+            onClick={async () => (await act('planRules', { patch: p })).ok && onClose()}
           >
             حفظ
           </Button>

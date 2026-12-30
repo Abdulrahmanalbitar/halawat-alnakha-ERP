@@ -2,6 +2,7 @@ import { CITIES } from '../../data/geo/cities';
 import type { DB, Visit } from '../../data/types';
 import { arCount, arCustomers, arReps, arVisits } from '../ar';
 import { realCustomers } from '../customers';
+import { sees } from '../access';
 import { addMonths, TODAY, addDays, diffDays, fmtDate, fmtMonth, monthKey } from '../dates';
 import { money, money0, num, pct } from '../format';
 import { sumBy } from '../num';
@@ -34,7 +35,7 @@ const NOW = monthKey(TODAY);
 const PLAN = { label: 'خطة المبيعات والأهداف', to: '/distribution/plan' };
 const noReps = (): Answer => ({
   text: 'لم تُضف المناديب بعد. أضف كل مندوب مع قطاعه وهدفه الشهري وعمولته.',
-  links: [{ label: 'إضافة المناديب', to: '/distribution/plan?tab=targets', primary: true }],
+  links: [{ label: 'إضافة المناديب', to: '/distribution/plan?tab=targets', primary: true, op: 'repSave' }],
 });
 const party = (db: DB, v: Visit) =>
   (v.leadId ? db.leads.find(l => l.id === v.leadId)?.name : customerMap(db).get(v.customerId)?.name) ?? '';
@@ -54,7 +55,7 @@ const plan: Rule = ({ db, has, rep }) => {
         : `هدف الشهر ${money0(m.target)} ر.س، ولا توجد مبيعات باسم المناديب بعد، و${left}.`,
     kpis: [
       { l: 'التحصيل', v: money0(m.collected) },
-      { l: 'الزيارات', v: `${num(m.contacts)} من ${num(m.visitTarget)}` },
+      ...(sees(db, 'visits') ? [{ l: 'الزيارات', v: `${num(m.contacts)} من ${num(m.visitTarget)}` }] : []),
       { l: 'حسابات جديدة', v: `${num(m.newCustomers)} من ${num(m.newTarget)}` },
     ],
     table: {
@@ -92,10 +93,15 @@ const reps: Rule = ({ db, has, rep }) => {
     rows = monthPlan(db, NOW)
       .rows.filter(x => !rep || x.r.id === rep.id)
       .sort((a, b) => b.sales - a.sales),
-    x = rows[0];
+    x = rows[0],
+    did = [
+      sees(db, 'visits') && `سجّل ${x.contacts ? `${arVisits(x.contacts)} واتصالاً` : 'صفر زيارات'}`,
+      x.newCustomers && `فتح ${arCount(x.newCustomers, ['حساباً جديداً', 'حسابين جديدين', 'حسابات جديدة', 'حساباً جديداً'])}`,
+      sees(db, 'commissions') && `عمولته حتى اليوم ${money(x.commission)} ر.س`,
+    ].filter(Boolean);
   return {
     text: rep
-      ? `${rep.name} باع ${money0(x.sales)} ر.س هذا الشهر${x.target ? `، وهو ${pct(x.pct, 0)} من هدفه` : ''}. سجّل ${x.contacts ? `${arVisits(x.contacts)} واتصالاً` : 'صفر زيارات'}${x.newCustomers ? `، وفتح ${arCount(x.newCustomers, ['حساباً جديداً', 'حسابين جديدين', 'حسابات جديدة', 'حساباً جديداً'])}` : ''}، وعمولته حتى اليوم ${money(x.commission)} ر.س.`
+      ? `${rep.name} باع ${money0(x.sales)} ر.س هذا الشهر${x.target ? `، وهو ${pct(x.pct, 0)} من هدفه` : ''}.${did.length ? ` ${did.join('، و')}.` : ''}`
       : x.sales > 0
         ? `الأول هذا الشهر ${x.r.name} بمبيعات ${money0(x.sales)} ر.س.`
         : `${arReps(db.reps.length)}، ولا توجد مبيعات باسمهم هذا الشهر بعد.`,
@@ -135,7 +141,7 @@ const visits: Rule = ({ db, has, rep, cust, lead }) => {
             : ' ولا يوجد موعد قادم.'),
       links: [
         lead ? { label: 'العملاء المحتملون', to: '/customers/leads' } : { label: 'ملف العميل', to: `/customers/${one.id}` },
-        { label: 'جدولة موعد', to: '/distribution/visits', primary: true },
+        { label: 'جدولة موعد', to: '/distribution/visits', primary: true, op: 'visitAdd' },
       ],
     };
   }
@@ -216,7 +222,11 @@ const base: Rule = ({ db, has }) => {
     fresh = has('جدد'),
     show = (fresh ? of('fresh') : of('idle')).sort((a, b) => (a.last ?? '').localeCompare(b.last ?? '')),
     links = [{ label: 'العملاء حسب آخر شراء', to: '/reports?r=idle' }];
-  if (!l.length) return { text: 'لم تُضف العملاء بعد.', links: [{ label: 'إضافة عميل', to: '/customers?new=1', primary: true }] };
+  if (!l.length)
+    return {
+      text: 'لم تُضف العملاء بعد.',
+      links: [{ label: 'إضافة عميل', to: '/customers?new=1', primary: true, op: 'customerAdd' }],
+    };
   return {
     text: `عندنا ${arCustomers(l.length)}: ${num(of('current').length)} يشترون، ${num(of('fresh').length)} جدد خلال 30 يوماً، و${num(of('idle').length)} بدون شراء منذ أكثر من 30 يوماً.`,
     table: show.length
@@ -246,7 +256,8 @@ const city: Rule = ({ db, q, has }) => {
   const mine = new Set(l.filter(c => c.city === name).map(c => c.id)),
     from = addDays(TODAY, -30),
     net = new Map<string, number>();
-  if (!mine.size) return { text: `لا يوجد عملاء في ${name} بعد.`, links: [{ label: 'إضافة عميل', to: '/customers?new=1' }] };
+  if (!mine.size)
+    return { text: `لا يوجد عملاء في ${name} بعد.`, links: [{ label: 'إضافة عميل', to: '/customers?new=1', op: 'customerAdd' }] };
   for (const i of db.invoices)
     if (i.status === 'posted' && i.date > from && mine.has(i.customerId))
       net.set(i.customerId, (net.get(i.customerId) ?? 0) + i.net);

@@ -13,9 +13,9 @@ export function PaperDialog({ s, doc, onClose }: { s: Shipment; doc?: ShipDoc; o
     info = doc && paperInfo(doc.key),
     [d, setD] = useState<ShipDoc>(() => doc ?? { key: '', label: '', status: 'ok' });
   const set = (x: Partial<ShipDoc>) => setD({ ...d, ...x });
-  const save = () => {
+  const save = async () => {
     const label = d.label.trim(),
-      r = act('shipmentDoc', {
+      r = await act('shipmentDoc', {
         id: s.id,
         doc: { ...d, key: d.key || `x-${label}`, label, ref: d.ref?.trim() || undefined, date: d.date || undefined },
       });
@@ -91,7 +91,10 @@ export function TruckDialog({ s, onClose }: { s: Shipment; onClose: () => void }
       footer={
         <>
           <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" onClick={() => act('shipmentMove', truckMove(s, sy, sa, rightNow())).ok && onClose()}>
+          <Button
+            variant="primary"
+            onClick={async () => (await act('shipmentMove', truckMove(s, sy, sa, rightNow()))).ok && onClose()}
+          >
             حفظ
           </Button>
         </>

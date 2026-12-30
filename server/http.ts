@@ -1,0 +1,395 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { gzip } from 'node:zlib';
+import { forPeople, type Books, type Caller } from './books';
+import { Refusal, type Door, type From } from './door';
+import type { Keeper } from './keeper';
+import { readSite } from './site';
+import type { Person, Session } from './store';
+import { can } from '../src/lib/access';
+
+export interface Setting {
+  /** Address of the system on the internet, such as https://erp.example.com. Without one it serves the office network. */
+  site?: string;
+  /** Folder of the screens. */
+  app: string;
+  /** Without an address on the internet: where a phone in the office finds it. */
+  near?: () => string[];
+}
+interface Ask {
+  req: IncomingMessage;
+  res: ServerResponse;
+  url: URL;
+  body: any;
+  from: From;
+  /** The person sits at the server itself. */
+  here: boolean;
+  me?: Person;
+  session?: Session;
+}
+/** `open` for everybody, `in` for a person who still has something to do before he can work, `manager` for the manager. */
+type Guard = 'open' | 'in' | 'work' | 'manager';
+type Route = [Guard, (a: Ask) => unknown];
+
+const SMALL = 20_000,
+  LARGE = 12_000_000,
+  BEAT = 25_000;
+/** A screen that does not read what it is sent is let go, and asks again when it is back. */
+const BEHIND = 8_000_000;
+
+export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
+  const site = readSite(set.app),
+    own = set.site ? new URL(set.site) : undefined,
+    secure = own?.protocol === 'https:',
+    COOKIE = secure ? '__Host-hn' : 'hn',
+    DEVICE = secure ? '__Host-hn-device' : 'hn-device',
+    screens = new Map<string, Set<ServerResponse>>();
+
+  door.onChange = person => {
+    for (const s of screens.get(person) ?? []) s.end('event: again\ndata: {}\n\n');
+  };
+
+  const cookies = (req: IncomingMessage) =>
+      new Map(
+        (req.headers.cookie ?? '').split(/; */).map(x => {
+          const i = x.indexOf('=');
+          return [x.slice(0, i), x.slice(i + 1)];
+        }),
+      ),
+    bake = (name: string, value: string, seconds?: number) =>
+      [
+        `${name}=${value}`,
+        'Path=/',
+        'HttpOnly',
+        'SameSite=Strict',
+        ...(secure ? ['Secure'] : []),
+        ...(seconds === undefined ? [] : [`Max-Age=${seconds}`]),
+      ].join('; '),
+    letIn = (a: Ask, x: { token: string; seconds?: number; device: string }) =>
+      a.res.setHeader('Set-Cookie', [bake(COOKIE, x.token, x.seconds), bake(DEVICE, x.device, 365 * 86400)]);
+
+  /** What is between a person and the books: the first set-up, the door, a password of his own, the second step. */
+  const need = (p: Person | undefined) =>
+    door.empty
+      ? 'setup'
+      : !p
+        ? 'login'
+        : p.fresh
+          ? 'password'
+          : keeper.codeForced && !p.totp_on && approvesMoney(p)
+            ? 'code'
+            : books.v
+              ? undefined
+              : 'books';
+  const approvesMoney = (p: Person) => can(books.role(p.role), 'finance', 'approve');
+  const card = (p: Person) => ({
+    id: p.id,
+    name: p.name,
+    login: p.login,
+    role: p.role,
+    roleName: books.role(p.role)?.name ?? '',
+    code: !!p.totp_on,
+  });
+  const caller = (a: Ask): Caller => ({ id: a.me!.id, name: a.me!.name, role: a.me!.role, ip: a.from.ip });
+  const roleName = (id: string) => books.role(id)?.name ?? id;
+  /** What a person who gets an account types in his browser. */
+  const address = () => set.site ?? set.near?.()[0];
+  const known = (id: unknown) => {
+    if (!books.role(String(id))) throw new Refusal(400, 'اختر دور المستخدم');
+    return String(id);
+  };
+
+  const routes: Record<string, Route> = {
+    'GET /api/session': [
+      'open',
+      a => ({
+        version: site.version,
+        need: need(a.me),
+        /** The screens go by the server's clock: the one on a phone can be wrong. */
+        now: Date.now(),
+        here: door.empty && a.here,
+        me: a.me && card(a.me),
+        // For the manager's first steps: whether anyone else can enter yet
+        people: a.me?.role === 'admin' ? door.people().filter(p => p.active).length : undefined,
+      }),
+    ],
+    'POST /api/setup': ['open', async a => (letIn(a, await door.setup(a.body, a.from, a.here)), {})],
+    'POST /api/login': ['open', async a => (letIn(a, await door.enter(a.body, a.from)), {})],
+    'POST /api/logout': [
+      'in',
+      a => {
+        door.leave(a.session!);
+        a.res.setHeader('Set-Cookie', bake(COOKIE, '', 0));
+        return {};
+      },
+    ],
+
+    // ---------- the books ----------
+    'GET /api/state': ['work', a => sendText(a, books.state(a.me!.role))],
+    'GET /api/live': ['work', live],
+    'POST /api/act': [
+      'work',
+      a => {
+        const { id, t, p, v } = a.body as { id: string; t: string; p: unknown; v?: number };
+        if (typeof id !== 'string' || !/^[\w-]{16,60}$/.test(id) || typeof t !== 'string')
+          throw new Refusal(400, 'طلب غير مفهوم');
+        const r = books.act(caller(a), { id, t, p });
+        if (!r.ok) {
+          if (r.refused) door.note('refused', a.me, a.from.ip, t.slice(0, 40));
+          return r;
+        }
+        // The answer brings the screen up to date by itself, even where something on the way holds the live line back
+        const steps = books.since(a.me!.role, v);
+        return sendText(a, `${JSON.stringify(r).slice(0, -1)}${steps === undefined ? '' : `,"steps":[${steps}]`}}`);
+      },
+    ],
+
+    // ---------- one's own account ----------
+    'POST /api/me/password': [
+      'in',
+      async a => {
+        const mark = await door.setPassword(a.me!, a.session!, a.body, a.from);
+        a.res.setHeader('Set-Cookie', bake(DEVICE, mark, 365 * 86400));
+        return {};
+      },
+    ],
+    'POST /api/me/code/start': ['in', a => door.codeStart(a.me!)],
+    'POST /api/me/code/confirm': ['in', a => ({ spare: door.codeConfirm(a.me!, a.body.code, a.from) })],
+    'POST /api/me/code/off': ['work', async a => (await door.codeOff(a.me!, a.body.password, a.from), {})],
+    'GET /api/me/devices': ['in', a => door.sessions(a.me!, a.session!.token)],
+    'POST /api/me/devices/end': [
+      'in',
+      a => (door.endSessions(a.me!, a.session!.token, a.body.id ? String(a.body.id) : undefined, a.from), {}),
+    ],
+
+    // ---------- the manager ----------
+    'GET /api/people': ['manager', () => door.people()],
+    'POST /api/people': [
+      'manager',
+      async a => ({ ...(await door.add({ ...a.body, role: known(a.body.role) }, a.me!, a.from.ip)), address: address() }),
+    ],
+    'POST /api/people/change': [
+      'manager',
+      a => {
+        const { id, name, role, active } = a.body;
+        door.change(
+          String(id),
+          {
+            ...(typeof name === 'string' ? { name } : {}),
+            ...(role === undefined ? {} : { role: known(role) }),
+            ...(typeof active === 'boolean' ? { active } : {}),
+          },
+          a.me!,
+          a.from.ip,
+          roleName,
+        );
+        return {};
+      },
+    ],
+    'POST /api/people/password': [
+      'manager',
+      async a => ({ password: await door.renew(String(a.body.id), a.me!, a.from.ip), address: address() }),
+    ],
+    'POST /api/people/code-off': ['manager', a => (door.noCode(String(a.body.id), a.me!, a.from.ip), {})],
+    'POST /api/people/out': ['manager', a => (door.sendOut(String(a.body.id), a.me!, a.from.ip), {})],
+    'GET /api/security': [
+      'manager',
+      () => ({ events: door.events(), copies: keeper.copies(), codeForced: keeper.codeForced, broken: books.broken }),
+    ],
+    'POST /api/security/code-forced': [
+      'manager',
+      a => {
+        keeper.codeForced = !!a.body.on;
+        door.note('person', a.me, a.from.ip, a.body.on ? 'ألزم من يعتمد المبالغ بالتحقق بخطوتين' : 'أوقف إلزام التحقق بخطوتين');
+        // Every open screen asks again what it needs, so it does not wait for the next time someone comes in
+        for (const id of screens.keys()) door.onChange(id);
+        return {};
+      },
+    ],
+    'GET /api/backup': [
+      'manager',
+      a => {
+        door.note('backup', a.me, a.from.ip, `نزّل نسخة احتياطية فيها ${books.v} عملية`);
+        return books.backup();
+      },
+    ],
+    'POST /api/restore': [
+      'manager',
+      a => {
+        const r = books.restore(caller(a), a.body);
+        if (r.ok) door.note('backup', a.me, a.from.ip, `استرجع نسخة احتياطية فيها ${r.v} عملية`);
+        return r;
+      },
+    ],
+    /** After a trial: the books are put aside in a file, and the company begins with empty ones. */
+    'POST /api/restart': [
+      'manager',
+      async a => {
+        await door.confirm(a.me!, a.body.password, a.from);
+        const file = keeper.putAside();
+        door.note('backup', a.me, a.from.ip, `بدأ دفاتر جديدة، والقديمة محفوظة في ${file}`);
+        for (const list of screens.values()) for (const s of list) s.end('event: again\ndata: {}\n\n');
+        return { file };
+      },
+    ],
+  };
+
+  /** Keeps a line open to a screen, and sends what each entry changed as soon as it is recorded. */
+  function live(a: Ask) {
+    const { res } = a,
+      role = a.me!.role,
+      missed = books.since(role, Number(a.url.searchParams.get('v') ?? NaN)),
+      write = (s: string) => {
+        if (res.writableLength > BEHIND) res.destroy();
+        else res.write(s);
+      };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
+    write(`event: hello\ndata: ${JSON.stringify({ version: site.version })}\n\n`);
+    if (missed === undefined) {
+      res.end('event: again\ndata: {}\n\n');
+      return;
+    }
+    const show = (steps: string) => write(`data: [${steps}]\n\n`);
+    if (missed) show(missed);
+    const stop = books.watch(role, show),
+      beat = setInterval(() => write('event: beat\ndata: {}\n\n'), BEAT),
+      mine = screens.get(a.me!.id) ?? new Set();
+    screens.set(a.me!.id, mine.add(res));
+    res.on('close', () => {
+      stop();
+      clearInterval(beat);
+      mine.delete(res);
+    });
+  }
+
+  function sendText({ req, res }: Pick<Ask, 'req' | 'res'>, text: string, status = 200) {
+    const head = { 'Content-Type': 'application/json; charset=utf-8' };
+    if (text.length < 2000 || !/\bgzip\b/.test(String(req.headers['accept-encoding']))) {
+      res.writeHead(status, head).end(text);
+      return;
+    }
+    gzip(text, { level: 5 }, (e, packed) =>
+      e ? res.writeHead(status, head).end(text) : res.writeHead(status, { ...head, 'Content-Encoding': 'gzip' }).end(packed),
+    );
+  }
+
+  /** A request that changes something comes from our own page, and says so. */
+  function fromOurPage(req: IncomingMessage) {
+    const fetchSite = req.headers['sec-fetch-site'],
+      origin = req.headers.origin;
+    if (fetchSite && fetchSite !== 'same-origin') return false;
+    if (origin && origin.replace(/^https?:\/\//, '') !== (own?.host ?? req.headers.host)) return false;
+    return /^application\/json\b/.test(req.headers['content-type'] ?? '');
+  }
+  async function read(req: IncomingMessage, most: number) {
+    const parts: Buffer[] = [];
+    let size = 0;
+    for await (const x of req as AsyncIterable<Buffer>) {
+      size += x.length;
+      if (size > most) throw new Refusal(413, 'الملف أكبر من المسموح');
+      parts.push(x);
+    }
+    try {
+      const body = JSON.parse(Buffer.concat(parts).toString() || '{}');
+      if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+    } catch {
+      // not JSON
+    }
+    throw new Refusal(400, 'طلب غير مفهوم');
+  }
+  /** Behind the program that holds the certificate, it alone says where a person comes from. */
+  function addressOf(req: IncomingMessage) {
+    const near = req.socket.remoteAddress?.replace(/^::ffff:/, '') ?? '',
+      told = own
+        ? String(req.headers['x-forwarded-for'] ?? '')
+            .split(',')
+            .at(-1)
+            ?.trim()
+        : '';
+    return told || near;
+  }
+
+  async function answer(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url ?? '/', 'http://x'),
+      path = url.pathname;
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    // A browser takes no notice of this one, and says so, where the address is not encrypted
+    if (secure) res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
+    if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+
+    if (!path.startsWith('/api/')) {
+      const page = req.method === 'GET' || req.method === 'HEAD' ? site.pages.get(path) : undefined;
+      if (!page) return void res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('الصفحة غير موجودة');
+      res.setHeader('Cache-Control', page.forever ? 'public, max-age=31536000, immutable' : 'no-cache');
+      res.setHeader('ETag', page.tag);
+      res.setHeader('Vary', 'Accept-Encoding');
+      if (page.type.startsWith('text/html')) {
+        res.setHeader('Content-Security-Policy', site.rules);
+        res.setHeader('X-Frame-Options', 'DENY');
+      }
+      if (req.headers['if-none-match'] === page.tag) return void res.writeHead(304).end();
+      const packed = page.gzip && /\bgzip\b/.test(String(req.headers['accept-encoding'])) ? page.gzip : undefined;
+      res.writeHead(200, {
+        'Content-Type': page.type,
+        'Content-Length': (packed ?? page.body).length,
+        ...(packed ? { 'Content-Encoding': 'gzip' } : {}),
+      });
+      return void res.end(req.method === 'HEAD' ? undefined : (packed ?? page.body));
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    if (path === '/api/health') return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok');
+    const route = routes[`${req.method} ${path}`];
+    if (!route) throw new Refusal(404, 'العنوان غير موجود');
+    if (req.method === 'POST' && !fromOurPage(req)) throw new Refusal(403, 'الطلب ليس من صفحة النظام');
+    const jar = cookies(req),
+      ip = addressOf(req),
+      host = (req.headers.host ?? '').replace(/:\d+$/, ''),
+      seen = door.who(jar.get(COOKIE)),
+      a: Ask = {
+        req,
+        res,
+        url,
+        body: undefined,
+        from: { ip, agent: String(req.headers['user-agent'] ?? '').slice(0, 300), device: jar.get(DEVICE) },
+        here: !own && ['127.0.0.1', '::1'].includes(ip) && ['localhost', '127.0.0.1', '[::1]'].includes(host),
+        me: seen?.person,
+        session: seen?.session,
+      },
+      [guard, run] = route;
+    if (guard !== 'open' && !a.me) throw new Refusal(401, 'انتهت الجلسة. ادخل من جديد', 'login');
+    const blocked = need(a.me);
+    if ((guard === 'work' || guard === 'manager') && blocked && blocked !== 'books')
+      throw new Refusal(403, 'أكمل إعداد حسابك أولاً', blocked);
+    if (guard === 'manager' && a.me!.role !== 'admin') {
+      door.note('refused', a.me, ip, path);
+      throw new Refusal(403, 'هذه الصفحة لمدير النظام');
+    }
+    if (req.method === 'POST') a.body = await read(req, guard === 'work' || guard === 'manager' ? LARGE : SMALL);
+    const out = await run(a);
+    if (out !== undefined && !res.headersSent && !res.writableEnded && out !== res) sendText(a, JSON.stringify(out));
+  }
+
+  const server = createServer((req, res) => {
+    answer(req, res).catch(e => {
+      if (res.headersSent) return void res.destroy();
+      const status = e instanceof Refusal ? e.status : 500;
+      if (status === 413) res.setHeader('Connection', 'close');
+      sendText({ req, res }, JSON.stringify({ error: forPeople(e), need: e instanceof Refusal ? e.need : undefined }), status);
+    });
+  });
+  return {
+    server,
+    version: site.version,
+    /** Lets every screen go, so that the program can stop. */
+    close: () =>
+      new Promise<void>(done => {
+        server.close(() => done());
+        for (const list of screens.values()) for (const s of list) s.end();
+        server.closeIdleConnections();
+        setTimeout(() => server.closeAllConnections(), 2000).unref();
+      }),
+  };
+}

@@ -48,10 +48,12 @@ export function VehicleForm({ vehicle, onClose }: { vehicle?: Vehicle; onClose: 
           <Button
             variant="primary"
             disabled={!v.model.trim() || !v.plate.trim()}
-            onClick={() =>
-              act('vehicleSave', {
-                vehicle: { ...v, model: v.model.trim(), plate: v.plate.trim(), assignedTo: v.assignedTo || undefined },
-              }).ok && onClose()
+            onClick={async () =>
+              (
+                await act('vehicleSave', {
+                  vehicle: { ...v, model: v.model.trim(), plate: v.plate.trim(), assignedTo: v.assignedTo || undefined },
+                })
+              ).ok && onClose()
             }
           >
             حفظ

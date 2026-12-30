@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MoveRight, Thermometer } from 'lucide-react';
 import type { Batch } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import {
   Badge,
   Button,
@@ -37,6 +37,7 @@ const FILL = ['#EFE6EE', '#D9BFD5', '#B98BB1', '#8E4F84', '#5A2652'];
 
 export default function Warehouse() {
   const db = useDB(),
+    may = useMay(),
     pm = productMap(db);
   const [mode, setMode] = useState<'expiry' | 'fill'>('expiry');
   const [bin, setBin] = useState<string | null>(null);
@@ -196,7 +197,12 @@ export default function Warehouse() {
           <div className="space-y-2">
             {cur.map(({ b, qty }) => (
               <div key={b.id} className="relative">
-                <IconButton label="نقل لموقع آخر" className="absolute end-2 top-2 z-10 !h-7 !w-7" onClick={() => setMove(b)}>
+                <IconButton
+                  op="batchMove"
+                  label="نقل لموقع آخر"
+                  className="absolute end-2 top-2 z-10 !h-7 !w-7"
+                  onClick={() => setMove(b)}
+                >
                   <MoveRight className="h-3.5 w-3.5 -scale-x-100" />
                 </IconButton>
                 <button
@@ -212,7 +218,7 @@ export default function Warehouse() {
                   </div>
                   <div className="mt-1 flex justify-between text-2xs text-ink-3">
                     <span>{num(qty)} كرتونة في هذا الموقع</span>
-                    <span>{money0(qty * b.unitCost)} ر.س</span>
+                    {may('cost') && <span>{money0(qty * b.unitCost)} ر.س</span>}
                   </div>
                 </button>
               </div>
@@ -262,7 +268,7 @@ function MoveModal({ b, onClose, onDone }: { b: Batch; onClose: () => void; onDo
           <Button
             variant="primary"
             disabled={to === b.location}
-            onClick={() => act('batchMove', { id: b.id, location: to }).ok && onDone(to)}
+            onClick={async () => (await act('batchMove', { id: b.id, location: to })).ok && onDone(to)}
           >
             نقل إلى {to}
           </Button>

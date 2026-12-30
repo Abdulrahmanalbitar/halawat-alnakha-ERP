@@ -51,10 +51,12 @@ export function EmployeeForm({ employee, onClose }: { employee?: Employee; onClo
           <Button
             variant="primary"
             disabled={!e.name.trim() || !e.title.trim() || !e.hireDate || twin || endBad}
-            onClick={() =>
-              act('employeeSave', {
-                employee: { ...e, name: e.name.trim(), title: e.title.trim(), endDate: gone ? e.endDate : undefined },
-              }).ok && onClose()
+            onClick={async () =>
+              (
+                await act('employeeSave', {
+                  employee: { ...e, name: e.name.trim(), title: e.title.trim(), endDate: gone ? e.endDate : undefined },
+                })
+              ).ok && onClose()
             }
           >
             حفظ

@@ -1,0 +1,103 @@
+import './clock';
+import { mkdirSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Books, ChangedFigures } from './books';
+import { Door } from './door';
+import { serve } from './http';
+import { Keeper } from './keeper';
+import { Store } from './store';
+
+/**
+ * The company's server: one program and one folder.
+ *
+ *   node server.mjs                     starts it
+ *   node server.mjs password <login>    gives someone a new first password (stop the server before)
+ *   node server.mjs code-off <login>    takes the second step off an account whose phone is lost
+ *   node server.mjs check               reads the books and says whether they are whole
+ *
+ * Settings come from the environment: PORT, HOST, DATA (folder of the company's file), APP (folder of the screens) and SITE, the
+ * address on the internet when a program in front of this one holds the certificate.
+ */
+const folder = dirname(fileURLToPath(import.meta.url)),
+  env = process.env,
+  data = resolve(env.DATA ?? join(folder, 'data')),
+  port = Number(env.PORT ?? 8080),
+  [, , command, login] = process.argv;
+
+if (new Date().getTimezoneOffset() !== -180) stop('The clock of this machine could not be set to Riyadh time.');
+mkdirSync(data, { recursive: true });
+
+const store = open(),
+  door = new Door(store);
+if (command === 'password' || command === 'code-off') {
+  const p = door.find('login', (login ?? '').toLowerCase());
+  if (!p) stop(`No user is called "${login ?? ''}".`);
+  else if (command === 'password') console.log(`New password of ${p.login}: ${await door.renew(p.id, p, 'server')}`);
+  else {
+    door.noCode(p.id, p, 'server');
+    console.log(`${p.login} enters with the password alone now.`);
+  }
+  store.close();
+} else {
+  const books = read();
+  if (command === 'check') {
+    console.log(`${books.v} entries, ${store.broken ? `changed by hand at entry ${store.broken}` : 'whole'}.`);
+    store.close();
+  } else if (command) stop(`Unknown command "${command}".`);
+  else start(books);
+}
+
+function start(books: Books) {
+  const keeper = new Keeper(data, store, books),
+    near = () =>
+      Object.values(networkInterfaces())
+        .flat()
+        .filter(x => x && x.family === 'IPv4' && !x.internal)
+        .map(x => `http://${x!.address}:${port}`),
+    { server, close } = serve(books, door, keeper, { app: resolve(env.APP ?? join(folder, 'app')), site: env.SITE, near });
+  server.on('error', (e: NodeJS.ErrnoException) =>
+    stop(e.code === 'EADDRINUSE' ? `Port ${port} is taken: the system may be running already.` : e.message),
+  );
+  server.listen(port, env.HOST ?? '0.0.0.0', () => {
+    console.log(env.SITE ? `Open: ${env.SITE}` : ['Open on this computer:', `  http://localhost:${port}`].join('\n'));
+    if (!env.SITE && near().length) console.log(['From a phone on the same Wi-Fi:', ...near().map(x => `  ${x}`)].join('\n'));
+    if (door.empty) console.log(`Code for the first set-up: ${door.setupCode}`);
+    if (store.broken) console.error(`WARNING: the log was changed by hand at entry ${store.broken}.`);
+  });
+  keeper.tick();
+  const night = setInterval(() => keeper.tick(), 5 * 60000);
+  const end = async () => {
+    clearInterval(night);
+    await close();
+    if (books.v) books.mark();
+    store.close();
+    process.exit(0);
+  };
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(s, () => void end());
+}
+function open() {
+  try {
+    return new Store(join(data, 'company.db'));
+  } catch (e) {
+    return stop(
+      /locked|busy/i.test(String(e)) ? 'The system is running already. Stop it first.' : `The company's file does not open: ${e}`,
+    );
+  }
+}
+function read() {
+  try {
+    return new Books(store);
+  } catch (e) {
+    return stop(
+      e instanceof ChangedFigures
+        ? `This version of the program changes the company's figures, so it did not start. Go back to the version before it.\n${e.message}`
+        : String(e),
+    );
+  }
+}
+function stop(why: string): never {
+  console.error(why);
+  process.exit(1);
+}

@@ -12,6 +12,7 @@ const STOCK_EMPTY = 'تظهر الأصناف بعد إدخال رصيد المس
 export const GOODS_REPORTS: Report[] = [
   {
     id: 'val',
+    op: 'cost',
     group: 'المخزون',
     title: 'تقييم المخزون',
     sub: 'الكمية والقيمة بالتكلفة الواصلة',
@@ -50,6 +51,7 @@ export const GOODS_REPORTS: Report[] = [
   },
   {
     id: 'exp',
+    op: 'inventory.view',
     group: 'المخزون',
     title: 'تواريخ صلاحية كل الدفعات',
     sub: 'من الأقرب انتهاءً مع القيمة المعرّضة',
@@ -95,6 +97,7 @@ export const GOODS_REPORTS: Report[] = [
   },
   {
     id: 'turn',
+    op: 'inventory.view',
     group: 'المخزون',
     title: 'دوران الأصناف وكفاية المخزون',
     sub: 'حركة آخر 30 يوماً: السريع والراكد وكم يوماً يكفي',
@@ -142,6 +145,7 @@ export const GOODS_REPORTS: Report[] = [
   },
   {
     id: 'loss',
+    op: 'inventory.view',
     group: 'المخزون',
     title: 'الهالك والمرتجعات',
     sub: 'ما رجع أو أُتلف ولماذا',
@@ -202,6 +206,7 @@ export const GOODS_REPORTS: Report[] = [
   },
   {
     id: 'ship',
+    op: 'cost',
     group: 'المشتريات',
     title: 'التكلفة الواصلة لكل شحنة',
     sub: 'بضاعة ونقل وجمارك للكرتونة',
@@ -238,6 +243,7 @@ export const GOODS_REPORTS: Report[] = [
   },
   {
     id: 'trip',
+    op: 'shipments.view|purchasing.view',
     group: 'المشتريات',
     title: 'رحلات الشحنات',
     sub: 'مدة كل رحلة وتأخرها عن موعدها، والناقص والتالف عند الاستلام',
@@ -282,6 +288,7 @@ export const GOODS_REPORTS: Report[] = [
   },
   {
     id: 'supp',
+    op: 'purchasing.view',
     group: 'المشتريات',
     title: 'تقييم الموردين',
     sub: 'الالتزام والجودة وحجم التعامل',

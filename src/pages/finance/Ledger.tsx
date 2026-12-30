@@ -171,7 +171,7 @@ export default function Ledger() {
           rows={rows.slice().reverse()}
           empty="لا توجد حركة على الحساب في هذه الفترة"
           rowKey={r => r.id}
-          onRow={r => nav(`/finance/journal?je=${r.je}`)}
+          rowTo={r => `/finance/journal?je=${r.je}`}
           pageSize={20}
           dense
           search={r => `${r.je} ${r.memo} ${partyName(db, r.party)}`}

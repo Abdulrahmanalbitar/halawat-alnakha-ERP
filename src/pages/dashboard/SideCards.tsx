@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { Wallet } from 'lucide-react';
 import { useDB } from '../../data/store';
 import { agingBuckets } from '../../data/engine';
-import { AIBadge, Badge, Button, Card, CardHeader } from '../../components/ui';
+import { AIBadge, Badge, Button, Card, CardHeader, PageLink } from '../../components/ui';
 import { CAT, Donut, Legend, Sparkline } from '../../components/charts';
 import { SuggestionCard } from '../../components/ai';
 import { ProductIcon } from '../../components/brand';
@@ -50,7 +50,6 @@ export function Brief() {
 }
 export function CashCard() {
   const db = useDB(),
-    nav = useNavigate(),
     cash = cashPosition(db),
     days = salesByDay(db, 14);
   return (
@@ -62,14 +61,15 @@ export function CashCard() {
         actions={days.some(d => d.total) && <Sparkline values={days.map(d => d.total)} />}
       />
       {cash.rows.map(r => (
-        <button
+        <PageLink
           key={r.code}
-          onClick={() => nav(`/finance/ledger/${r.code}`)}
-          className="flex w-full items-center justify-between border-t border-line py-2 text-sm hover:bg-canvas/60"
+          to={`/finance/ledger/${r.code}`}
+          className="flex w-full items-center justify-between border-t border-line py-2 text-sm"
+          look="hover:bg-canvas/60"
         >
           <span className="text-ink-2">{r.name}</span>
           <span className="font-medium tabular-nums">{money(r.balance)}</span>
-        </button>
+        </PageLink>
       ))}
     </Card>
   );
@@ -91,7 +91,7 @@ export function AgingCard() {
         title="أعمار ذمم العملاء"
         sub={`${money0(x.total)} ر.س`}
         actions={
-          <Button size="sm" onClick={() => nav('/customers/collection')}>
+          <Button op="customers.view" size="sm" onClick={() => nav('/customers/collection')}>
             التحصيل
           </Button>
         }
@@ -125,17 +125,18 @@ export function LowStockCard() {
         title="أصناف تحتاج إعادة طلب"
         sub="وصلت حد التنبيه، أو تنفد خلال أسبوعين"
         actions={
-          <Button size="sm" onClick={() => nav('/purchasing/orders?new=1')}>
+          <Button op="poAdd" size="sm" onClick={() => nav('/purchasing/orders?new=1')}>
             طلب شراء
           </Button>
         }
       />
       <div className="space-y-2.5">
         {low.slice(0, 6).map(x => (
-          <button
+          <PageLink
             key={x.p.id}
-            onClick={() => nav(`/inventory/products/${x.p.id}`)}
+            to={`/inventory/products/${x.p.id}`}
             className="flex w-full items-center gap-2.5 text-right"
+            look="hover:text-plum-700"
           >
             <ProductIcon icon={x.p.icon} color={x.p.color} color2={x.p.color2} size={30} />
             <span className="min-w-0 flex-1 truncate text-sm">{x.p.name}</span>
@@ -143,13 +144,13 @@ export function LowStockCard() {
             <Badge tone={x.cover < 5 || !x.sellable ? 'bad' : 'warn'}>
               {x.sellable && x.cover < 14 ? arDays(Math.max(1, Math.floor(x.cover))) : stateLabel(x)}
             </Badge>
-          </button>
+          </PageLink>
         ))}
       </div>
       {low.length > 6 && (
-        <button onClick={() => nav('/inventory/turnover')} className="mt-3 w-full text-center text-xs font-medium text-plum-700">
+        <PageLink to="/inventory/turnover" className="mt-3 block w-full text-center text-xs font-medium">
           كل الأصناف ({low.length})
-        </button>
+        </PageLink>
       )}
     </Card>
   );
@@ -163,7 +164,7 @@ export function DocsCard() {
       <CardHeader
         title="وثائق قاربت الانتهاء"
         actions={
-          <Button size="sm" onClick={() => nav('/compliance')}>
+          <Button op="compliance.view" size="sm" onClick={() => nav('/compliance')}>
             الكل
           </Button>
         }

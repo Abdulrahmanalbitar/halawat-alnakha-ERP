@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CalendarRange, Pencil, Plus, Target } from 'lucide-react';
 import type { DB, Product, Promotion } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import {
   Badge,
   Button,
@@ -36,7 +36,8 @@ const ST = {
 } as const;
 const ORD = { active: 0, scheduled: 1, ended: 2 };
 function PriceModal({ p, cost, onClose }: { p: Product; cost: number; onClose: () => void }) {
-  const act = useAct();
+  const act = useAct(),
+    costly = useMay()('cost');
   const [k, setK] = useState<number | ''>(p.priceKey),
     [w, setW] = useState<number | ''>(p.priceWholesale),
     [r, setR] = useState<number | ''>(p.priceRetail);
@@ -46,7 +47,7 @@ function PriceModal({ p, cost, onClose }: { p: Product; cost: number; onClose: (
       open
       onClose={onClose}
       title={`أسعار ${p.name}`}
-      sub={`التكلفة الواصلة ${money(cost)} ر.س`}
+      sub={costly ? `التكلفة الواصلة ${money(cost)} ر.س` : undefined}
       width={460}
       footer={
         <>
@@ -72,13 +73,15 @@ function PriceModal({ p, cost, onClose }: { p: Product; cost: number; onClose: (
             ['سعر التجزئة', r, setR],
           ] as const
         ).map(([l, v, set]) => (
-          <div key={l} className="grid grid-cols-[1fr_90px] items-end gap-3">
+          <div key={l} className={cn('grid items-end gap-3', costly && 'grid-cols-[1fr_90px]')}>
             <Field label={l}>
               <NumberInput value={v} onValue={set} />
             </Field>
-            <Badge className="mb-2 justify-center" tone={m(v) < 0.1 ? 'bad' : m(v) < 0.2 ? 'warn' : 'ok'}>
-              هامش {pct(m(v))}
-            </Badge>
+            {costly && (
+              <Badge className="mb-2 justify-center" tone={m(v) < 0.1 ? 'bad' : m(v) < 0.2 ? 'warn' : 'ok'}>
+                هامش {pct(m(v))}
+              </Badge>
+            )}
           </div>
         ))}
       </div>
@@ -105,7 +108,8 @@ export function NewOffer({
   reason?: string;
 }) {
   const db = useDB(),
-    act = useAct();
+    act = useAct(),
+    costly = useMay()('cost');
   const [kind, setKind] = useState<'price' | 'bonus'>('price'),
     [name, setName] = useState(''),
     [ids, setIds] = useState<string[]>(products),
@@ -131,8 +135,8 @@ export function NewOffer({
           <Button
             variant="primary"
             disabled={!valid}
-            onClick={() => {
-              const r = act('promoAdd', {
+            onClick={async () => {
+              const r = await act('promoAdd', {
                 id: `PR-${String(20 + db.promotions.length).padStart(3, '0')}`,
                 name: name.trim() || label,
                 productIds: ids,
@@ -212,7 +216,13 @@ export function NewOffer({
               <ProductCell
                 p={p}
                 size={26}
-                sub={<span className={margin < 0.1 ? 'text-bad' : ''}>هامش بعد العرض {pct(margin, 0)}</span>}
+                sub={
+                  costly ? (
+                    <span className={margin < 0.1 ? 'text-bad' : ''}>هامش بعد العرض {pct(margin, 0)}</span>
+                  ) : (
+                    `${money(p.priceWholesale)} ر.س`
+                  )
+                }
               />
             </button>
           );
@@ -279,7 +289,7 @@ function OfferCard({ p, onOpen }: { p: Promotion; onOpen: () => void }) {
           النتائج وردود العملاء
         </Button>
         {p.status === 'active' && (
-          <Button size="sm" variant="danger" onClick={() => act('promoEnd', { id: p.id })}>
+          <Button op="promoEnd" size="sm" variant="danger" onClick={() => act('promoEnd', { id: p.id })}>
             إيقاف
           </Button>
         )}
@@ -290,6 +300,7 @@ function OfferCard({ p, onOpen }: { p: Promotion; onOpen: () => void }) {
 
 export default function Promotions() {
   const db = useDB(),
+    may = useMay(),
     pm = productMap(db);
   const [tab, setTab] = useState<'promo' | 'prices'>('promo'),
     [add, setAdd] = useState(false),
@@ -312,7 +323,7 @@ export default function Promotions() {
             : 'العرض الفعّال يُطبق تلقائياً في الفاتورة ونقطة البيع وتطبيق المندوب'
         }
         actions={
-          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAdd(true)}>
+          <Button op="promoAdd" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAdd(true)}>
             عرض
           </Button>
         }
@@ -349,7 +360,7 @@ export default function Promotions() {
           search={p => p.name}
           columns={[
             { key: 'p', header: 'الصنف', cell: p => <ProductCell p={p} /> },
-            { key: 'c', header: 'تكلفة الكرتونة', align: 'end', cell: p => money(cost(p)), sort: cost },
+            { key: 'c', op: 'cost', header: 'تكلفة الكرتونة', align: 'end', cell: p => money(cost(p)), sort: cost },
             ...(
               [
                 ['priceKey', 'الهايبر والجملة'],
@@ -363,9 +374,11 @@ export default function Promotions() {
               cell: (p: Product) => (
                 <span>
                   {money(p[k])}{' '}
-                  <span className={cn('text-2xs', 1 - cost(p) / p[k] < 0.15 ? 'text-bad' : 'text-ink-4')}>
-                    {pct(1 - cost(p) / p[k], 0)}
-                  </span>
+                  {may('cost') && (
+                    <span className={cn('text-2xs', 1 - cost(p) / p[k] < 0.15 ? 'text-bad' : 'text-ink-4')}>
+                      {pct(1 - cost(p) / p[k], 0)}
+                    </span>
+                  )}
                 </span>
               ),
               sort: (p: Product) => p[k],
@@ -375,7 +388,7 @@ export default function Promotions() {
               key: 'e',
               header: '',
               cell: p => (
-                <Button size="sm" icon={<Pencil className="h-3 w-3" />} onClick={() => setEdit(p.id)}>
+                <Button op="priceUpdate" size="sm" icon={<Pencil className="h-3 w-3" />} onClick={() => setEdit(p.id)}>
                   تعديل
                 </Button>
               ),

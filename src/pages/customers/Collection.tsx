@@ -16,6 +16,7 @@ import {
   Tabs,
   Textarea,
   cn,
+  PageLink,
 } from '../../components/ui';
 import { BarChart } from '../../components/charts';
 import { CsvButton } from '../../components/common';
@@ -174,15 +175,16 @@ export default function Collection() {
               </div>
               <div className="mt-3 space-y-1 text-xs">
                 {x.invoices.slice(0, 3).map(i => (
-                  <button
+                  <PageLink
                     key={i.id}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg bg-canvas px-2.5 py-1.5 hover:bg-plum-50"
-                    onClick={() => nav(`/sales/invoices/${i.id}`)}
+                    to={`/sales/invoices/${i.id}`}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg bg-canvas px-2.5 py-1.5"
+                    look="hover:bg-plum-50"
                   >
                     <span className="num font-medium">{i.id}</span>
                     <span className="text-ink-3">{fmtDateShort(i.dueDate)}</span>
                     <span className="tabular-nums">{money(i.left)}</span>
-                  </button>
+                  </PageLink>
                 ))}
                 {x.invoices.length > 3 && <div className="text-2xs text-ink-3">و {arInvoices(x.invoices.length - 3)} غيرها</div>}
               </div>
@@ -203,6 +205,7 @@ export default function Collection() {
                   رسالة
                 </Button>
                 <Button
+                  op="visitAdd"
                   size="sm"
                   icon={<PhoneCall className="h-3.5 w-3.5" />}
                   onClick={() => setContact({ mode: 'log', customerId: x.c.id, goal: 'collect', kind: 'call' })}
@@ -211,6 +214,7 @@ export default function Collection() {
                 </Button>
                 <span className="flex-1" />
                 <Button
+                  op="voucher"
                   size="sm"
                   variant="primary"
                   icon={<Wallet className="h-3.5 w-3.5" />}
@@ -254,7 +258,9 @@ function MessageModal({ x, late, onClose, onLog }: { x: DueRow; late: boolean; o
       sub={x.c.name}
       footer={
         <>
-          <Button onClick={onLog}>سجل أنها أُرسلت</Button>
+          <Button op="visitAdd" onClick={onLog}>
+            سجل أنها أُرسلت
+          </Button>
           <span className="flex-1" />
           {link && (
             <LinkButton href={link} target="_blank" rel="noreferrer" icon={<MessageCircle className="h-4 w-4" />}>

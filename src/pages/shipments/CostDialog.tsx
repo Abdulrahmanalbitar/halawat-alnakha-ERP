@@ -50,8 +50,8 @@ export function CostDialog({ s, cost, onClose }: { s: Shipment; cost?: string; o
       partyId: f.partyId || usualParty(db, key),
     });
   };
-  const save = () => {
-    if (act('shipmentCost', toCost(s, f, f.account === ACC.cash ? 'cash' : 'transfer')).ok) onClose();
+  const save = async () => {
+    if ((await act('shipmentCost', toCost(s, f, f.account === ACC.cash ? 'cash' : 'transfer'))).ok) onClose();
   };
   return (
     <Modal

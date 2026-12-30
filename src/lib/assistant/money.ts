@@ -59,7 +59,7 @@ const cash: Rule = ({ db, has }) => {
   if (!c.total && db.mode === 'company' && !openingCash(db).size)
     return {
       text: 'لم تُدخل أرصدة الصندوق والبنوك بعد. اكتب الموجود يوم بدء العمل، وبعدها يتحرك الرصيد مع كل سند وفاتورة.',
-      links: [{ label: 'إدخال الأرصدة', to: '/finance/banks?open=1', primary: true }],
+      links: [{ label: 'إدخال الأرصدة', to: '/finance/banks?open=1', primary: true, op: 'openBalances' }],
     };
   return {
     text: `السيولة الآن ${money0(c.total)} ر.س.`,

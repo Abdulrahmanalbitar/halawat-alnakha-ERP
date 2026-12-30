@@ -38,8 +38,8 @@ export function SupplierForm({
           <Button
             variant="primary"
             disabled={!s.name.trim()}
-            onClick={() => {
-              const r = act('supplierSave', { supplier: { ...s, name: s.name.trim() } });
+            onClick={async () => {
+              const r = await act('supplierSave', { supplier: { ...s, name: s.name.trim() } });
               if (r.ok) {
                 onSaved?.(r.ref!);
                 onClose();

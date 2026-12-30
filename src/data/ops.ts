@@ -28,6 +28,9 @@ export interface Op {
   t: string;
   at: string;
   p: any;
+  /** Who did it, and from which address. The server writes both; books that stay on one device have one person. */
+  by?: { id: string; name: string };
+  ip?: string;
 }
 export interface OpResult {
   ref?: string;
@@ -39,7 +42,7 @@ export interface OpResult {
  */
 export const toLog = (p: unknown) => JSON.parse(JSON.stringify(p ?? {}, (_, v) => (v === undefined ? null : v)));
 /** A copy, so that the log keeps what was entered whatever happens to the record later. */
-const fromLog = (x: any): any =>
+export const fromLog = (x: any): any =>
   x === null
     ? undefined
     : Array.isArray(x)
@@ -82,11 +85,22 @@ function optimiseRoute(db: DB, repId: string, today: string) {
   ];
 }
 
-/**
- * Runs one operation on the data and writes it to the audit log. The demo's dates move with the calendar, so its operations always
- * happen today; a company's operations keep the day they were entered.
- */
+/** Runs one operation on the data and writes it to the audit log, in the name of the person who did it. */
 export function applyOp(db: DB, op: Op): OpResult {
+  if (!op.by) return run(db, op);
+  const { me } = db,
+    lines = db.audit.length;
+  db.me = { name: op.by.name, title: '', avatar: '' };
+  try {
+    const r = run(db, op);
+    for (let i = db.audit.length - lines - 1; i >= 0; i--) db.audit[i].ip = op.ip;
+    return r;
+  } finally {
+    db.me = me;
+  }
+}
+/** The demo's dates move with the calendar, so its operations always happen today; a company's keep the day they were entered. */
+function run(db: DB, op: Op): OpResult {
   const p = fromLog(op.p),
     today = db.mode === 'company' ? op.at.slice(0, 10) : TODAY,
     time = op.at.slice(11, 16);
@@ -486,9 +500,9 @@ export function applyOp(db: DB, op: Op): OpResult {
       return { message: p.status === 'approved' ? 'تم اعتماد الاقتراح وتنفيذه' : 'تم تجاهل الاقتراح' };
     }
     default: {
-      const run = SALES_OPS[op.t] ?? ADMIN_OPS[op.t] ?? SHIP_OPS[op.t] ?? COMPANY_OPS[op.t];
-      if (!run) throw new Error(`عملية غير معروفة ${op.t}`);
-      const r = run(db, p, { today, time });
+      const more = SALES_OPS[op.t] ?? ADMIN_OPS[op.t] ?? SHIP_OPS[op.t] ?? COMPANY_OPS[op.t];
+      if (!more) throw new Error(`عملية غير معروفة ${op.t}`);
+      const r = more(db, p, { today, time });
       if (r.log) audit(db, ...r.log, op.at);
       return r;
     }

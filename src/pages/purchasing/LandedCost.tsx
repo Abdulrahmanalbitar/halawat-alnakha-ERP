@@ -72,10 +72,12 @@ export default function LandedCost() {
           sub="افتح شحنة، فتُوزَّع مصاريف النقل والجمارك والتأمين على أصنافها، وتظهر تكلفة كل كرتونة وهامشها حتى قبل وصولها"
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              <LinkButton href="#/shipments/new" variant="primary">
+              <LinkButton op="shipmentSave" href="#/shipments/new" variant="primary">
                 شحنة جديدة
               </LinkButton>
-              <LinkButton href="#/inventory/receive">استلام بضاعة بدون شحنة</LinkButton>
+              <LinkButton op="stockOpening" href="#/inventory/receive">
+                استلام بضاعة بدون شحنة
+              </LinkButton>
             </div>
           }
         />
@@ -359,7 +361,7 @@ function Study({ base }: { base: Shipment }) {
               title="بنود التكلفة"
               sub={`${base.id} · ${fmtDate(base.departDate)}`}
               actions={
-                <Button size="sm" onClick={() => nav(`/shipments/${base.id}`)}>
+                <Button op="shipments.view" size="sm" onClick={() => nav(`/shipments/${base.id}`)}>
                   ملف الشحنة
                 </Button>
               }

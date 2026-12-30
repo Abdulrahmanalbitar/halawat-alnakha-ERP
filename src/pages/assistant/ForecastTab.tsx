@@ -28,7 +28,7 @@ export function ForecastTab() {
         rows={rows}
         rowKey={x => x.product.id}
         pageSize={24}
-        onRow={x => nav(`/inventory/products/${x.product.id}`)}
+        rowTo={x => `/inventory/products/${x.product.id}`}
         search={x => x.product.name}
         columns={[
           { key: 'p', header: 'الصنف', cell: x => <ProductCell p={x.product} /> },
@@ -67,7 +67,7 @@ export function ForecastTab() {
           },
         ]}
         toolbar={
-          <Button size="sm" variant="primary" onClick={() => nav('/purchasing/orders?new=1')}>
+          <Button op="poAdd" size="sm" variant="primary" onClick={() => nav('/purchasing/orders?new=1')}>
             أمر شراء
           </Button>
         }

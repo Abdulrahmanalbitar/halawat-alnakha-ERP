@@ -13,7 +13,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type { Invoice } from '../../data/types';
-import { useAct, useDB, useStore } from '../../data/store';
+import { SERVER } from '../../data/remote';
+import { useAct, useDB, useMay, useStore } from '../../data/store';
 import { invoiceTotals } from '../../data/engine';
 import { Badge, Button, Card, cn, Empty, IconButton, LinkButton, Modal, NumberInput, Select } from '../../components/ui';
 import { QR } from '../../components/common';
@@ -36,6 +37,7 @@ interface Item {
 export default function POS() {
   const db = useDB(),
     act = useAct(),
+    sells = useMay()('pos.create'),
     toast = useStore(s => s.toast),
     pm = productMap(db),
     stock = stockByProduct(db);
@@ -98,20 +100,20 @@ export default function POS() {
         e.preventDefault();
         box.current?.focus();
       }
-      if (e.key === 'F8' && cart.length) {
+      if (e.key === 'F8' && sells && cart.length) {
         e.preventDefault();
         setPay('cash');
       }
-      if (e.key === 'F9' && cart.length) {
+      if (e.key === 'F9' && sells && cart.length) {
         e.preventDefault();
         setPay('mada');
       }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [cart.length]);
-  const finish = () => {
-    const r = act('invoice', {
+  }, [cart.length, sells]);
+  const finish = async () => {
+    const r = await act('invoice', {
       date: TODAY,
       time: hhmm(),
       customerId: cid,
@@ -136,10 +138,12 @@ export default function POS() {
           <Badge tone="ok" dot>
             الوردية مفتوحة · {db.mode === 'demo' ? 'منيرة القحطاني' : db.me.name}
           </Badge>
-          <Badge>
-            <WifiOff className="h-3 w-3" />
-            {db.mode === 'demo' ? 'يكمل البيع بدون إنترنت ويرسل لاحقاً' : 'يعمل بدون إنترنت'}
-          </Badge>
+          {!SERVER && (
+            <Badge>
+              <WifiOff className="h-3 w-3" />
+              {db.mode === 'demo' ? 'يكمل البيع بدون إنترنت ويرسل لاحقاً' : 'يعمل بدون إنترنت'}
+            </Badge>
+          )}
         </div>
         <div className="relative mb-3">
           <ScanBarcode className="absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-4" />
@@ -177,8 +181,12 @@ export default function POS() {
                 sub="تظهر الأصناف هنا مع الصورة والسعر والرصيد وتاريخ الصلاحية"
                 action={
                   <>
-                    <LinkButton href="#/inventory/products">إضافة صنف</LinkButton>
-                    <LinkButton href="#/import">استيراد من إكسل</LinkButton>
+                    <LinkButton op="purchasing.create|sales.approve" href="#/inventory/products">
+                      إضافة صنف
+                    </LinkButton>
+                    <LinkButton op="admin" href="#/import">
+                      استيراد من إكسل
+                    </LinkButton>
                   </>
                 }
               />
@@ -325,6 +333,7 @@ export default function POS() {
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <Button
+              op="pos.create"
               size="lg"
               className="!h-14 !rounded-2xl"
               variant="primary"
@@ -335,6 +344,7 @@ export default function POS() {
               نقد <span className="text-2xs opacity-70">F8</span>
             </Button>
             <Button
+              op="pos.create"
               size="lg"
               className="!h-14 !rounded-2xl"
               variant="dark"

@@ -132,10 +132,15 @@ export default function Vouchers() {
                 ])
               }
             />
-            <Button icon={<ArrowUpFromLine className="h-4 w-4" />} onClick={() => nav('/finance/vouchers/new?kind=payment')}>
+            <Button
+              op="voucher"
+              icon={<ArrowUpFromLine className="h-4 w-4" />}
+              onClick={() => nav('/finance/vouchers/new?kind=payment')}
+            >
               سند صرف
             </Button>
             <Button
+              op="voucher"
               variant="primary"
               icon={<ArrowDownToLine className="h-4 w-4" />}
               onClick={() => nav('/finance/vouchers/new?kind=receipt')}
@@ -175,7 +180,7 @@ export default function Vouchers() {
         columns={cols}
         empty="لا توجد سندات في هذه الفترة"
         rowKey={v => v.id}
-        onRow={v => nav(`/finance/vouchers/${v.id}`)}
+        rowTo={v => `/finance/vouchers/${v.id}`}
         pageSize={15}
         search={v => `${v.id} ${v.partyName} ${v.memo} ${v.amountSar} ${v.ref ?? ''} ${v.chequeNo ?? ''}`}
         searchPlaceholder="رقم السند أو الاسم أو المبلغ..."

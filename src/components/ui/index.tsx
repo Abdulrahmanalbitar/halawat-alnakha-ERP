@@ -10,8 +10,10 @@ import {
   type SelectHTMLAttributes,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { X, ChevronLeft, ChevronRight, Search, ArrowUpDown, ArrowUp, ArrowDown, Inbox, Sparkles } from 'lucide-react';
+import { useMay, useOpens } from '../../data/store';
 import { normalizeDigits } from '../../lib/num';
 
 export const cn = clsx;
@@ -78,7 +80,12 @@ const BTN: Record<BtnVariant, string> = {
   soft: 'bg-plum-50 text-plum-800 hover:bg-plum-100',
 };
 const BTN_SIZE = { sm: 'h-7 px-2.5 text-xs gap-1', md: 'h-8 px-3 text-sm gap-1.5', lg: 'h-10 px-4 text-base gap-2' };
-type BtnLook = { variant?: BtnVariant; size?: keyof typeof BTN_SIZE; icon?: ReactNode };
+/**
+ * `op`: the operation a button leads to, or a permission such as `finance.create`; for a figure, what it takes to see it, such as
+ * `cost`. Whoever may not do it, or see it, does not find it on the screen.
+ */
+type Asks = { op?: string | string[] };
+type BtnLook = Asks & { variant?: BtnVariant; size?: keyof typeof BTN_SIZE; icon?: ReactNode };
 const btnClass = (variant: BtnVariant, size: keyof typeof BTN_SIZE, className?: string) =>
   cn(
     'inline-flex items-center justify-center rounded-full font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none whitespace-nowrap',
@@ -88,6 +95,7 @@ const btnClass = (variant: BtnVariant, size: keyof typeof BTN_SIZE, className?: 
   );
 
 export function Button({
+  op,
   variant = 'outline',
   size = 'md',
   icon,
@@ -95,6 +103,8 @@ export function Button({
   className,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & BtnLook) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <button {...rest} className={btnClass(variant, size, className)}>
       {icon}
@@ -104,6 +114,7 @@ export function Button({
 }
 /** A link that looks like a button, for addresses outside the app. */
 export function LinkButton({
+  op,
   variant = 'outline',
   size = 'md',
   icon,
@@ -111,6 +122,8 @@ export function LinkButton({
   className,
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & BtnLook) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <a {...rest} className={btnClass(variant, size, className)}>
       {icon}
@@ -118,7 +131,15 @@ export function LinkButton({
     </a>
   );
 }
-export function IconButton({ children, className, label, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+export function IconButton({
+  op,
+  children,
+  className,
+  label,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & Asks & { label: string }) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <button
       aria-label={label}
@@ -131,6 +152,38 @@ export function IconButton({ children, className, label, ...rest }: ButtonHTMLAt
     >
       {children}
     </button>
+  );
+}
+
+/** Words that open another page of the system. For someone who may not open that page they are only words. */
+export function PageLink({
+  to,
+  children,
+  className,
+  look = 'text-plum-700 hover:underline',
+}: {
+  to: string | undefined;
+  children: ReactNode;
+  className?: string;
+  /** Classes that show it can be pressed. */
+  look?: string;
+}) {
+  const nav = useNavigate(),
+    opens = useOpens();
+  return to && opens(to) ? (
+    <button
+      type="button"
+      className={cn(className, look)}
+      onClick={e => {
+        // In a row that opens something itself, only the page opens
+        e.stopPropagation();
+        nav(to);
+      }}
+    >
+      {children}
+    </button>
+  ) : (
+    <span className={className}>{children}</span>
   );
 }
 
@@ -192,6 +245,7 @@ export function PageHeader({
 }
 
 export function Stat({
+  op,
   label,
   value,
   unit,
@@ -201,7 +255,7 @@ export function Stat({
   icon,
   className,
   spark,
-}: {
+}: Asks & {
   label: ReactNode;
   value: ReactNode;
   unit?: string;
@@ -212,6 +266,8 @@ export function Stat({
   className?: string;
   spark?: ReactNode;
 }) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <div className={cn('min-w-0', className)}>
       <div className="flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-ink-3">
@@ -574,7 +630,7 @@ export function Empty({
   );
 }
 
-export interface Column<T> {
+export interface Column<T> extends Asks {
   key: string;
   header: ReactNode;
   cell: (r: T, i: number) => ReactNode;
@@ -602,8 +658,9 @@ function usePrinting() {
 
 export function DataTable<T>({
   rows,
-  columns,
+  columns: all,
   onRow,
+  rowTo,
   pageSize = 12,
   search,
   searchPlaceholder,
@@ -618,6 +675,8 @@ export function DataTable<T>({
   rows: T[];
   columns: Column<T>[];
   onRow?: (r: T) => void;
+  /** The page that a row opens, for those who may open it. */
+  rowTo?: (r: T) => string | undefined;
   pageSize?: number;
   search?: (r: T) => string;
   searchPlaceholder?: string;
@@ -633,7 +692,15 @@ export function DataTable<T>({
   const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(initialSort ?? null);
-  const printing = usePrinting();
+  const printing = usePrinting(),
+    may = useMay(),
+    nav = useNavigate(),
+    opens = useOpens(),
+    columns = all.filter(c => !c.op || may(c.op));
+  const press = (r: T) => {
+    const to = rowTo?.(r);
+    return onRow ? () => onRow(r) : to && opens(to) ? () => nav(to) : undefined;
+  };
   const filtered = useMemo(() => {
     let r = rows;
     if (q && search) {
@@ -641,7 +708,7 @@ export function DataTable<T>({
       r = r.filter(x => search(x).toLowerCase().includes(qq));
     }
     if (sort) {
-      const col = columns.find(c => c.key === sort.key);
+      const col = all.find(c => c.key === sort.key);
       if (col?.sort) {
         const f = col.sort;
         r = [...r].sort((a, b) => {
@@ -652,7 +719,7 @@ export function DataTable<T>({
       }
     }
     return r;
-  }, [rows, q, sort, search, columns]);
+  }, [rows, q, sort, search, all]);
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const p = printing ? 0 : Math.min(page, pages - 1);
   const view = printing ? filtered : filtered.slice(p * pageSize, p * pageSize + pageSize);
@@ -709,10 +776,10 @@ export function DataTable<T>({
               {view.map((r, i) => (
                 <tr
                   key={rowKey(r, i)}
-                  onClick={onRow ? () => onRow(r) : undefined}
+                  onClick={press(r)}
                   className={cn(
                     'border-t border-line transition-colors',
-                    onRow && 'cursor-pointer hover:bg-plum-50/40',
+                    press(r) && 'cursor-pointer hover:bg-plum-50/40',
                     rowClass?.(r),
                   )}
                 >
@@ -774,7 +841,9 @@ export function DataTable<T>({
   );
 }
 
-export function KV({ k, v, className }: { k: ReactNode; v: ReactNode; className?: string }) {
+export function KV({ op, k, v, className }: Asks & { k: ReactNode; v: ReactNode; className?: string }) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <div className={cn('flex items-center justify-between gap-3 py-1.5 text-sm', className)}>
       <span className="text-ink-3">{k}</span>

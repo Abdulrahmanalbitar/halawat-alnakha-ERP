@@ -12,7 +12,7 @@ import type {
   Truck,
 } from '../data/types';
 import { STOP_KEYS, TOWNS, originProgress } from '../data/geo/places';
-import { arCartons, arCount, arDays, arItems } from './ar';
+import { arCartons, arCount, arDays, arItemsAlone } from './ar';
 import { TODAY, diffDays, fmtDate, fmtDateShort, iso } from './dates';
 import { num } from './format';
 import { pad, r2, sumBy } from './num';
@@ -278,7 +278,7 @@ export function shipText(db: DB, s: Shipment) {
     `المكان: ${whereIs(s)}`,
     news && !isLoading(s) && `آخر خبر: ${news.text} (${fmtAt(news.time)})`,
     s.deliveredDate ? `استُلمت: ${fmtDate(s.deliveredDate)}` : `الوصول المتوقع: ${fmtDate(s.eta)}`,
-    `الحمولة: ${arItems(new Set(lots.map(l => l.productId)).size)}، ${arCartons(s.cartons)}، ${num(s.weightKg)} كغ`,
+    `الحمولة: ${arItemsAlone(new Set(lots.map(l => l.productId)).size)}، ${arCartons(s.cartons)}، ${num(s.weightKg)} كغ`,
     first && `أقرب انتهاء: ${fmtDate(first)}`,
     t.driver && `السائق: ${[t.driver, t.phone, t.plate].filter(Boolean).join('، ')}`,
   ]

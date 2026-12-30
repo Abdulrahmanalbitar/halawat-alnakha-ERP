@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, KeyRound, Lock, Plug, ShieldCheck, UserPlus } from 'lucide-react';
+import { CheckCircle2, KeyRound, Plug, UserPlus } from 'lucide-react';
 import type { User } from '../data/types';
 import { MODULE_LABEL, PERM_LABEL } from '../data/labels';
-import { useAct, useDB } from '../data/store';
+import { SERVER } from '../data/remote';
+import { useAct, useDB, useMay } from '../data/store';
 import {
   Avatar,
   Badge,
@@ -26,6 +27,10 @@ import { TODAY } from '../lib/dates';
 import { num } from '../lib/format';
 import { CompanyCard } from './settings/CompanyCard';
 import { DataCard } from './settings/DataCard';
+import { Guarding } from './settings/Guarding';
+import { People } from './settings/People';
+import { Rules } from './settings/Rules';
+import { ServerData } from './settings/ServerData';
 
 const INTEG: { n: string; d: string; s: 'sim' | 'plan' }[] = [
   { n: 'زاتكا - فاتورة المرحلة الثانية', d: 'اعتماد وإبلاغ الفواتير', s: 'sim' },
@@ -39,23 +44,25 @@ const INTEG: { n: string; d: string; s: 'sim' | 'plan' }[] = [
   { n: 'واتساب للأعمال', d: 'إرسال الفواتير والتذكير', s: 'plan' },
   { n: 'Claude', d: 'المساعد الذكي وقراءة الوثائق', s: 'plan' },
 ];
-const SEC: [string, string, boolean][] = [
-  ['سجل تدقيق لكل عملية', 'كل إضافة وتعديل باسم صاحبها ووقتها', true],
-  ['لا حذف للقيود والسندات', 'التصحيح بقيد عكسي فقط', true],
-  ['الحسابات المراقبة مقفلة على القيد اليدوي', 'ذمم العملاء والموردين والمخزون تُرحّل من مستنداتها', true],
-  ['تطبيق صلاحيات الأدوار', 'كل موظف يرى ما يخصه فقط، حسب جدول الأدوار', false],
-  ['التحقق بخطوتين لمن يعتمد المبالغ', 'إلزامي للمدير والمالية', false],
-  ['فصل المهام', 'من ينشئ سند الصرف لا يعتمده', false],
-  ['تشفير البيانات', 'أثناء النقل وفي التخزين', false],
-  ['نسخ احتياطي يومي خارج الموقع', 'مع تجربة استرجاع شهرية', false],
-  ['قفل الحساب بعد 5 محاولات', 'وتنبيه المدير', false],
-];
-const TABS = ['users', 'roles', 'security', 'audit', 'integ', 'company', 'data'] as const;
+const TAB = {
+  users: 'المستخدمون',
+  roles: 'الأدوار والصلاحيات',
+  security: 'الأمان',
+  audit: 'سجل التدقيق',
+  integ: 'الربط',
+  company: 'بيانات الشركة',
+  data: 'البيانات',
+};
+const TABS = Object.keys(TAB) as (keyof typeof TAB)[];
 export default function Settings() {
   const db = useDB(),
     act = useAct(),
+    may = useMay(),
+    boss = may('admin'),
     [q, setQ] = useSearchParams(),
-    tab = TABS.find(t => t === q.get('tab')) ?? 'users';
+    // Who may enter, and the books as a whole, are the manager's alone on the company's server
+    tabs = TABS.filter(t => !SERVER || boss || (t !== 'users' && t !== 'data')),
+    tab = tabs.find(t => t === q.get('tab')) ?? tabs[0];
   const [role, setRole] = useState('accountant'),
     [add, setAdd] = useState(false),
     [nu, setNu] = useState({ name: '', email: '', role: 'accountant' });
@@ -69,17 +76,14 @@ export default function Settings() {
         className="mb-4"
         value={tab}
         onChange={t => setQ({ tab: t }, { replace: true })}
-        items={[
-          { value: 'users', label: 'المستخدمون', count: db.users.length },
-          { value: 'roles', label: 'الأدوار والصلاحيات' },
-          { value: 'security', label: 'الأمان' },
-          { value: 'audit', label: 'سجل التدقيق' },
-          { value: 'integ', label: 'الربط' },
-          { value: 'company', label: 'بيانات الشركة' },
-          { value: 'data', label: 'البيانات' },
-        ]}
+        items={tabs.map(value => ({
+          value,
+          label: TAB[value],
+          count: value === 'users' && !SERVER ? db.users.length : undefined,
+        }))}
       />
-      {tab === 'users' && (
+      {tab === 'users' && SERVER && <People />}
+      {tab === 'users' && !SERVER && (
         <DataTable
           rows={db.users}
           rowKey={u => u.id}
@@ -153,7 +157,9 @@ export default function Settings() {
               >
                 <div className="flex items-center justify-between text-sm font-semibold">
                   {r.name}
-                  <span className="text-2xs font-normal text-ink-3">{db.users.filter(u => u.role === r.id).length}</span>
+                  {!SERVER && (
+                    <span className="text-2xs font-normal text-ink-3">{db.users.filter(u => u.role === r.id).length}</span>
+                  )}
                 </div>
                 <div className="text-2xs text-ink-3">{r.desc}</div>
               </button>
@@ -163,7 +169,11 @@ export default function Settings() {
             <div className="border-b border-line px-5 py-4">
               <div className="font-semibold">{R.name}</div>
               <div className="text-xs text-ink-3">
-                {role === 'admin' ? 'صلاحيات مدير النظام ثابتة' : 'اضغط على المربع لتغيير الصلاحية، ويُسجّل التغيير في التدقيق'}
+                {role === 'admin'
+                  ? 'صلاحيات مدير النظام ثابتة'
+                  : boss
+                    ? 'اضغط على المربع لتغيير الصلاحية، ويُسجّل التغيير في التدقيق'
+                    : 'يغيّرها مدير النظام'}
               </div>
             </div>
             <table className="w-full text-sm">
@@ -186,7 +196,7 @@ export default function Settings() {
                       return (
                         <td key={p} className="text-center">
                           <button
-                            disabled={role === 'admin'}
+                            disabled={role === 'admin' || !boss}
                             role="checkbox"
                             aria-checked={!!on}
                             aria-label={`${l} ${PERM_LABEL[p]}`}
@@ -208,38 +218,10 @@ export default function Settings() {
           </Card>
         </div>
       )}
-      {tab === 'security' && (
+      {tab === 'security' && SERVER && (boss ? <Guarding /> : <Rules />)}
+      {tab === 'security' && !SERVER && (
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-          <Card>
-            <CardHeader
-              title="ضوابط الأمان"
-              sub={
-                own
-                  ? 'النظام يعمل على هذا الجهاز بدون تسجيل دخول، فلا تفتحه على جهاز يستخدمه غيرك. باقي الضوابط تُطبّق عند ربط الخادم'
-                  : 'هذه نسخة عرض بدون تسجيل دخول، وباقي الضوابط تُطبّق عند ربط الخادم'
-              }
-              icon={<ShieldCheck className="h-4 w-4" />}
-            />
-            <div className="divide-y divide-line">
-              {SEC.map(([t, d, on]) => (
-                <div key={t} className="flex items-center gap-3 py-3">
-                  <span
-                    className={cn(
-                      'flex h-9 w-9 items-center justify-center rounded-xl',
-                      on ? 'bg-ok-bg text-ok' : 'bg-gold-50 text-gold-700',
-                    )}
-                  >
-                    <Lock className="h-4 w-4" />
-                  </span>
-                  <div className="flex-1">
-                    <div className="text-sm font-medium">{t}</div>
-                    <div className="text-xs text-ink-3">{d}</div>
-                  </div>
-                  <Badge tone={on ? 'ok' : 'gold'}>{on ? 'يعمل الآن' : 'مع الخادم'}</Badge>
-                </div>
-              ))}
-            </div>
-          </Card>
+          <Rules />
           <Card>
             <CardHeader title="حالة الحسابات" />
             <div className="grid grid-cols-2 gap-5">
@@ -314,7 +296,7 @@ export default function Settings() {
         </div>
       )}
       {tab === 'company' && <CompanyCard />}
-      {tab === 'data' && <DataCard />}
+      {tab === 'data' && (SERVER ? <ServerData /> : <DataCard />)}
       {add && (
         <Modal
           open
@@ -327,8 +309,8 @@ export default function Settings() {
               <Button
                 variant="primary"
                 disabled={!nu.name.trim() || !/^\S+@\S+\.\S+$/.test(nu.email)}
-                onClick={() => {
-                  const r = act('userAdd', {
+                onClick={async () => {
+                  const r = await act('userAdd', {
                     id: `U-${String(db.users.length + 1).padStart(2, '0')}`,
                     ...nu,
                     status: 'active',

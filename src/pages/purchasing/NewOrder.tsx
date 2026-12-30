@@ -49,8 +49,8 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
   const usd = act2.reduce((a, l) => a + Number(l.qty) * Number(l.priceUsd), 0),
     kg = act2.reduce((a, l) => a + Number(l.qty) * pm.get(l.productId)!.cartonKg, 0),
     cbm = act2.reduce((a, l) => a + Number(l.qty) * pm.get(l.productId)!.cartonCbm, 0);
-  const save = (status: POStatus) => {
-    const r = act('poAdd', {
+  const save = async (status: POStatus) => {
+    const r = await act('poAdd', {
       id: freeId(db.pos, `PO-${TODAY.slice(0, 4)}`, 4),
       supplierId: sup,
       date: TODAY,

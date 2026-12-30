@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { MessageSquarePlus } from 'lucide-react';
 import type { OfferReply, Promotion } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { Badge, Button, DataTable, Drawer, Empty, Section, Select, Stat, type Tone } from '../../components/ui';
 import { CsvButton, ProductCell } from '../../components/common';
 import { offerLabel, offerResults } from '../../lib/offers';
@@ -30,7 +29,7 @@ interface Row {
 export function OfferDrawer({ p, onClose }: { p: Promotion; onClose: () => void }) {
   const db = useDB(),
     act = useAct(),
-    nav = useNavigate(),
+    may = useMay(),
     cm = customerMap(db),
     pm = productMap(db),
     rm = repMap(db),
@@ -91,7 +90,7 @@ export function OfferDrawer({ p, onClose }: { p: Promotion; onClose: () => void 
           ))}
         </div>
       </Section>
-      {p.status === 'active' && (
+      {p.status === 'active' && may('promoReply') && (
         <Section title="تسجيل رد عميل">
           <div className="flex flex-wrap items-center gap-2 rounded-xl bg-canvas p-2.5">
             <Select className="min-w-44 flex-1" aria-label="العميل" value={cid} onChange={e => setCid(e.target.value)}>
@@ -113,8 +112,8 @@ export function OfferDrawer({ p, onClose }: { p: Promotion; onClose: () => void 
               variant="primary"
               icon={<MessageSquarePlus className="h-4 w-4" />}
               disabled={!cid}
-              onClick={() => {
-                if (act('promoReply', { id: p.id, customerId: cid, reply }).ok) setCid('');
+              onClick={async () => {
+                if ((await act('promoReply', { id: p.id, customerId: cid, reply })).ok) setCid('');
               }}
             >
               تسجيل
@@ -129,7 +128,7 @@ export function OfferDrawer({ p, onClose }: { p: Promotion; onClose: () => void 
           pageSize={12}
           dense
           search={x => `${x.name} ${x.rep}`}
-          onRow={x => x.id !== 'C-0001' && nav(`/customers/${x.id}`)}
+          rowTo={x => (x.id === 'C-0001' ? undefined : `/customers/${x.id}`)}
           empty={<Empty title="لا توجد ردود بعد" sub="تظهر هنا مبيعات العرض وردود العملاء التي يسجلها المناديب" />}
           columns={[
             {

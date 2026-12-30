@@ -46,8 +46,8 @@ export function OpeningBalances({ onClose }: { onClose: () => void }) {
           <Button
             variant="primary"
             disabled={rows.some(r => !r.isNew && !r.name.trim())}
-            onClick={() => {
-              const r = act('openBalances', {
+            onClick={async () => {
+              const r = await act('openBalances', {
                 accounts: used
                   .filter(x => x.isNew || x.name !== accountMap(db).get(x.code)!.name)
                   .map(x => ({ code: x.code, name: x.name, parent: '110' })),

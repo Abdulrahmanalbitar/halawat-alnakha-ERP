@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, FileText, PackageCheck } from 'lucide-react';
 import type { Quote, SalesOrder } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
-import { Badge, Button, Card, DataTable, PageHeader, Tabs, type Column, type Tone } from '../../components/ui';
+import { Badge, Button, Card, DataTable, PageHeader, Tabs, type Column, type Tone, PageLink } from '../../components/ui';
 import { ProductCell } from '../../components/common';
 import { customerMap, productMap, repMap, stockByProduct } from '../../lib/selectors';
 import { TODAY, fmtDate, fmtDateShort } from '../../lib/dates';
@@ -49,7 +49,7 @@ export default function Orders() {
       header: '',
       cell: q =>
         q.status === 'sent' ? (
-          <Button size="sm" variant="soft" onClick={() => act('quoteToOrder', { id: q.id })}>
+          <Button op="quoteToOrder" size="sm" variant="soft" onClick={() => act('quoteToOrder', { id: q.id })}>
             تحويل لطلب
           </Button>
         ) : null,
@@ -101,12 +101,13 @@ export default function Orders() {
                             {fmtDateShort(o.deliveryDate)}
                           </span>
                         </div>
-                        <button
-                          onClick={() => nav(`/customers/${o.customerId}`)}
-                          className="mt-1 block text-sm font-semibold hover:underline"
+                        <PageLink
+                          to={`/customers/${o.customerId}`}
+                          className="mt-1 block text-sm font-semibold"
+                          look="hover:underline"
                         >
                           {cm.get(o.customerId)?.name}
-                        </button>
+                        </PageLink>
                         <div className="text-2xs text-ink-3">{rm.get(o.repId)?.name}</div>
                         <div className="mt-2 space-y-1.5 border-t border-line pt-2">
                           {o.lines.map(l => (
@@ -125,6 +126,7 @@ export default function Orders() {
                           <b className="text-sm tabular-nums">{money(val(o.lines))}</b>
                           {c.next ? (
                             <Button
+                              op="orderStatus"
                               size="sm"
                               variant="soft"
                               icon={<ArrowLeft className="h-3.5 w-3.5" />}
@@ -134,12 +136,13 @@ export default function Orders() {
                             </Button>
                           ) : c.k === 'ready' ? (
                             <Button
+                              op="orderInvoice"
                               size="sm"
                               variant="primary"
                               disabled={short.length > 0}
                               icon={<FileText className="h-3.5 w-3.5" />}
-                              onClick={() => {
-                                const r = act('orderInvoice', { id: o.id, time: hhmm() });
+                              onClick={async () => {
+                                const r = await act('orderInvoice', { id: o.id, time: hhmm() });
                                 if (r.ok) nav(`/sales/invoices/${r.ref}`);
                               }}
                             >

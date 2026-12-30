@@ -17,8 +17,13 @@ export const arCustomers = noun('عميل', 'عميلان', 'عملاء', 'عم�
 export const arVisits = noun('زيارة', 'زيارتان', 'زيارات', 'زيارة');
 export const arCartons = noun('كرتونة', 'كرتونتين', 'كراتين', 'كرتونة');
 export const arItems = noun('صنف', 'صنفان', 'أصناف', 'صنفاً');
+/** The same count where it stands alone and no words follow it. */
+export const arItemsAlone = noun('صنف واحد', 'صنفان', 'أصناف', 'صنفاً');
 export const arReps = noun('مندوب', 'مندوبان', 'مناديب', 'مندوباً');
 export const arEmployees = noun('موظف', 'موظفان', 'موظفين', 'موظفاً');
 export const arBatches = noun('دفعة', 'دفعتان', 'دفعات', 'دفعة');
 /** The word beside a count in large print: 1 دفعة، 5 دفعات، 12 دفعة. */
-export const batchWord = (n: number) => (n % 100 >= 3 && n % 100 <= 10 ? 'دفعات' : 'دفعة');
+const word = (one: string, few: string) => (n: number) => (n % 100 >= 3 && n % 100 <= 10 ? few : one);
+export const batchWord = word('دفعة', 'دفعات');
+export const itemWord = word('صنف', 'أصناف');
+export const truckWord = word('شاحنة', 'شاحنات');

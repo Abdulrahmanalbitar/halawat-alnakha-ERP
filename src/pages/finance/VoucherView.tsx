@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Ban, MessageCircle, Printer } from 'lucide-react';
 import { useAct, useDB } from '../../data/store';
-import { Badge, Button, Card, CardHeader, cn, IconButton, KV, PageHeader, LinkButton } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, cn, IconButton, KV, PageHeader, LinkButton, PageLink } from '../../components/ui';
 import { ReasonModal } from '../../components/common';
 import { PaperHead } from '../../components/print/PaperHead';
 import { accountMap } from '../../lib/selectors';
@@ -56,7 +56,7 @@ export default function VoucherView() {
           <>
             <ChequeActions v={v} />
             {!dead && (
-              <Button variant="danger" icon={<Ban className="h-4 w-4" />} onClick={() => setCancel(true)}>
+              <Button op="cancelVoucher" variant="danger" icon={<Ban className="h-4 w-4" />} onClick={() => setCancel(true)}>
                 إلغاء السند
               </Button>
             )}
@@ -68,7 +68,9 @@ export default function VoucherView() {
             >
               واتساب
             </LinkButton>
-            <Button onClick={() => nav(`/finance/vouchers/new?kind=${v.kind}`)}>سند جديد</Button>
+            <Button op="voucher" onClick={() => nav(`/finance/vouchers/new?kind=${v.kind}`)}>
+              سند جديد
+            </Button>
             <Button variant="primary" icon={<Printer className="h-4 w-4" />} onClick={printPage}>
               طباعة
             </Button>
@@ -136,12 +138,13 @@ export default function VoucherView() {
                   return (
                     <tr key={a.docId} className="border-b border-line">
                       <td className="px-3 py-1.5">
-                        <button
-                          className="num font-medium hover:underline"
-                          onClick={() => nav(a.docId.startsWith('INV') ? `/sales/invoices/${a.docId}` : '/finance/payables')}
+                        <PageLink
+                          to={a.docId.startsWith('INV') ? `/sales/invoices/${a.docId}` : '/finance/payables'}
+                          className="num font-medium"
+                          look="hover:underline"
                         >
                           {a.docId}
-                        </button>
+                        </PageLink>
                       </td>
                       <td className="px-3">{fmtDateShort(d?.date)}</td>
                       <td className="px-3 text-left tabular-nums">{money(a.amount)}</td>

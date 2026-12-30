@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { Banknote, Copy, Download, MessageCircle, Printer } from 'lucide-react';
 import type { Batch, BatchStatus, Product } from '../data/types';
 import { ACC } from '../data/engine';
-import { useDB, useStore } from '../data/store';
+import { useDB, useMay, useStore } from '../data/store';
 import { ProductIcon } from './brand';
 import { Badge, Button, Field, LinkButton, Modal, Select, Textarea, type Tone } from './ui';
 import { bankAccounts } from '../lib/accounts';
@@ -61,8 +61,18 @@ export function CsvButton({
   header: string[];
   rows: () => (string | number | undefined | null)[][];
 }) {
+  const save = () => {
+    const list = rows(),
+      // Figures that this person may not see are not numbers, so their column stays out of the file
+      show = header.map((_, i) => !list.some(r => Number.isNaN(r[i])));
+    void downloadCSV(
+      name,
+      header.filter((_, i) => show[i]),
+      list.map(r => r.filter((_, i) => show[i])),
+    );
+  };
   return (
-    <Button className="no-print" icon={<Download className="h-4 w-4" />} onClick={() => downloadCSV(name, header, rows())}>
+    <Button className="no-print" icon={<Download className="h-4 w-4" />} onClick={save}>
       تصدير Excel
     </Button>
   );
@@ -110,8 +120,16 @@ export function Barcode({ code, height = 48, scale = 1.5 }: { code: string; heig
   );
 }
 
+interface Pays {
+  /** What it takes to pay. The others see neither the button nor the balances in its list. */
+  op: string;
+  amount: number;
+  label: string;
+  onPay: (account: string) => void;
+}
 /** Pays one amount from a bank account or the cash box, and does not let it go below zero. */
-export function PayButton({ amount, label, onPay }: { amount: number; label: string; onPay: (account: string) => void }) {
+export const PayButton = ({ op, ...x }: Pays) => (useMay()(op) ? <Pay {...x} /> : null);
+function Pay({ amount, label, onPay }: Omit<Pays, 'op'>) {
   const db = useDB(),
     am = accountMap(db),
     bal = balances(db),

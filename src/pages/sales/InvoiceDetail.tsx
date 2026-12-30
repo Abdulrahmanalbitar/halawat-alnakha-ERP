@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Printer, RefreshCw, RotateCcw, ShieldCheck, Wallet } from 'lucide-react';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import type { Invoice } from '../../data/types';
 import { Badge, Button, Card, CardHeader, Empty, IconButton, KV, PageHeader } from '../../components/ui';
 import { QR } from '../../components/common';
@@ -29,6 +29,7 @@ export default function InvoiceDetail() {
 function InvoicePaper({ i }: { i: Invoice }) {
   const db = useDB(),
     act = useAct(),
+    may = useMay(),
     nav = useNavigate();
   const [ret, setRet] = useState(false);
   const c = customerMap(db).get(i.customerId)!,
@@ -58,15 +59,21 @@ function InvoicePaper({ i }: { i: Invoice }) {
         actions={
           <>
             {(i.zatca.status === 'rejected' || i.zatca.status === 'pending') && (
-              <Button variant="dark" icon={<RefreshCw className="h-4 w-4" />} onClick={() => act('zatcaResubmit', { id: i.id })}>
+              <Button
+                op="zatcaResubmit"
+                variant="dark"
+                icon={<RefreshCw className="h-4 w-4" />}
+                onClick={() => act('zatcaResubmit', { id: i.id })}
+              >
                 إعادة الإرسال لزاتكا
               </Button>
             )}
-            <Button icon={<RotateCcw className="h-4 w-4" />} onClick={() => setRet(true)}>
+            <Button op="creditNote" icon={<RotateCcw className="h-4 w-4" />} onClick={() => setRet(true)}>
               مرتجع
             </Button>
             {out > 0.01 && (
               <Button
+                op="voucher"
                 icon={<Wallet className="h-4 w-4" />}
                 onClick={() => nav(`/finance/vouchers/new?kind=receipt&party=${c.id}&doc=${i.id}`)}
               >
@@ -221,13 +228,15 @@ function InvoicePaper({ i }: { i: Invoice }) {
           </Card>
           <CollectionCard i={i} />
           <EntryCard jeId={i.jeId} />
-          <Card>
-            <CardHeader title="الربحية" />
-            <KV k="التكلفة الواصلة" v={money(i.cost)} />
-            <KV k="الربح" v={money(i.net - i.cost)} />
-            <KV k="الهامش" v={<Badge tone={margin > 0.15 ? 'ok' : 'warn'}>{pct(margin, 1)}</Badge>} />
-            {i.repId && <KV k="المندوب" v={repMap(db).get(i.repId)?.name} />}
-          </Card>
+          {may('cost') && (
+            <Card>
+              <CardHeader title="الربحية" />
+              <KV k="التكلفة الواصلة" v={money(i.cost)} />
+              <KV k="الربح" v={money(i.net - i.cost)} />
+              <KV k="الهامش" v={<Badge tone={margin > 0.15 ? 'ok' : 'warn'}>{pct(margin, 1)}</Badge>} />
+              {i.repId && <KV k="المندوب" v={repMap(db).get(i.repId)?.name} />}
+            </Card>
+          )}
         </div>
       </div>
       {ret && <ReturnModal invoice={i} onClose={() => setRet(false)} />}

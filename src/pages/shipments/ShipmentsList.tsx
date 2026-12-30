@@ -72,12 +72,13 @@ export default function ShipmentsList() {
     },
     {
       key: 'val',
+      op: 'cost',
       header: 'التكلفة الواصلة',
       align: 'end',
       cell: s => money0(lc.get(s.id)!.total),
       sort: s => lc.get(s.id)!.total,
     },
-    { key: 'up', header: 'نسبة المصاريف', align: 'end', cell: s => `+${pct(lc.get(s.id)!.uplift)}` },
+    { key: 'up', op: 'cost', header: 'نسبة المصاريف', align: 'end', cell: s => `+${pct(lc.get(s.id)!.uplift)}` },
   ];
   return (
     <div>
@@ -96,7 +97,7 @@ export default function ShipmentsList() {
                 { value: 'delivered', label: 'مستلمة' },
               ]}
             />
-            <Button variant="primary" onClick={() => nav('/shipments/new')} icon={<Plus className="h-4 w-4" />}>
+            <Button op="shipmentSave" variant="primary" onClick={() => nav('/shipments/new')} icon={<Plus className="h-4 w-4" />}>
               شحنة جديدة
             </Button>
           </>
@@ -111,6 +112,7 @@ export default function ShipmentsList() {
           value={num(db.shipments.filter(s => s.status !== 'delivered').reduce((a, s) => a + s.cartons, 0))}
         />
         <Stat
+          op="cost"
           label="قيمة البضاعة في الطريق"
           value={compact(db.shipments.filter(s => s.status !== 'delivered').reduce((a, s) => a + lc.get(s.id)!.total, 0))}
           unit="ر.س"
@@ -120,7 +122,7 @@ export default function ShipmentsList() {
         rows={rows}
         columns={cols}
         rowKey={s => s.id}
-        onRow={s => nav(`/shipments/${s.id}`)}
+        rowTo={s => `/shipments/${s.id}`}
         search={s => `${s.id} ${s.origin} ${truckOf(s).driver} ${s.truckSa.driver} ${s.declarationNo ?? ''}`}
         searchPlaceholder="رقم الشحنة أو السائق..."
         empty={
@@ -128,7 +130,12 @@ export default function ShipmentsList() {
             title="لا توجد شحنات"
             sub="يظهر هنا سجل كل شحنة من المصنع في سوريا حتى الاستلام في المستودع مع تكلفتها الواصلة"
             action={
-              <Button variant="primary" onClick={() => nav('/shipments/new')} icon={<Plus className="h-4 w-4" />}>
+              <Button
+                op="shipmentSave"
+                variant="primary"
+                onClick={() => nav('/shipments/new')}
+                icon={<Plus className="h-4 w-4" />}
+              >
                 أول شحنة
               </Button>
             }

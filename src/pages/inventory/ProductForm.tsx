@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { Product, ProductIcon as Icon } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { Badge, Button, Field, Input, Modal, NumberInput, Select } from '../../components/ui';
 import { ProductIcon } from '../../components/brand';
+import { roleOf, setsPrices } from '../../lib/access';
 import { LOOKS, blankProduct, guessIcon, nextProductId } from '../../lib/products';
 import { productCosts } from '../../lib/stock';
 import { pct } from '../../lib/format';
@@ -22,11 +23,13 @@ export function ProductForm({
   onSaved?: (id: string) => void;
 }) {
   const db = useDB(),
-    act = useAct();
+    act = useAct(),
+    costly = useMay()('cost'),
+    pricing = setsPrices(roleOf(db), !product);
   const [p, setP] = useState<Product>(() =>
       product ? { ...product } : { ...blankProduct(), id: nextProductId(db), supplierId: db.suppliers[0]?.id ?? '' },
     ),
-    [cost, setCost] = useState<number | ''>(product?.cost ?? ''),
+    [cost, setCost] = useState<number | ''>((costly && product?.cost) || ''),
     [icon, setIcon] = useState(!!product);
   const known = product ? productCosts(db).get(product.id)! : 0,
     base = known && !product?.cost ? known : Number(cost),
@@ -46,7 +49,7 @@ export function ProductForm({
     number = (k: NumKey) => ({ value: p[k] || ('' as const), onValue: (v: number | '') => set({ [k]: v || 0 }) });
   const margin = (price: number) =>
     base && price ? <Badge tone={1 - base / price < 0.12 ? 'bad' : 'ok'}>{pct(1 - base / price)}</Badge> : undefined;
-  const save = () => {
+  const save = async () => {
     const x: Product = {
       ...p,
       id: p.id.trim(),
@@ -55,7 +58,7 @@ export function ProductForm({
       priceRetail: p.priceRetail || p.priceWholesale,
       cost: Number(cost) || undefined,
     };
-    if (act('productSave', { product: x }).ok) {
+    if ((await act('productSave', { product: x })).ok) {
       onSaved?.(x.id);
       onClose();
     }
@@ -128,24 +131,32 @@ export function ProductForm({
         <Field label="مدة الصلاحية (أشهر)" className="col-span-2">
           <NumberInput {...number('shelfLifeMonths')} />
         </Field>
-        <div className="col-span-2 grid grid-cols-2 gap-3 rounded-xl bg-canvas p-3 sm:col-span-6 sm:grid-cols-4">
-          <Field
-            label="تكلفة الكرتونة (ر.س)"
-            hint={known && !product?.cost ? `متوسط المخزون ${known.toFixed(2)}` : 'واصلة للمستودع'}
-          >
-            <NumberInput value={cost} onValue={setCost} />
-          </Field>
-          <Field label="سعر الهايبر والجملة" hint={margin(p.priceKey)}>
-            <NumberInput {...number('priceKey')} />
-          </Field>
-          <Field label="سعر الجملة" hint={margin(p.priceWholesale)}>
-            <NumberInput {...number('priceWholesale')} />
-          </Field>
-          <Field label="سعر التجزئة" hint={margin(p.priceRetail)}>
-            <NumberInput {...number('priceRetail')} />
-          </Field>
-          <div className="col-span-2 text-2xs text-ink-3 sm:col-span-4">الأسعار قبل الضريبة، وتُضاف 15% في الفاتورة</div>
-        </div>
+        {(costly || pricing) && (
+          <div className="col-span-2 flex flex-wrap gap-3 rounded-xl bg-canvas p-3 sm:col-span-6">
+            {costly && (
+              <Field
+                className="min-w-32 flex-1"
+                label="تكلفة الكرتونة (ر.س)"
+                hint={known && !product?.cost ? `متوسط المخزون ${known.toFixed(2)}` : 'واصلة للمستودع'}
+              >
+                <NumberInput value={cost} onValue={setCost} />
+              </Field>
+            )}
+            {pricing &&
+              (
+                [
+                  ['priceKey', 'سعر الهايبر والجملة'],
+                  ['priceWholesale', 'سعر الجملة'],
+                  ['priceRetail', 'سعر التجزئة'],
+                ] as const
+              ).map(([k, label]) => (
+                <Field key={k} className="min-w-32 flex-1" label={label} hint={margin(p[k])}>
+                  <NumberInput {...number(k)} />
+                </Field>
+              ))}
+            {pricing && <div className="w-full text-2xs text-ink-3">الأسعار قبل الضريبة، وتُضاف 15% في الفاتورة</div>}
+          </div>
+        )}
         <Field label="المورد" className="col-span-2 sm:col-span-3">
           <Select value={p.supplierId} onChange={e => set({ supplierId: e.target.value })}>
             <option value="">غير محدد</option>
@@ -173,9 +184,11 @@ export function ProductForm({
             <Field label="العلامة التجارية">
               <Input {...text('brand')} />
             </Field>
-            <Field label="سعر المصنع (دولار)">
-              <NumberInput {...number('costUsd')} />
-            </Field>
+            {costly && (
+              <Field label="سعر المصنع (دولار)">
+                <NumberInput {...number('costUsd')} />
+              </Field>
+            )}
             <Field label="تسجيل الغذاء والدواء">
               <Input dir="ltr" {...text('sfdaReg')} />
             </Field>

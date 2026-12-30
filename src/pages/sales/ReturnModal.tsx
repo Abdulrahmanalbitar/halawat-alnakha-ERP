@@ -52,8 +52,8 @@ export function ReturnModal({ invoice, onClose }: { invoice: Invoice; onClose: (
           <Button
             variant="primary"
             disabled={!t.total || bad}
-            onClick={() => {
-              const r = act('creditNote', {
+            onClick={async () => {
+              const r = await act('creditNote', {
                 date: TODAY,
                 invoiceId: invoice.id,
                 lines: sel.filter(x => x.q > 0).map(x => ({ batchId: x.l.batchId, qty: x.q })),

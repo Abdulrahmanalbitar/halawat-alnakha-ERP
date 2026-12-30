@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ClipboardCheck, Plus, ScanBarcode } from 'lucide-react';
 import type { Stocktake } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import {
   Badge,
   Button,
@@ -31,7 +31,13 @@ export default function StocktakePage() {
     st = counts.find(s => s.id === pick) ?? counts.find(s => s.status !== 'posted') ?? counts[counts.length - 1],
     goods = db.batches.some(b => b.qty > 0),
     add = (
-      <Button variant="primary" icon={<Plus className="h-4 w-4" />} disabled={!goods} onClick={() => setStart(true)}>
+      <Button
+        op="stockStart"
+        variant="primary"
+        icon={<Plus className="h-4 w-4" />}
+        disabled={!goods}
+        onClick={() => setStart(true)}
+      >
         جرد جديد
       </Button>
     );
@@ -86,8 +92,8 @@ export default function StocktakePage() {
       {start && (
         <StartModal
           onClose={() => setStart(false)}
-          onStart={zone => {
-            const r = act('stockStart', { zone });
+          onStart={async zone => {
+            const r = await act('stockStart', { zone });
             if (!r.ok) return;
             setStart(false);
             setId(r.ref!);
@@ -128,6 +134,7 @@ function StartModal({ onClose, onStart }: { onClose: () => void; onStart: (zone:
 /** The counting sheet: what the system expects on each shelf against what was counted. */
 function Sheet({ st }: { st: Stocktake }) {
   const db = useDB(),
+    may = useMay(),
     act = useAct(),
     bm = batchMap(db),
     pm = productMap(db),
@@ -135,7 +142,8 @@ function Sheet({ st }: { st: Stocktake }) {
   const done = st.lines.filter(l => l.counted !== undefined),
     diffs = done.filter(l => l.counted !== l.system),
     val = diffs.reduce((s, l) => s + (l.counted! - l.system) * bm.get(l.batchId)!.unitCost, 0),
-    editable = st.status !== 'posted';
+    editable = st.status !== 'posted',
+    counts = editable && may('stockCount');
   return (
     <>
       <Card>
@@ -146,8 +154,11 @@ function Sheet({ st }: { st: Stocktake }) {
           actions={
             editable && (
               <>
-                <Button onClick={() => setDrop(true)}>إلغاء الجرد</Button>
+                <Button op="stockCancel" onClick={() => setDrop(true)}>
+                  إلغاء الجرد
+                </Button>
                 <Button
+                  op="stockPost"
                   variant="primary"
                   disabled={done.length < st.lines.length}
                   onClick={() => act('stockPost', { id: st.id })}
@@ -165,6 +176,7 @@ function Sheet({ st }: { st: Stocktake }) {
           </div>
           <Stat label="دفعات فيها فرق" value={diffs.length} />
           <Stat
+            op="cost"
             label="قيمة الفرق"
             value={
               <span className={val < 0 ? 'text-bad' : ''} dir="ltr">
@@ -206,15 +218,17 @@ function Sheet({ st }: { st: Stocktake }) {
               header: 'العدد الفعلي',
               width: 130,
               cell: l =>
-                editable ? (
+                counts ? (
                   <NumberInput
                     className="!h-8"
                     value={l.counted ?? ''}
                     placeholder="—"
                     onValue={n => n !== '' && n >= 0 && act('stockCount', { id: st.id, batchId: l.batchId, counted: n })}
                   />
+                ) : l.counted === undefined ? (
+                  '—'
                 ) : (
-                  num(l.counted ?? 0)
+                  num(l.counted)
                 ),
             },
             {
@@ -237,6 +251,7 @@ function Sheet({ st }: { st: Stocktake }) {
             },
             {
               key: 'v',
+              op: 'cost',
               header: 'قيمة الفرق',
               align: 'end',
               cell: l =>
@@ -263,7 +278,7 @@ function Sheet({ st }: { st: Stocktake }) {
           footer={
             <>
               <Button onClick={() => setDrop(false)}>رجوع</Button>
-              <Button variant="danger" onClick={() => act('stockCancel', { id: st.id }).ok && setDrop(false)}>
+              <Button variant="danger" onClick={async () => (await act('stockCancel', { id: st.id })).ok && setDrop(false)}>
                 إلغاء الجرد
               </Button>
             </>

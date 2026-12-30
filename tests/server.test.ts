@@ -1,0 +1,449 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Books, ChangedFigures } from '../server/books';
+import { codeAt, stepAt, stepOf, weak } from '../server/secrets';
+import { Store } from '../server/store';
+import { START, expectHealthy } from './helpers';
+import { BOSS, hired, listen, office, opened, type Office } from './office';
+import type { DB } from '../src/data/types';
+import { apply, fromServer, type Change } from '../src/data/mirror';
+import { OPS } from '../src/lib/access';
+import month from './released/2026-12-30.json';
+
+let open: Office[] = [];
+const start = async (set?: Parameters<typeof office>[0]) => {
+  const o = await office(set);
+  open.push(o);
+  return o;
+};
+afterEach(async () => {
+  vi.useRealTimers();
+  for (const o of open) await o.close();
+  open = [];
+});
+const sale = (qty: number, x: object = {}) => ({
+  date: '2027-01-01',
+  time: '00:00',
+  customerId: 'C-0002',
+  repId: 'R-01',
+  channel: 'warehouse',
+  payment: 'credit',
+  items: [{ productId: 'P-1', qty, price: 90 }],
+  ...x,
+});
+/** The dates of the made-up company fit January 2027. */
+const january = (at = '2027-01-14T10:30:00+03:00') => vi.useFakeTimers({ toFake: ['Date'], now: new Date(at) });
+
+describe('the door', () => {
+  it('asks a stranger for the code of the first set-up, and nobody after it', async () => {
+    const o = await start(),
+      far = o.device('stranger', { host: '192.168.1.9:8080', origin: 'http://192.168.1.9:8080' });
+    expect((await far.get('/api/session')).body).toMatchObject({ need: 'setup', here: false });
+    expect((await far.post('/api/setup', BOSS)).status).toBe(403);
+    expect((await far.post('/api/setup', { ...BOSS, code: o.door.setupCode, password: '12345678' })).body.error).toMatch(
+      /10 أحرف/,
+    );
+    expect((await far.post('/api/setup', { ...BOSS, code: o.door.setupCode })).status).toBe(200);
+    expect((await far.get('/api/session')).body).toMatchObject({ need: 'books', me: { login: 'boss', role: 'admin' } });
+    expect((await o.device().post('/api/setup', { ...BOSS, login: 'second' })).status).toBe(409);
+  });
+  it('gives a new person a password that only opens the page for choosing his own', async () => {
+    const o = await start(),
+      boss = await opened(o, START),
+      { password } = (await boss.post('/api/people', { name: 'محاسب', login: 'Acc', role: 'accountant' })).body,
+      d = o.device('phone');
+    expect((await d.post('/api/login', { login: 'acc', password: 'wrong password' })).status).toBe(401);
+    expect((await d.post('/api/login', { login: ' ACC ', password })).status).toBe(200);
+    expect((await d.get('/api/session')).body.need).toBe('password');
+    expect((await d.get('/api/state')).status).toBe(403);
+    expect((await d.act('journal', {})).error).toMatch(/أكمل/);
+    expect((await d.post('/api/me/password', { old: password, password: 'محاسب محاسب' })).status).toBe(400);
+    expect((await d.post('/api/me/password', { old: password, password: 'نافذة خضراء سريعة' })).status).toBe(200);
+    expect((await d.get('/api/state')).body.books.company.name).toBeTruthy();
+    // The books and the list of people never carry a password
+    expect(JSON.stringify((await boss.get('/api/people')).body)).not.toMatch(/scrypt|pass"/);
+  });
+  it('closes an account after five wrong passwords, but not for the devices its owner already uses', async () => {
+    const o = await start(),
+      boss = await opened(o, START),
+      own = await hired(o, boss, 'sara', 'accountant'),
+      right = { login: 'sara', password: 'كلمة سر sara طويلة' },
+      thief = o.device('thief');
+    await own.post('/api/logout');
+    const tries = await Promise.all(
+      Array.from({ length: 8 }, () => thief.post('/api/login', { login: 'sara', password: 'x'.repeat(12) })),
+    );
+    expect(tries.map(r => r.status).sort()).toEqual([401, 401, 401, 401, 401, 429, 429, 429]);
+    expect((await thief.post('/api/login', right)).status).toBe(429);
+    expect((await own.post('/api/login', right)).status).toBe(200);
+    expect((await boss.get('/api/people')).body.find((p: any) => p.login === 'sara').locked).toBe(true);
+    const { events } = (await boss.get('/api/security')).body;
+    expect(events.map((e: any) => e.kind)).toEqual(expect.arrayContaining(['fail', 'lock', 'in', 'password', 'person']));
+    // A name that does not exist is treated the same way
+    const nobody = await thief.post('/api/login', { login: 'nobody', password: 'x'.repeat(12) });
+    expect([nobody.status, nobody.body.error]).toEqual([401, 'اسم المستخدم أو كلمة السر غير صحيحة']);
+    // A quarter of an hour later the door is open again
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 16 * 60000 });
+    expect((await thief.post('/api/login', right)).status).toBe(200);
+  });
+  it('closes to one address after forty wrong tries, whatever the names, and never for right ones', async () => {
+    const o = await start(),
+      boss = await opened(o, START),
+      right = () => boss.post('/api/login', { login: BOSS.login, password: BOSS.password }),
+      wrong = (login: string) => boss.post('/api/login', { login, password: 'x'.repeat(12) });
+    const wrongs = async (n: number, from: number) =>
+      (await Promise.all(Array.from({ length: n }, (_, i) => wrong(`name${from + i}`)))).filter(r => r.status === 401).length;
+    expect(await wrongs(36, 0)).toBe(36);
+    for (let i = 0; i < 2; i++) {
+      const four = await Promise.all([right(), right(), right(), right()]);
+      expect(four.map(r => r.status)).toEqual([200, 200, 200, 200]);
+    }
+    expect(await wrongs(9, 36)).toBe(4);
+    expect((await right()).status).toBe(429);
+  }, 20000);
+  it('asks for the code of the phone once it is set, takes each code once, and has spare ones', async () => {
+    const o = await start(),
+      boss = await opened(o, START),
+      { key, uri } = (await boss.post('/api/me/code/start')).body,
+      code = (d = 0) => codeAt(key, stepAt(Date.now()) + d);
+    expect(uri).toContain(`secret=${key}`);
+    expect((await boss.post('/api/me/code/confirm', { code: '000000' })).status).toBe(400);
+    const { spare } = (await boss.post('/api/me/code/confirm', { code: code() })).body,
+      d = o.device('new phone'),
+      { login, password } = BOSS;
+    const first = await d.post('/api/login', { login, password });
+    expect([first.status, first.body.need]).toEqual([401, 'code']);
+    expect((await d.post('/api/login', { login, password, code: code() })).status).toBe(401); // used at the set-up
+    expect((await d.post('/api/login', { login, password, code: code(1) })).status).toBe(200);
+    expect((await o.device().post('/api/login', { login, password, code: spare[2] })).status).toBe(200);
+    expect((await o.device().post('/api/login', { login, password, code: spare[2] })).status).toBe(401);
+    expect((await boss.post('/api/me/code/off', { password: 'not this one' })).status).toBe(401);
+    expect((await boss.post('/api/me/code/off', { password })).status).toBe(200);
+    expect((await o.device().post('/api/login', { login, password })).status).toBe(200);
+  });
+  it('makes those who approve money set the code when the manager asks for it', async () => {
+    const o = await start(),
+      boss = await opened(o, START),
+      money = await hired(o, boss, 'cfo', 'finance_manager'),
+      store = await hired(o, boss, 'store', 'warehouse');
+    await boss.post('/api/security/code-forced', { on: true });
+    expect((await money.get('/api/session')).body.need).toBe('code');
+    expect((await money.get('/api/state')).status).toBe(403);
+    expect((await store.get('/api/state')).status).toBe(200);
+    const { key } = (await money.post('/api/me/code/start')).body;
+    await money.post('/api/me/code/confirm', { code: codeAt(key, stepAt(Date.now())) });
+    expect((await money.get('/api/state')).status).toBe(200);
+  });
+  it('lets a person go at once when he is stopped, and always keeps a manager', async () => {
+    const o = await start(),
+      boss = await opened(o, START),
+      d = await hired(o, boss, 'omar', 'accountant'),
+      id = (await d.get('/api/session')).body.me.id;
+    expect((await boss.post('/api/people/change', { id, active: false })).status).toBe(200);
+    expect((await d.get('/api/state')).status).toBe(401);
+    expect((await d.post('/api/login', { login: 'omar', password: 'كلمة سر omar طويلة' })).status).toBe(401);
+    expect((await boss.post('/api/people/change', { id: 'U-01', active: false })).status).toBe(409);
+    expect((await boss.post('/api/people/change', { id: 'U-01', role: 'auditor' })).status).toBe(409);
+    expect((await boss.post('/api/people/change', { id, role: 'no such role' })).status).toBe(400);
+  });
+  it('ends a session after half a day without work, and the other devices when the password changes', async () => {
+    const o = await start(),
+      boss = await opened(o, START),
+      kept = o.device('kept');
+    await kept.post('/api/login', { ...BOSS, stay: true });
+    const other = o.device('other');
+    await other.post('/api/login', BOSS);
+    expect((await boss.get('/api/me/devices')).body).toHaveLength(3);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 13 * 3600000 });
+    expect((await other.get('/api/state')).status).toBe(401);
+    expect((await kept.get('/api/state')).status).toBe(200);
+    await kept.post('/api/login', { ...BOSS, stay: true });
+    const third = o.device('third');
+    await third.post('/api/login', BOSS);
+    await third.post('/api/me/password', { old: BOSS.password, password: 'مفتاح بحر مدرسة' });
+    expect([(await third.get('/api/state')).status, (await kept.get('/api/state')).status]).toEqual([200, 401]);
+  });
+  it('knows the codes of RFC 6238 and passwords that are easy to guess', () => {
+    const key = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+    expect([59, 1111111109, 1234567890, 2000000000].map(s => codeAt(key, Math.floor(s / 30)))).toEqual([
+      '287082',
+      '081804',
+      '005924',
+      '279037',
+    ]);
+    expect(stepOf(key, '081804', 0, 1111111109000)).toBe(37037036);
+    expect(stepOf(key, '081804', 37037036, 1111111109000)).toBeUndefined();
+    for (const p of ['short', 'aaaaaaaaaaaa', 'password123456', 'boss123456', 'halawat2026!'])
+      expect(weak(p, 'boss'), p).toBeTruthy();
+    for (const p of ['قمر برتقال شباك', 'correct horse battery', 'k7mp-x2hd-9rtv']) expect(weak(p, 'boss'), p).toBeUndefined();
+  });
+});
+
+describe('the books', () => {
+  it('gives two people who sell at the same moment two invoices, in their own names', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      sara = await hired(o, boss, 'sara', 'sales_manager', 'سارة'),
+      before = o.books.v,
+      [a, b] = await Promise.all([boss.act('invoice', sale(3)), sara.act('invoice', sale(4))]);
+    expect([a.ref, b.ref].sort()).toEqual([...new Set([a.ref, b.ref])].sort());
+    expect([a.v, b.v].sort()).toEqual([before + 1, before + 2]);
+    const inv = o.books.db.invoices.find(i => i.id === b.ref)!;
+    expect([inv.date, inv.time]).toEqual(['2027-01-14', '10:30']); // the server's own clock
+    expect(o.books.db.audit.find(x => x.ref === b.ref)).toMatchObject({ user: 'سارة', ip: '127.0.0.1' });
+    // The stock runs out for one of them, and nothing of his entry stays
+    const [c, d] = await Promise.all([boss.act('invoice', sale(60)), sara.act('invoice', sale(60))]);
+    expect([c.ok, d.ok]).toEqual([true, false]);
+    expect(d.error).toMatch(/[\u0600-\u06ff]/);
+    expectHealthy(o.books.db);
+  });
+  it('gives a record another number when someone else has just taken it', async () => {
+    const o = await start(),
+      boss = await opened(o, START),
+      c = (name: string) => ({ ...START.customers[0], id: 'C-0004', name, creditLimit: 0 });
+    expect((await boss.act('customerAdd', c('الأول'))).ref).toBe('C-0004');
+    expect((await boss.act('customerAdd', c('الثاني'))).ref).toBe('C-0005');
+    expect(o.books.db.customers.map(x => x.name)).toEqual(expect.arrayContaining(['الأول', 'الثاني']));
+  });
+  it('records an entry once, however often it is sent', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      id = 'the-same-entry-0001',
+      a = await boss.act('invoice', sale(3), { id }),
+      b = await boss.act('invoice', sale(3), { id });
+    expect(b).toMatchObject({ ok: true, ref: a.ref, v: a.v });
+    expect(o.books.db.invoices.filter(i => !i.opening)).toHaveLength(1);
+  });
+  it('refuses what a role may not do, and data that is not plain', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      store = await hired(o, boss, 'store', 'warehouse');
+    for (const t of ['invoice', 'journal', 'rolePerm', 'companySave', 'no such entry', '__proto__', 'constructor'])
+      expect(await store.act(t, {}), t).toMatchObject({ ok: false, error: 'ليست لديك صلاحية لهذه العملية' });
+    const v = o.books.v;
+    expect((await boss.act('customerSave', JSON.parse('{"id":"C-0002","patch":{"__proto__":{"x":1}}}'))).ok).toBe(false);
+    expect((await boss.act('stockPost', { id: 'ST-1' })).error).toMatch(/تعذر/); // a fault inside is not shown
+    expect((await boss.act('companyStart', START)).ok).toBe(false);
+    expect(o.books.v).toBe(v);
+    expect((await boss.get('/api/security')).body.events.filter((e: any) => e.kind === 'refused')).toHaveLength(7);
+  });
+  it('is the same after a restart, and says so when somebody changed the file by hand', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START);
+    await boss.act('invoice', sale(3));
+    await boss.act('voucher', {
+      kind: 'receipt',
+      date: '2027-01-14',
+      partyType: 'customer',
+      partyId: 'C-0002',
+      partyName: 'عميل',
+      method: 'cash',
+      cashAccount: '1101',
+      amount: 100,
+      memo: '',
+    });
+    const was = JSON.stringify(o.books.db);
+    o.books.mark();
+    await o.close();
+    open = [];
+    const again = await start({ data: o.data });
+    expect(JSON.stringify(again.books.db) === was).toBe(true);
+    expect((await boss.get('/api/session').catch(() => null)) ?? 'gone').toBe('gone'); // the old address is closed
+    await again.close();
+    open = [];
+
+    // Someone opens the file with another program
+    const sql = new DatabaseSync(join(o.data, 'company.db'));
+    expect(() => sql.exec('UPDATE ops SET p = replace(p, \'"qty":3\', \'"qty":2\')')).toThrow(/never changed/);
+    expect(() => sql.exec('DELETE FROM ops')).toThrow(/never changed/);
+    sql.exec("DROP TRIGGER ops_same; UPDATE ops SET p = replace(p, '\"qty\":3', '\"qty\":2') WHERE t = 'invoice'");
+    sql.close();
+    const store = new Store(join(o.data, 'company.db'));
+    store.load();
+    expect(store.broken).toBe(2);
+    // The figures are not the ones the company closed with either
+    expect(() => new Books(store)).toThrow(ChangedFigures);
+    store.close();
+  });
+  it('keeps a copy for each day, opens from a backup file, and starts anew without losing the old books', async () => {
+    january('2027-01-14T01:00:00+03:00');
+    const o = await start(),
+      boss = await opened(o, START),
+      copies = () => readdirSync(join(o.data, 'backups')).sort();
+    o.keeper.tick();
+    expect(copies()).toEqual(['2027-01-13.db']);
+    vi.setSystemTime(new Date('2027-01-14T03:00:00+03:00'));
+    o.keeper.tick();
+    o.keeper.tick();
+    expect(copies()).toEqual(['2027-01-13.db', '2027-01-14.db']);
+    for (let d = 15; d <= 31; d++) {
+      vi.setSystemTime(new Date(`2027-01-${d}T03:00:00+03:00`));
+      o.keeper.tick();
+    }
+    for (let d = 1; d <= 28; d++) {
+      vi.setSystemTime(new Date(`2027-02-${String(d).padStart(2, '0')}T03:00:00+03:00`));
+      o.keeper.tick();
+    }
+    expect(copies()).toHaveLength(31); // thirty days, and the first of January's
+    expect(copies()[0]).toBe('2027-01-13.db');
+
+    await boss.post('/api/login', BOSS);
+    const file = (await boss.get('/api/backup')).body;
+    expect(file.ops[0]).toMatchObject({ t: 'companyStart', by: { id: 'U-01', name: BOSS.name } });
+    expect((await boss.post('/api/restore', file)).body.ok).toBe(false); // there are books already
+    expect((await boss.post('/api/restart', { password: 'wrong' })).status).toBe(401);
+    const { file: old } = (await boss.post('/api/restart', { password: BOSS.password })).body;
+    expect(existsSync(join(o.data, 'backups', old))).toBe(true);
+    expect((await boss.get('/api/session')).body.need).toBe('books');
+    expect(
+      (await boss.post('/api/restore', { ...file, ops: [...file.ops, { t: 'nonsense', at: '2027-01-14T10:00', p: {} }] })).body
+        .ok,
+    ).toBe(false);
+    expect(o.books.v).toBe(0);
+    expect((await boss.post('/api/restore', file)).body).toMatchObject({ ok: true, v: file.ops.length });
+    expect(JSON.stringify((await boss.get('/api/backup')).body.ops)).toBe(JSON.stringify(file.ops));
+  });
+});
+
+describe('what each person sees', () => {
+  it('follows the books live, and catches up after a while away', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      sara = await hired(o, boss, 'sara', 'sales_manager'),
+      { v, books } = (await sara.get('/api/state')).body,
+      line = await listen(sara, v);
+    let screen = books as DB;
+    await boss.act('invoice', sale(3));
+    await boss.act('journal', {
+      date: '2027-01-14',
+      memo: 'رسوم',
+      lines: [
+        { account: '5270', debit: 25, credit: 0 },
+        { account: '1101', debit: 0, credit: 25 },
+      ],
+    });
+    for (const [, c] of await line.next(2)) screen = apply(screen, c);
+    const now = (await sara.get('/api/state')).body;
+    expect(screen).toEqual(now.books);
+    expect(now.v).toBe(v + 2);
+    line.close();
+    // The phone was in a pocket for a while
+    await boss.act('invoice', sale(1));
+    const back = await listen(sara, v + 2),
+      [[n, c]] = await back.next(1);
+    expect(n).toBe(v + 3);
+    expect(apply(screen, c)).toEqual((await sara.get('/api/state')).body.books);
+    // The answer to one's own entry carries everything since the last one the screen had
+    const { steps } = await sara.act('invoice', sale(2), { v });
+    expect(steps.map((s: [number]) => s[0])).toEqual([v + 1, v + 2, v + 3, v + 4]);
+    expect(steps.reduce((x: DB, s: [number, Change[]]) => apply(x, s[1]), books)).toEqual(
+      (await sara.get('/api/state')).body.books,
+    );
+    // Too far behind: fetch the books again. The same when the person's rights change
+    await expect((await listen(sara, 0)).ended).resolves.toContain('event: again');
+    const id = (await sara.get('/api/session')).body.me.id;
+    await boss.post('/api/people/change', { id, role: 'warehouse' });
+    await expect(back.ended).resolves.toContain('event: again');
+  });
+  it('is only what his work needs', async () => {
+    const o = await start(),
+      boss = await opened(o, START);
+    // The whole released month, so that every kind of record is there
+    expect((await boss.post('/api/restart', { password: BOSS.password })).status).toBe(200);
+    expect(
+      (await boss.post('/api/restore', { app: 'halawat-alnakha-erp', version: 1, savedAt: '', ops: month.log })).body.ok,
+    ).toBe(true);
+    const all = o.books.db;
+    // Figures that nobody else's figures look like
+    all.products[0].cost = 41.1237;
+    all.batches[0].unitCost = 42.1237;
+    all.employees[0].basic = 43.1237;
+    all.employees[0].iban = 'SA441237';
+    all.payroll[0].lines[0].net = 45.1237;
+    all.customers[1].creditLimit = 46.1237;
+    all.invoices[1].total = 47.1237;
+    all.invoices[1].cost = 48.1237;
+    all.bills[0].amount = 49.1237;
+    all.journal.flatMap(j => j.lines).find(l => l.account === '1101')!.debit = 51.1237; // the cash box
+    all.shipments[0].costs[0].amount = 52.1237;
+    all.audit[0].detail = '53.1237';
+    const secret: Record<string, RegExp> = {
+        cost: /4[128]\.1237|52\.1237/,
+        bills: /49\.1237/,
+        money: /4[67]\.1237/,
+        pay: /43\.1237|SA441237|45\.1237/,
+        books: /51\.1237/,
+        log: /53\.1237/,
+      },
+      sees: Record<string, string[]> = {
+        finance_manager: ['cost', 'bills', 'money', 'pay', 'books'],
+        accountant: ['cost', 'bills', 'money', 'books'],
+        purchasing: ['cost', 'bills'],
+        warehouse: [],
+        sales_manager: ['money'],
+        rep: ['money'],
+        quality: [],
+        auditor: ['cost', 'bills', 'money', 'books'],
+        admin: Object.keys(secret),
+      };
+    for (const [role, list] of Object.entries(sees)) {
+      const text = o.books.state(role);
+      expect(
+        Object.keys(secret).filter(k => secret[k].test(text)),
+        role,
+      ).toEqual(list);
+    }
+    // A role with no permission at all gets the names of the company and nothing else
+    all.roles.push({ id: 'nobody', name: 'لا أحد', desc: '', perms: {} });
+    const { books } = JSON.parse(o.books.state('nobody'));
+    const filled = Object.entries(books).filter(([, x]) => Array.isArray(x) && x.length);
+    expect(filled.map(([k]) => k).sort()).toEqual(['hidden', 'roles', 'warehouses']);
+    // What is hidden arrives as "not a number"
+    const seen = fromServer(o.books.state('quality'), true) as { books: DB };
+    expect(seen.books.batches[0].unitCost).toBeNaN();
+    expect(seen.books.batches[0].qty).toBe(all.batches[0].qty);
+  });
+  it('has a rule for every kind of entry', () => {
+    const kinds = new Set(month.log.map(x => x.t));
+    expect([...kinds].filter(t => !OPS.includes(t))).toEqual([]);
+  });
+});
+
+describe('requests', () => {
+  it('come from our own page and are of a sensible size', async () => {
+    const o = await start(),
+      boss = await opened(o, START),
+      login = (more: Record<string, string>, body: unknown = BOSS) => o.device().post('/api/login', body, more);
+    expect((await login({ origin: 'https://elsewhere.example' })).status).toBe(403);
+    expect((await login({ 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect((await login({ 'content-type': 'text/plain' })).status).toBe(403);
+    expect((await login({}, '[1]')).status).toBe(400);
+    expect((await login({}, { ...BOSS, x: 'x'.repeat(30000) })).status).toBe(413);
+    expect((await boss.act('journal', 'x', { id: 'short' })).error).toBe('طلب غير مفهوم');
+    expect((await o.device().get('/api/state')).status).toBe(401);
+    expect((await boss.get('/api/nothing')).status).toBe(404);
+  });
+  it('get the screens with rules for the browser, and no other file of the machine', async () => {
+    const o = await start({ site: 'https://erp.example.com' }),
+      page = await o.device().get('/', { 'accept-encoding': 'identity' });
+    expect(page.body).toMatch(/<meta name="hn-server" content="\w{12}" \/>/);
+    expect(page.headers['content-security-policy']).toMatch(/script-src 'self' 'sha256-[^']+'; /);
+    expect(page.headers['strict-transport-security']).toBeTruthy();
+    expect((await o.device().get('/assets/main-1.js')).headers['cache-control']).toContain('immutable');
+    for (const path of ['/../company.db', '/%2e%2e/company.db', '/company.db', '/data/company.db', '//etc/passwd'])
+      expect((await o.device().get(path)).status, path).toBe(404);
+    // Behind a certificate the cookies are for that address alone, and the first set-up always asks for the code
+    const d = o.device('far', { origin: 'https://erp.example.com', 'x-forwarded-for': '6.6.6.6, 203.0.113.7' });
+    expect((await d.get('/api/session')).body.here).toBe(false);
+    const r = await d.post('/api/setup', { ...BOSS, code: o.door.setupCode });
+    expect(r.headers['set-cookie']![0]).toMatch(/^__Host-hn=.+; Path=\/; HttpOnly; SameSite=Strict; Secure$/);
+    expect(o.door.events()[0].ip).toBe('203.0.113.7'); // the address that the program in front has seen itself
+  });
+});

@@ -197,9 +197,9 @@ export default function VoucherEditor() {
     setChq({ ...chq, no: '' });
     setN(n + 1);
   };
-  const save = (again: boolean) => {
+  const save = async (again: boolean) => {
     if (!ok) return;
-    const r = act('voucher', inp);
+    const r = await act('voucher', inp);
     if (!r.ok) return;
     if (again) {
       setLast(r.ref!);
