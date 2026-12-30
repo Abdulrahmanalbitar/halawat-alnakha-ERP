@@ -647,6 +647,12 @@ export function Empty({
   );
 }
 
+/** Something that is not there, or not any more, with the way to the list it belongs to. */
+export function NotThere({ title, sub, list, to }: { title: string; sub?: string; list: string; to: string }) {
+  const nav = useNavigate();
+  return <Empty title={title} sub={sub} action={<Button onClick={() => nav(to)}>{list}</Button>} />;
+}
+
 export interface Column<T> extends Asks {
   key: string;
   header: ReactNode;

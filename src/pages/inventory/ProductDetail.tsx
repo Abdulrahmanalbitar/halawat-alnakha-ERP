@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Pencil } from 'lucide-react';
 import { useDB, useMay } from '../../data/store';
-import { Badge, Button, Card, CardHeader, DataTable, IconButton, KV, PageHeader, Stat } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, DataTable, IconButton, KV, NotThere, PageHeader, Stat } from '../../components/ui';
 import { AreaChart, HBars } from '../../components/charts';
 import { BATCH_STATUS, Barcode, ExpiryCell } from '../../components/common';
 import { ProductIcon } from '../../components/brand';
@@ -51,7 +51,7 @@ export default function ProductDetail() {
         .slice(0, 6),
     };
   }, [db, p]);
-  if (!p || !data) return <div className="p-10 text-center text-ink-3">الصنف غير موجود</div>;
+  if (!p || !data) return <NotThere title="الصنف غير موجود" list="كل الأصناف" to="/inventory/products" />;
   const s = stockByProduct(db).get(p.id)!,
     v = velocity(db).get(p.id) ?? 0,
     sup = supplierMap(db).get(p.supplierId),

@@ -37,3 +37,7 @@ dist-server
 !.env.example
 
 coverage
+
+# The server with its screens, ready to install, and closed copies of a company's books
+dist-pack
+*.hn

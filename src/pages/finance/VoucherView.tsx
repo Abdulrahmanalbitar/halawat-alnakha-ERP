@@ -2,7 +2,19 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Ban, MessageCircle, Printer } from 'lucide-react';
 import { useAct, useDB } from '../../data/store';
-import { Badge, Button, Card, CardHeader, cn, IconButton, KV, PageHeader, LinkButton, PageLink } from '../../components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  cn,
+  IconButton,
+  KV,
+  NotThere,
+  PageHeader,
+  LinkButton,
+  PageLink,
+} from '../../components/ui';
 import { ReasonModal } from '../../components/common';
 import { PaperHead } from '../../components/print/PaperHead';
 import { accountMap } from '../../lib/selectors';
@@ -20,7 +32,7 @@ export default function VoucherView() {
     nav = useNavigate();
   const [cancel, setCancel] = useState(false);
   const v = db.vouchers.find(x => x.id === id);
-  if (!v) return <div className="p-10 text-center text-ink-3">السند غير موجود</div>;
+  if (!v) return <NotThere title="السند غير موجود" list="كل السندات" to="/finance/vouchers" />;
   const R = v.kind === 'receipt',
     je = db.journal.find(j => j.id === v.jeId),
     dead = v.status === 'cancelled',

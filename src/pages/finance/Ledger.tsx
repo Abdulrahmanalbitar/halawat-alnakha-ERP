@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useDB } from '../../data/store';
 import { isDebitNature } from '../../data/engine';
-import { Badge, Card, DataTable, Field, Input, PageHeader, Select, Stat } from '../../components/ui';
+import { Badge, Card, DataTable, Field, Input, NotThere, PageHeader, Select, Stat } from '../../components/ui';
 import { CsvButton, PrintButton } from '../../components/common';
 import { Logo } from '../../components/brand';
 import { AreaChart } from '../../components/charts';
@@ -71,7 +71,7 @@ export default function Ledger() {
     }
     return { rows: out, open: op, debit: r2(dt), credit: r2(ct), close: bal };
   }, [db, code, a, from, to, party]);
-  if (!a) return <div className="p-10 text-center text-ink-3">الحساب غير موجود</div>;
+  if (!a) return <NotThere title="الحساب غير موجود" list="دليل الحسابات" to="/finance/accounts" />;
   const byDay = [...new Map(rows.map(r => [r.date, r.bal]))];
   return (
     <div>

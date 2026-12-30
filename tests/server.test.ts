@@ -1,4 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -401,12 +403,54 @@ describe('the books', () => {
     await openParcel(parcel, to, ` ${key.toUpperCase().replaceAll('-', ' ')}`); // as somebody reads it from paper
     const found = new Store(to);
     expect(found.load()).toHaveLength(o.books.v);
+    expect(found.get('copy-key')).toBe(key); // so a machine that starts from the copy goes on with the key that is on paper
     found.close();
     // Neither a wrong key nor a changed byte gives a file, not even half of one
     await expect(openParcel(parcel, join(outside, 'x.db'), 'abcd-efgh')).rejects.toThrow();
     writeFileSync(parcel, Buffer.concat([file.subarray(0, -40), Buffer.from([file[file.length - 40] ^ 1]), file.subarray(-39)]));
     await expect(openParcel(parcel, join(outside, 'x.db'), key)).rejects.toThrow();
     expect(readdirSync(outside).filter(f => /^x|part$/.test(f))).toEqual([]);
+  });
+  it('brings the copy to an address that only takes files, and tries again after an hour', async () => {
+    january();
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {}),
+      got = new Map<string, Buffer>();
+    let full = true;
+    const bucket = createServer(async (req, res) => {
+      const parts: Buffer[] = [];
+      for await (const x of req as AsyncIterable<Buffer>) parts.push(x);
+      if (!full) got.set(`${req.method} ${req.url}`, Buffer.concat(parts));
+      res.writeHead(full ? 507 : 200).end();
+    });
+    await new Promise<void>(done => bucket.listen(0, '127.0.0.1', done));
+    try {
+      const o = await start({ outside: `http://127.0.0.1:${(bucket.address() as AddressInfo).port}/p/secret/o/?k=1` });
+      await opened(o, START);
+      await o.keeper.tick();
+      full = false;
+      await o.keeper.tick(); // a moment later it does not bother them again, and still says what went wrong
+      expect([got.size, o.keeper.copies().outside]).toEqual([0, { failed: expect.stringContaining('HTTP 507') }]);
+      expect(o.keeper.copies().away).toBeUndefined();
+      expect(quiet).toHaveBeenCalledOnce();
+      vi.setSystemTime(new Date('2027-01-14T11:31:00+03:00'));
+      await o.keeper.tick();
+      await o.keeper.tick();
+      expect([...got.keys()]).toEqual(['PUT /p/secret/o/halawat-2027-01-14.hn?k=1']);
+      expect(o.keeper.copies()).toMatchObject({ away: '2027-01-14', outside: { failed: '' } });
+      const parcel = join(o.data, 'got.hn');
+      writeFileSync(parcel, [...got.values()][0]);
+      await openParcel(parcel, join(o.data, 'got.db'), o.keeper.key);
+      expect(readdirSync(join(o.data, 'backups'))).toEqual(['2027-01-14.db']);
+    } finally {
+      bucket.close();
+    }
+  });
+  it('takes a code that was chosen for the first set-up, and no short one', async () => {
+    const o = await start(),
+      far = o.device('phone', { host: '192.168.1.5', origin: 'http://192.168.1.5' });
+    expect([o.door.choose('short-code'), o.door.choose('Qamar-Kitab-77')]).toEqual([false, true]);
+    expect((await far.post('/api/setup', { ...BOSS, name: 'هدى', code: 'qamar-kitab-78' })).body.error).toMatch(/رمز التشغيل/);
+    expect((await far.post('/api/setup', { ...BOSS, name: 'هدى', code: 'qamar-kitab-77 ' })).status).toBe(200);
   });
   it('reminds the manager when nothing left the server for a week', async () => {
     january();

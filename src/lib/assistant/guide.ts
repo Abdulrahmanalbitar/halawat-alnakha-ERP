@@ -4,6 +4,7 @@ import { fmtDate, relDays } from '../dates';
 import { docExpiry } from '../selectors';
 import { setupSteps } from '../setup';
 import { REPORTS } from '../reports';
+import { SERVER } from '../../data/remote';
 import { NO, norm, stem, wordsOf, type Answer, type Rule } from './kit';
 
 type Link = NonNullable<Answer['links']>[number];
@@ -290,7 +291,7 @@ const HOW: Step[] = [
   },
   {
     words: ['نسخه', 'احتياطي', 'احتياطيه', 'احفظ', 'حفظ'],
-    text: 'من الإعدادات افتح «البيانات» ثم اضغط «نسخة احتياطية». ينزل ملف على جهازك ترجع منه كل بيانات الشركة.',
+    text: `من الإعدادات افتح «البيانات» ثم اضغط «${SERVER ? 'تنزيل نسخة' : 'نسخة احتياطية'}». ينزل ملف على جهازك ترجع منه كل بيانات الشركة.`,
     label: 'بيانات النظام',
     op: 'admin',
     to: '/settings?tab=data',

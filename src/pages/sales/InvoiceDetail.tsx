@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Printer, RefreshCw, RotateCcw, ShieldCheck, Wallet } from 'lucide-react';
 import { useAct, useDB, useMay } from '../../data/store';
 import type { Invoice } from '../../data/types';
-import { Badge, Button, Card, CardHeader, Empty, IconButton, KV, PageHeader } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, IconButton, KV, NotThere, PageHeader } from '../../components/ui';
 import { QR } from '../../components/common';
 import { PaperHead } from '../../components/print/PaperHead';
 import { PAY_STATE, batchMap, customerMap, outstanding, payState, productMap, repMap } from '../../lib/selectors';
@@ -22,7 +22,10 @@ import { printPage } from '../../lib/export';
 export default function InvoiceDetail() {
   const { id } = useParams(),
     i = useDB().invoices.find(x => x.id === id);
-  if (!i) return <Empty title="الفاتورة غير موجودة" sub="تأكد من الرقم أو ابحث عنها في قائمة الفواتير" />;
+  if (!i)
+    return (
+      <NotThere title="الفاتورة غير موجودة" sub="تأكد من الرقم أو ابحث عنها في القائمة" list="كل الفواتير" to="/sales/invoices" />
+    );
   return i.opening ? <OpeningInvoice i={i} /> : <InvoicePaper i={i} />;
 }
 

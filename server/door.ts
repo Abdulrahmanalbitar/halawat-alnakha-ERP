@@ -95,6 +95,12 @@ export class Door {
     this.store.set('setup', code);
     return code;
   }
+  /** The one who installs the server may choose the code before, when he will not see what it prints. */
+  choose(code: string) {
+    if (tidy(code).length < 12) return false;
+    this.store.set('setup', tidy(code));
+    return true;
+  }
   async setup(x: { code?: string; name: string; login: string; password: string }, from: From, here: boolean) {
     const password = String(x.password ?? '');
     if (!this.empty) throw new Refusal(409, 'النظام مُعدّ من قبل، ادخل بحسابك');

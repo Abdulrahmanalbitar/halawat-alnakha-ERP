@@ -98,7 +98,7 @@ function SetUp() {
             autoCapitalize="none"
             autoComplete="off"
             placeholder="xxxx-xxxx-xxxx"
-            hint="يظهر في شاشة السيرفر، حتى لا يسبقك أحد إلى حساب المدير"
+            hint="الذي اخترته عند التركيب، أو ظهر في شاشة السيرفر. به لا يسبقك أحد إلى حساب المدير"
             {...text('code')}
           />
         )}

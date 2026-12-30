@@ -14,6 +14,7 @@ import {
   IconButton,
   Input,
   KV,
+  NotThere,
   NumberInput,
   PageHeader,
   Select,
@@ -40,7 +41,7 @@ export default function ShipmentReceive() {
     nav = useNavigate(),
     s = db.shipments.find(x => x.id === id),
     back = (label: string) => <Button onClick={() => nav(`/shipments/${id}`)}>{label}</Button>;
-  if (!s) return <Empty title="الشحنة غير موجودة" />;
+  if (!s) return <NotThere title="الشحنة غير موجودة" sub="قد تكون حُذفت قبل انطلاقها" list="كل الشحنات" to="/shipments/list" />;
   if (isLoading(s))
     return <Empty title="الشحنة لم تنطلق بعد" sub="سجّل انطلاق الشاحنة أولاً، ثم استلمها عند وصولها" action={back('ملف الشحنة')} />;
   if (s.status === 'delivered')

@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, MapPin, PackageCheck, Pencil, Play, Printer, Share2, Thermometer, Trash2, Truck, Undo2 } from 'lucide-react';
 import type { ShipDoc, Shipment } from '../../data/types';
 import { useAct, useDB, useMay } from '../../data/store';
-import { Badge, Button, Card, CardHeader, Empty, IconButton } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, IconButton, NotThere } from '../../components/ui';
 import { ReasonModal, SendText } from '../../components/common';
 import { AreaChart } from '../../components/charts';
 import { RegionMap } from '../../components/map/RegionMap';
@@ -38,17 +38,8 @@ import { Checks, SHIP_STATUS, StageBar, mapTruck, palletVis } from './shared';
 
 export default function ShipmentDetail() {
   const { id } = useParams(),
-    db = useDB(),
-    nav = useNavigate(),
-    s = db.shipments.find(x => x.id === id);
-  if (!s)
-    return (
-      <Empty
-        title="الشحنة غير موجودة"
-        sub="قد تكون حُذفت قبل انطلاقها"
-        action={<Button onClick={() => nav('/shipments/list')}>كل الشحنات</Button>}
-      />
-    );
+    s = useDB().shipments.find(x => x.id === id);
+  if (!s) return <NotThere title="الشحنة غير موجودة" sub="قد تكون حُذفت قبل انطلاقها" list="كل الشحنات" to="/shipments/list" />;
   return <File key={s.id} s={s} />;
 }
 

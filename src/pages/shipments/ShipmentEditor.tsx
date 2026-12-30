@@ -17,6 +17,7 @@ import {
   Segmented,
   Textarea,
   cn,
+  NotThere,
 } from '../../components/ui';
 import { LOADING_PLACES } from '../../data/geo/places';
 import { arCartons, arDays, arItemsAlone } from '../../lib/ar';
@@ -50,7 +51,8 @@ export default function ShipmentEditor() {
     nav = useNavigate(),
     { id } = useParams(),
     s = db.shipments.find(x => x.id === id);
-  if (id && !s) return <Empty title="الشحنة غير موجودة" />;
+  if (id && !s)
+    return <NotThere title="الشحنة غير موجودة" sub="قد تكون حُذفت قبل انطلاقها" list="كل الشحنات" to="/shipments/list" />;
   if (s && !isLoading(s))
     return (
       <Empty

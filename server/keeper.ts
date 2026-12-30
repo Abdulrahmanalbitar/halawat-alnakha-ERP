@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { now } from './clock';
@@ -20,11 +20,13 @@ const NAME = /^\d{4}-\d\d-\d\d\.db$/,
 /** Keeps a copy of the company's file for each day, and remembers the few settings that belong to the server itself. */
 export class Keeper {
   private folder: string;
-  /** A folder that is not on this machine, or that something carries away from it. */
+  /** A folder that is not on this machine, or an address that takes a file, such as the link for writing into a bucket. */
   private outside?: string;
   private store: Store;
   private books: Books;
   private sending = false;
+  /** When an address that refused the copy is tried again. */
+  private next = 0;
   /** Why the last copy failed, when it did, and the last one that should have gone outside. */
   failed = '';
   lost = '';
@@ -35,6 +37,8 @@ export class Keeper {
     this.store = store;
     this.books = books;
     mkdirSync(this.folder, { recursive: true });
+    // From the first day on, so that every copy holds it and a server that starts from one goes on with the same key
+    if (!store.get('copy-key')) store.set('copy-key', `${readable()}-${readable()}`);
   }
   /** Whether those who approve money must have a code on their phone. */
   get codeForced() {
@@ -66,9 +70,7 @@ export class Keeper {
   }
   /** What the copies outside are closed with. Without it nobody opens them, so it has to be on paper somewhere. */
   get key() {
-    const key = this.store.get('copy-key') ?? `${readable()}-${readable()}`;
-    this.store.set('copy-key', key);
-    return key;
+    return this.store.get('copy-key')!;
   }
   private files() {
     return readdirSync(this.folder)
@@ -93,29 +95,57 @@ export class Keeper {
       console.error('Backup failed:', e);
     }
   }
-  /** Brings the last copy outside, closed with the key. A disk that was not there is tried again each time. */
+  /** Brings the last copy outside, closed with the key. What did not work is tried again. */
   private async send() {
     const last = this.files().at(-1),
       { outside } = this;
     if (!outside || !last || this.sending) return;
+    const file = join(this.folder, last),
+      day = last.slice(0, 10),
+      name = `halawat-${day}.hn`;
     this.sending = true;
     try {
-      const there = () =>
-          readdirSync(outside)
-            .filter(f => OUTSIDE.test(f))
-            .sort(),
-        name = `halawat-${last.slice(0, 10)}.hn`;
-      if (!there().includes(name)) {
-        await closeParcel(join(this.folder, last), join(outside, name), this.key);
-        this.store.set('away', last.slice(0, 10));
-        for (const f of there().slice(0, -DAILY)) rmSync(join(outside, f));
-      }
-      this.lost = '';
+      const went = await (/^https?:/.test(outside) ? this.upload(file, name, outside) : this.lay(file, name, outside));
+      if (went) this.store.set('away', day);
+      if (went !== undefined) this.lost = '';
     } catch (e) {
       if (!this.lost) console.error('The copy did not get outside:', e);
       this.lost = `${now()}: ${e instanceof Error ? e.message : e}`;
     }
     this.sending = false;
+  }
+  /** Into a folder. A disk that was not there is looked for each time. */
+  private async lay(file: string, name: string, folder: string) {
+    const there = () =>
+      readdirSync(folder)
+        .filter(f => OUTSIDE.test(f))
+        .sort();
+    if (there().includes(name)) return false;
+    await closeParcel(file, join(folder, name), this.key);
+    for (const f of there().slice(0, -DAILY)) rmSync(join(folder, f));
+    return true;
+  }
+  /**
+   * To an address, once an hour until it works. The server may only write there, so whoever breaks in cannot take the older copies
+   * away.
+   */
+  private async upload(file: string, name: string, address: string) {
+    if (this.store.get('sent') === name) return false;
+    if (Date.now() < this.next) return;
+    this.next = Date.now() + 3600_000;
+    const parcel = `${file}.hn`,
+      to = new URL(address);
+    to.pathname = `${to.pathname.replace(/\/+$/, '')}/${name}`;
+    try {
+      await closeParcel(file, parcel, this.key);
+      const r = await fetch(to, { method: 'PUT', body: readFileSync(parcel), signal: AbortSignal.timeout(15 * 60_000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    } finally {
+      rmSync(parcel, { force: true });
+    }
+    this.next = 0;
+    this.store.set('sent', name);
+    return true;
   }
   /** Written under another name first, and kept only after it was opened and read in full. */
   private copy(day: string) {

@@ -36,6 +36,7 @@ import {
   Progress,
   Stat,
   Tabs,
+  NotThere,
 } from '../../components/ui';
 import { BarChart, HBars } from '../../components/charts';
 import { Logo } from '../../components/brand';
@@ -84,7 +85,7 @@ export default function CustomerProfile() {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
   }, [inv, back]);
-  if (!c) return <div className="p-10 text-center text-ink-3">العميل غير موجود</div>;
+  if (!c) return <NotThere title="العميل غير موجود" list="كل العملاء" to="/customers" />;
   const pm = productMap(db),
     bal = custBalances(db).get(c.id) ?? 0,
     adv = -(custAdvances(db).get(c.id) ?? 0),
