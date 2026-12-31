@@ -315,8 +315,7 @@ function Link({ state, again }: { state: LinkState; again: () => Promise<void> }
         <Working state={state} since={zatca.since.slice(0, 10)}>
           <div className="mt-4 border-t border-line pt-3">
             <p className="text-xs leading-6 text-ink-3">
-              الشهادة صالحة خمس سنوات. قبل انتهائها، أو إذا نُقل النظام إلى سيرفر آخر، اربط من جديد برمز من بوابة فاتورة. أرقام
-              الفواتير تكمل كما هي.
+              قبل انتهاء الشهادة، أو إذا نُقل النظام إلى سيرفر آخر، اربط من جديد برمز من بوابة فاتورة. أرقام الفواتير تكمل كما هي.
             </p>
             <Button
               size="sm"
@@ -638,7 +637,7 @@ function CodeModal({
             dir="ltr"
             inputMode="numeric"
             autoComplete="off"
-            className="num !h-11 text-center !text-lg tracking-[0.3em]"
+            className="num !h-12 text-center !text-lg tracking-[0.3em]"
             value={code}
             onChange={e => setCode(digits(e.target.value, 6))}
           />

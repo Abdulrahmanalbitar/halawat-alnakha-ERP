@@ -4,6 +4,8 @@ import regular from '../../assets/pdf/IBMPlexSansArabic-Regular.woff?url';
 import type { SalesPdf } from './salesPdf';
 
 const bytes = async (url: string) => {
+  // A small file, and every file of the version that opens from a disk, is written into the program itself
+  if (url.startsWith('data:')) return Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), c => c.charCodeAt(0));
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${r.status}`);
   return new Uint8Array(await r.arrayBuffer());

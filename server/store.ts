@@ -186,10 +186,7 @@ export class Store {
   }
   /** For new books, once the old ones are kept in a file of their own. Nothing else can take an entry out. */
   emptyLog() {
-    this.together(() =>
-      this.sql.exec(`
-        DROP TABLE ops; DELETE FROM meta WHERE k = 'mark'; ${SCHEMA}`),
-    );
+    this.together(() => this.sql.exec(`DROP TABLE ops; DELETE FROM meta WHERE k = 'mark'; ${SCHEMA}`));
   }
   /** The first letters of an entry's seal: two logs with the same entry at this place are the same up to here. */
   sealOf(seq: number) {
