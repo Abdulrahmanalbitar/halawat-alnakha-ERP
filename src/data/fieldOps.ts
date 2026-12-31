@@ -1,6 +1,7 @@
 import type { Allocation, Spot, Visit } from './types';
 import { ACC, nextSeq, postVoucher, type VoucherInput } from './engine';
 import { find, type Run } from './opsKit';
+import { arVisits } from '../lib/ar';
 import { fmtDate } from '../lib/dates';
 import { money } from '../lib/format';
 
@@ -56,7 +57,7 @@ export const FIELD_OPS: Record<string, Run> = {
     const n = added.length;
     return {
       message: `تمت جدولة ${n === 1 ? 'زيارة واحدة' : n === 2 ? 'زيارتين' : n <= 10 ? `${n} زيارات` : `${n} زيارة`}`,
-      log: ['جدولة يوم مندوب', 'مندوب', p.repId, `${fmtDate(p.date)}: ${n}`],
+      log: ['جدولة يوم مندوب', 'مندوب', p.repId, `${fmtDate(p.date)}: ${arVisits(n)}`],
     };
   },
   /** He is at the door. The visit he does now is today's, whatever day it was planned for. */

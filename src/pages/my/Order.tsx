@@ -6,7 +6,7 @@ import { useAct, useDB, useMay } from '../../data/store';
 import { ProductIcon } from '../../components/brand';
 import { CoverHint } from '../../components/orders/parts';
 import { Badge, Empty, NotThere, NumberInput, cn } from '../../components/ui';
-import { Sheet, sheetGone, useRep } from '../../components/my/Frame';
+import { Sheet, sheetGone, useBack, useRep } from '../../components/my/Frame';
 import { Act, Block, Chip, ChipRow, Find, Group, Page, Stepper } from '../../components/my/parts';
 import { PickDay, PickParty } from '../../components/my/pick';
 import { special, offered } from '../../lib/access';
@@ -101,6 +101,7 @@ function Form({
     act = useAct(),
     may = useMay(),
     nav = useNavigate(),
+    back = useBack(),
     rep = useRep(),
     pm = productMap(db),
     terms = termsFor(party),
@@ -204,7 +205,8 @@ function Form({
     if (!r.ok) return setBusy(false);
     keepDraft(db, rep.id, whose);
     await sheetGone();
-    nav(`/my/orders/${r.ref}`, { replace: true, state: { fresh: was ? 'edit' : 'new' } });
+    if (was) back(`/my/orders/${r.ref}`);
+    else nav(`/my/orders/${r.ref}`, { replace: true, state: { fresh: 'new' } });
   };
   const chip = (id: string, label: string, count?: number) => (
     <Chip key={id} on={!q && tab === id} count={count} onClick={() => (setQ(''), setTab(id))}>
@@ -322,7 +324,9 @@ function Form({
               const p = pm.get(w.productId)!,
                 l = lines[i],
                 free = freeCartons(db, l),
-                usualPrice = listPrice(db, terms, p.id);
+                usualPrice = listPrice(db, terms, p.id),
+                // Agreed for another quantity than this one
+                agreed = !asQuote && w.was && l.price > w.was.price + 0.005 ? w.was : undefined;
               return (
                 <div key={p.id} className="py-3">
                   <div className="flex items-start gap-3">
@@ -357,6 +361,11 @@ function Form({
                       <CoverHint cover={coverFor(db, { productId: p.id, qty: l.qty, day, terms, except: order?.id })} day={day} />
                     )}
                   </div>
+                  {agreed && (
+                    <Badge tone="warn" className="mt-2">
+                      السعر المتفق عليه ({money(agreed.price)}) لكمية {arCartons(agreed.qty)}
+                    </Badge>
+                  )}
                   {low.some(x => x.productId === p.id) && l.price < usualPrice && (
                     <Badge tone={waits ? 'warn' : 'plum'} className="mt-2">
                       أقل من قائمته ({money(usualPrice)})

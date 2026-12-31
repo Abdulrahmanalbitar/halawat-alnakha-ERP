@@ -1,5 +1,18 @@
-import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, LayoutGrid, MessageCircle, Minus, Navigation, Phone, Plus, Search, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Bell,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  MessageCircle,
+  Minus,
+  Navigation,
+  Phone,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
 import type { DB, Visit } from '../../data/types';
 import { useDB, useMay } from '../../data/store';
 import { MARK, WAVE } from '../brand/mark';
@@ -9,6 +22,7 @@ import { customerMap } from '../../lib/selectors';
 import { whatsapp } from '../../lib/customers';
 import { normalizeDigits } from '../../lib/num';
 import { useBack, useFrame } from './Frame';
+import { useNews } from './useNews';
 
 // ---------- pages ----------
 /** The mark of the company, large and faint behind the head of a page. */
@@ -46,6 +60,25 @@ export function MoreButton() {
       className="-me-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/20"
     >
       <LayoutGrid className="h-[21px] w-[21px]" strokeWidth={1.8} />
+    </button>
+  );
+}
+/** What happened without him, with the number that he has not seen yet. */
+export function BellButton() {
+  const nav = useNavigate(),
+    { unread } = useNews();
+  return (
+    <button
+      aria-label={unread ? `الجديد: ${unread}` : 'الجديد'}
+      onClick={() => nav('/my/news')}
+      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/20"
+    >
+      <Bell className="h-[21px] w-[21px]" strokeWidth={1.8} />
+      {unread > 0 && (
+        <span className="absolute -end-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-gold-400 px-1 text-[11px] font-bold tabular-nums text-plum-900 ring-2 ring-plum-800">
+          {unread > 9 ? '9+' : unread}
+        </span>
+      )}
     </button>
   );
 }
@@ -272,6 +305,8 @@ export function Stepper({
   label: string;
   small?: boolean;
 }) {
+  // Nothing in the field is not a zero yet: he has rubbed out the old number and will write the new one
+  const [typed, setTyped] = useState<string>();
   const side = cn(
     'flex shrink-0 items-center justify-center rounded-xl text-plum-800 active:bg-plum-100',
     small ? 'h-10 w-10' : 'h-11 w-11',
@@ -284,12 +319,17 @@ export function Stepper({
       <input
         inputMode="numeric"
         aria-label={label}
-        value={value || ''}
+        value={typed ?? (value || '')}
         placeholder="0"
         onFocus={e => e.target.select()}
         onChange={e => {
-          const n = Number(normalizeDigits(e.target.value).replace(/\D/g, ''));
-          onValue(Math.min(100000, n));
+          const text = normalizeDigits(e.target.value).replace(/\D/g, '');
+          setTyped(text);
+          if (Number(text)) onValue(Math.min(100000, Number(text)));
+        }}
+        onBlur={() => {
+          setTyped(undefined);
+          if (typed !== undefined && !Number(typed)) onValue(0);
         }}
         className="h-10 w-11 bg-transparent text-center font-semibold tabular-nums outline-none placeholder:text-ink-4"
       />

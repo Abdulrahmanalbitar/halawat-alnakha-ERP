@@ -1,13 +1,15 @@
-import type { Customer, DB, OrderLine, OrderStep, Picked, Product, Quote, SalesOrder } from '../types';
+import type { AuditEntry, Customer, DB, OrderLine, OrderStep, Picked, Product, Quote, SalesOrder } from '../types';
 import { minExpiry, pickFEFO } from '../engine';
-import { D, TODAY, addDays, weekday } from '../../lib/dates';
+import { arCartons, arItems, arVisits } from '../../lib/ar';
+import { D, TODAY, addDays, fmtDate, weekday } from '../../lib/dates';
 import { priceFor } from '../../lib/customers';
 import { bestOffer } from '../../lib/offers';
 import { makeRng } from '../../lib/rng';
 import { pad, sumBy } from '../../lib/num';
 
 const KEEPER = 'جمال الكردي',
-  SELLER = 'ريم الشهري';
+  SELLER = 'ريم الشهري',
+  PLANNER = 'لينا الأحمد';
 const tens = (n: number) => Math.ceil(n / 10) * 10;
 /** The nearest day on or after this one on which the company works. */
 const workday = (d: string) => (weekday(d) === 5 ? addDays(d, 1) : d);
@@ -249,4 +251,36 @@ export function buildOrders(db: DB) {
     status: 'draft',
     note: 'سعر خاص على 60 كرتونة من الصنف الأول',
   });
+}
+
+/** What the activity log says of all that, in the words of the operations: who wrote an order, who prepared it, who planned a day. */
+export function salesLog(db: DB): AuditEntry[] {
+  const out: Omit<AuditEntry, 'id'>[] = [],
+    since = D(-7),
+    name = (x: { customerId: string; leadId?: string }) =>
+      db.customers.find(c => c.id === x.customerId)?.name ?? db.leads.find(l => l.id === x.leadId)?.name ?? '',
+    rep = (id?: string) => db.reps.find(r => r.id === id)?.name ?? SELLER,
+    note = (time: string, user: string, action: string, entity: string, ref: string, detail: string) =>
+      time.slice(0, 10) >= since && out.push({ time, user, action, entity, ref, detail, ip: '10.0.0.21' });
+  for (const o of db.orders) {
+    const load = arCartons(sumBy(o.lines, l => l.qty));
+    for (const { what, at, by, note: why } of o.steps ?? [])
+      if (what === 'new') note(at, by, 'طلب جديد', 'طلب', o.id, `${name(o)}: ${load}، تسليم ${fmtDate(o.deliveryDate)}`);
+      else if (what === 'ready') note(at, by, 'تجهيز طلب', 'طلب', o.id, load);
+      else if (what === 'cancelled') note(at, by, 'إلغاء طلب', 'طلب', o.id, why ?? '');
+  }
+  for (const q of db.quotes) {
+    const what = `${name(q)}: ${arItems(q.lines.length)}، صالح حتى ${fmtDate(q.validTo)}`;
+    note(`${q.date}T${q.date === TODAY ? '07:50' : '12:40'}`, rep(q.repId), 'عرض سعر جديد', 'عرض سعر', q.id, what);
+  }
+  // The sales manager plans the day of each rep the evening before
+  for (const r of db.reps) {
+    const n = db.visits.filter(v => v.repId === r.id && v.date === TODAY).length;
+    if (n) note(`${D(-1)}T17:20`, PLANNER, 'جدولة يوم مندوب', 'مندوب', r.id, `${fmtDate(TODAY)}: ${arVisits(n)}`);
+  }
+  for (const p of db.promotions)
+    if (p.status === 'active' && p.from <= TODAY) note(`${p.from}T09:10`, PLANNER, 'إنشاء عرض', 'عرض', p.id, p.name);
+  const { id, priceWholesale, priceRetail } = db.products[0];
+  note(`${D(-2)}T11:15`, PLANNER, 'تعديل أسعار', 'صنف', id, `جملة ${priceWholesale} تجزئة ${priceRetail}`);
+  return out.map((x, i) => ({ id: `AU-${pad(9200 + i, 5)}`, ...x }));
 }

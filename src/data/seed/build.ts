@@ -15,7 +15,7 @@ import type {
 } from '../types';
 import { PRODUCT_LIST, DEMAND, SUPPLIERS, REPS, VEHICLES, EMPLOYEES, USERS, buildCustomers } from './master';
 import { PLAN_RULES, emptyDB } from './empty';
-import { buildOrders } from './orders';
+import { buildOrders, salesLog } from './orders';
 import { buildSales } from './sales';
 import { STOP_KEYS, originProgress, stopProgress } from '../geo/places';
 import { offerLine } from '../../lib/offers';
@@ -1675,6 +1675,7 @@ function buildPeripheral(db: DB, rng: ReturnType<typeof makeRng>) {
       detail: 'نسخة احتياطية مشفرة مكتملة (AES-256)',
       ip: '—',
     },
+    ...salesLog(db),
   );
   db.audit.sort((a, b) => b.time.localeCompare(a.time));
 }

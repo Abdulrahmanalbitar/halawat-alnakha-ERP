@@ -863,6 +863,30 @@ describe('what each person sees', () => {
     expect(await change({ active: true, role: 'rep', rep: 'R-02' })).toBeUndefined();
     expect(JSON.stringify(o.door.events())).toContain('الحساب للمندوب مندوب R-02');
   });
+  it('rings at once under the bell of the rep whose order it is', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      samer = await hired(o, boss, 'samer', 'rep', 'سامر', 'R-01'),
+      first = (await samer.get('/api/state')).body,
+      line = await listen(samer, first),
+      order = (customerId: string, repId: string) => ({
+        order: { id: '', customerId, repId, deliveryDate: '2027-01-16', lines: [{ productId: 'P-1', qty: 2, price: 90 }] },
+      });
+    let books = first.books as DB;
+    expect(books.news).toEqual([]);
+    await boss.act('orderSave', order('C-0003', 'R-02'));
+    const { ref } = await boss.act('orderSave', order('C-0002', 'R-01'));
+    while (!books.news!.length) for (const [, , c] of await line.next(1)) books = apply(books, c);
+    expect(books.news).toMatchObject([{ kind: 'order', by: BOSS.name, to: `/my/orders/${ref}` }]);
+    // What he enters himself stands there in the name of his account, so his phone knows that it is no news to him
+    await samer.act('orderCancel', { id: ref, reason: 'غيّر رأيه' });
+    while (books.news![0].by === BOSS.name) for (const [, , c] of await line.next(1)) books = apply(books, c);
+    expect(books.news).toMatchObject([{ by: 'سامر', to: `/my/orders/${ref}` }]);
+    expect(books).toEqual((await samer.get('/api/state')).body.books);
+    expect(books.audit).toEqual([]);
+    expect((await boss.get('/api/state')).body.books.news).toBeUndefined();
+  });
   it('opens a file from before the reps had accounts', async () => {
     const o = await start();
     await opened(o, START);

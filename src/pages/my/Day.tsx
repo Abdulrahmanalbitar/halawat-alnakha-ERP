@@ -17,12 +17,12 @@ import { Avatar, Badge, cn } from '../../components/ui';
 import { KIND_ICON, partyInfo } from '../../components/visits';
 import { useRep } from '../../components/my/Frame';
 import { InstallOnce } from '../../components/my/Install';
-import { Act, Block, Fact, Group, Head, MoreButton, Reach, Ring, Row, RowIcon } from '../../components/my/parts';
+import { Act, BellButton, Block, Fact, Group, Head, MoreButton, Reach, Ring, Row, RowIcon } from '../../components/my/parts';
 import { useArrive } from '../../components/my/useArrive';
 import { Missed } from './Missed';
 import { Propose } from './Propose';
 import { arCartons, arDays, arVisits } from '../../lib/ar';
-import { TODAY, addDays, dayName, diffDays, fmtDate, fmtDateShort, fmtHijri, timeNow, weekday } from '../../lib/dates';
+import { TODAY, addDays, dayName, diffDays, fmtDateShort, fmtHijri, timeNow, weekday } from '../../lib/dates';
 import { custody, dayFigures, dayOf, nudgesFor, whereIs, type Leg } from '../../lib/day';
 import { money0, num, num1 } from '../../lib/format';
 import { VISIT_GOAL, VISIT_KIND, dueRows, lastPurchase } from '../../lib/plan';
@@ -61,9 +61,10 @@ export default function Day() {
               {hello}، {rep.name.split(' ')[0]}
             </div>
             <div className="truncate text-xs text-white/65">
-              {dayName(TODAY)} {fmtDate(TODAY)} · {fmtHijri(TODAY)}
+              {dayName(TODAY)} {fmtDateShort(TODAY)} · {fmtHijri(TODAY)}
             </div>
           </div>
+          <BellButton />
           <MoreButton />
         </div>
         <div className="mt-4 flex items-center gap-5">
@@ -335,7 +336,7 @@ function Line({ v, km }: Leg) {
             ? v.result || VISIT_GOAL[v.goal]
             : off
               ? v.note || 'لم تتم'
-              : [VISIT_GOAL[v.goal], p.place, far(km)].filter(Boolean).join(' · ')}
+              : [VISIT_GOAL[v.goal], far(km), p.place].filter(Boolean).join(' · ')}
         </span>
       </span>
       {deal && (

@@ -34,6 +34,7 @@ import { SERVER } from '../../data/remote';
 import { useDB, useMay, useOpens } from '../../data/store';
 import { appLink } from '../../lib/platform';
 import { Install } from './Install';
+import { NewsToast, useNews } from './useNews';
 
 interface Around {
   /** Where sheets open: inside the frame, so that on a computer they stay in the phone. */
@@ -172,7 +173,8 @@ const TABS: { to: string; label: string; icon: LucideIcon }[] = [
 const isApp = (path: string) => /^\/my(\/|$)/.test(path);
 
 export function TabBar({ path, onAdd }: { path: string; onAdd?: () => void }) {
-  const nav = useNavigate();
+  const nav = useNavigate(),
+    { unread } = useNews();
   const tab = ({ to, label, icon: Icon }: (typeof TABS)[number]) => {
     const on = path === to;
     return (
@@ -185,8 +187,14 @@ export function TabBar({ path, onAdd }: { path: string; onAdd?: () => void }) {
           on ? 'text-plum-800' : 'text-ink-3 active:text-ink',
         )}
       >
-        <span className={cn('flex h-7 w-12 items-center justify-center rounded-full transition-colors', on && 'bg-plum-100')}>
+        <span
+          className={cn('relative flex h-7 w-12 items-center justify-center rounded-full transition-colors', on && 'bg-plum-100')}
+        >
           <Icon className="h-[21px] w-[21px]" strokeWidth={on ? 2.2 : 1.8} />
+          {/* The bell stands on the first page; from the others a dot leads back to it */}
+          {to === '/my' && !on && unread > 0 && (
+            <span className="absolute end-2.5 top-0 h-2.5 w-2.5 rounded-full bg-gold-400 ring-2 ring-white" />
+          )}
         </span>
         {label}
       </button>
@@ -373,6 +381,7 @@ export function MyShell({ large, children }: { large: boolean; children: ReactNo
   return (
     <>
       {large ? <Desk>{phone}</Desk> : phone}
+      <NewsToast />
       <Toasts top={!large} />
     </>
   );

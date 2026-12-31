@@ -191,7 +191,7 @@ function Order({ o }: { o: SalesOrder }) {
         fresh &&
         o.status === 'new' && (
           <Fresh
-            title={fresh === 'edit' ? 'حُفظ التعديل' : 'تم تسجيل الطلب'}
+            title="تم تسجيل الطلب"
             sub={`وصل المستودع ليجهّزه، والتسليم ${dayName(o.deliveryDate)} ${fmtDateShort(o.deliveryDate)}`}
           />
         )
@@ -446,7 +446,7 @@ function Offer({ q }: { q: Quote }) {
     >
       {fresh && going && (
         <Fresh
-          title={fresh === 'edit' ? 'حُفظ التعديل' : state === 'approval' ? 'وصل العرض للمدير' : 'عرض السعر جاهز'}
+          title={state === 'approval' ? 'وصل العرض للمدير' : 'عرض السعر جاهز'}
           sub={state === 'approval' ? 'يظهر عنده ليوافق على السعر' : 'أرسله للعميل بالواتساب'}
         />
       )}

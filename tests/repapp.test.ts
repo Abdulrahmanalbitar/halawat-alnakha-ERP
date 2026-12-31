@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DB, Lead, Rep, Visit } from '../src/data/types';
+import type { DB, Lead, News, Rep, Visit } from '../src/data/types';
 import { ACC } from '../src/data/engine';
 import { prepare } from '../src/data/entry';
 import { applyOp, fromLog, toLog } from '../src/data/ops';
+import { buildDB } from '../src/data/seed/build';
 import { NAV, inApp } from '../src/components/layout/nav';
-import { viewFor } from '../src/lib/access';
+import { mayOpen, viewFor } from '../src/lib/access';
 import { alerts } from '../src/lib/alerts';
 import { draftFor, draftsOf, dropDrafts, keepDraft, lineOf, setQty, wantOf } from '../src/lib/basket';
 import { twinsOf } from '../src/lib/customers';
@@ -24,13 +25,16 @@ import {
   whereIs,
 } from '../src/lib/day';
 import { money } from '../src/lib/format';
+import { newsOf } from '../src/lib/news';
 import { dueMessage, receiptMessage, statementMessage } from '../src/lib/messages';
 import { dueRows, monthPlan } from '../src/lib/plan';
 import { ROAD, km } from '../src/lib/route';
 import { bestOffer } from '../src/lib/offers';
 import { cartonsIn, totalsOf } from '../src/lib/salesOrders';
 import { custAdvances, custBalances, partyLedger } from '../src/lib/selectors';
+import { scopeOf } from '../src/lib/own';
 import { statementOf, type Period } from '../src/lib/statement';
+import { unreadOf } from '../src/components/my/useNews';
 import { finds, phoneKey, plain } from '../src/lib/words';
 import { company, customer, expectHealthy, sum, working } from './helpers';
 
@@ -43,7 +47,7 @@ function send(t: string, p: unknown, who: { role?: string; rep?: string } = {}, 
   const role = db.roles.find(r => r.id === (who.role ?? (who.rep ? 'rep' : 'admin')))!;
   newDay(at.slice(0, 10));
   const entry = toLog(prepare(db, role, t, fromLog(toLog(p)), at, who.rep)),
-    ref = applyOp(db, { t, at, p: entry, by: { id: role.id, name: role.name } }).ref!;
+    ref = applyOp(db, { t, at, p: entry, by: { id: role.id, name: who.rep ? rep(who.rep).name : role.name } }).ref!;
   newDay(DAY);
   db = { ...db };
   expectHealthy(db);
@@ -205,6 +209,12 @@ describe('whom he should see', () => {
       text: 'توصيل كتالوج',
       tone: 'gold',
     });
+  });
+  it('names the next step with a lead once, though it stands on the lead and on his last visit', () => {
+    const l = lead(),
+      [id] = plan([stop('09:00', { customerId: '', leadId: l, goal: 'open' })]);
+    send('visitClose', { id, patch: { status: 'done', result: 'مهتم', action: 'يجهّز أوراقه', nextDate: '2027-01-16' } }, one);
+    expect(ideasFor(db, 'R-01', '2027-01-16').find(x => x.id === l)!.why).toEqual([{ text: 'يجهّز أوراقه', tone: 'gold' }]);
   });
   it('sends him to an empty shelf and to those whose day it is', () => {
     const b = send(
@@ -475,6 +485,162 @@ describe('the office', () => {
   });
 });
 
+describe('the bell', () => {
+  const bell = (id = 'R-01') => as('rep', id).news!,
+    said = (id?: string) => bell(id).map(n => `${n.title}: ${n.text}`),
+    quote = (price: number, x: object = {}) => ({
+      ...{ id: '', customerId: 'C-0010', repId: 'R-01', validTo: '2027-01-28', lines: [{ productId: 'P-1', qty: 12, price }] },
+      ...x,
+    }),
+    order = (x: object = {}) => ({
+      ...{
+        id: '',
+        customerId: 'C-0010',
+        repId: '',
+        deliveryDate: '2027-01-16',
+        lines: [{ productId: 'P-1', qty: 2, price: 100 }],
+      },
+      ...x,
+    }),
+    desk = { role: 'sales_manager' },
+    before = () => bell().length;
+  it('says that a price was approved, and only that', () => {
+    const n = before(),
+      id = send('quoteSave', { quote: quote(80), send: false }, one);
+    expect(bell()).toHaveLength(n);
+    // Not yet: the manager changed something in it and has not decided
+    send('quoteSave', { quote: quote(82, { id }), send: false }, desk);
+    expect(bell()[0].text).toBe('عُدّل عرض السعر');
+    send('quoteSave', { quote: quote(80, { id }), send: true }, desk);
+    expect(bell()[0]).toMatchObject({
+      ...{ kind: 'quote', tone: 'ok', title: 'عميل C-0010', to: `/my/orders/${id}`, time: `${DAY}T10:00` },
+      text: 'تمت الموافقة على السعر الخاص، أرسل له العرض',
+    });
+    // His own next step does not take it away, and is no news to him
+    send('orderSave', { order: order({ quoteId: id, lines: quote(80).lines }) }, one);
+    expect(bell()).toHaveLength(n + 1);
+    expect(bell()[0].text).toBe('تمت الموافقة على السعر الخاص');
+    // A quote at the usual price that the office changed is no approval
+    const other = send('quoteSave', { quote: quote(100), send: true }, one);
+    send('quoteSave', { quote: quote(101, { id: other }), send: true }, desk);
+    expect(bell()[0].text).toBe('عُدّل عرض السعر');
+    send('quoteClose', { id: other, reason: 'لا يرد' }, desk);
+    expect(bell()[0]).toMatchObject({ tone: 'bad', text: 'أُغلق عرض السعر: لا يرد' });
+    expect(bell()).toHaveLength(n + 2);
+  });
+  it('follows an order through the warehouse with one line', () => {
+    const n = before(),
+      id = send('orderSave', { order: order() }, desk),
+      keeper = { role: 'warehouse' },
+      picks = [{ productId: 'P-1', batchId: db.batches[0].id, qty: 2 }];
+    expect(bell()[0].text).toBe('طلب جديد: كرتونتين، التسليم السبت 16 يناير');
+    send('orderStart', { id }, keeper);
+    expect(bell()[0].text).toContain('طلب جديد');
+    send('orderBack', { id, note: 'كرتونة تالفة' }, keeper);
+    expect(bell()[0]).toMatchObject({ tone: 'warn', text: 'أرجع المستودع الطلب: كرتونة تالفة' });
+    send('orderPick', { id, picks }, keeper);
+    expect(bell()[0]).toMatchObject({ tone: 'ok', text: 'الطلب جاهز للتسليم، وموعده السبت 16 يناير', to: `/my/orders/${id}` });
+    expect(bell()).toHaveLength(n + 1);
+    // The office hands it over: the bill is a paper of its own
+    send('orderPost', { id, payment: 'credit', channel: 'warehouse' });
+    const [inv, was] = bell();
+    expect(inv).toMatchObject({
+      kind: 'sale',
+      text: 'تم تسليم الطلب، والفاتورة 230.00 ر.س',
+      to: `/sales/invoices/${db.invoices.at(-1)!.id}`,
+    });
+    expect(was.text).toBe('تم تجهيز الطلب');
+  });
+  it('counts the money that came in at the office, and the cash that was taken from him', () => {
+    const paid = (amount: number, x: object = {}) =>
+        send(
+          'voucher',
+          {
+            ...{
+              kind: 'receipt',
+              date: DAY,
+              partyType: 'customer',
+              partyId: 'C-0002',
+              partyName: 'أسواق الهدى',
+              method: 'transfer',
+            },
+            ...{ cashAccount: ACC.bankNcb, amount, allocations: [], memo: '', ...x },
+          },
+          { role: 'accountant' },
+        ),
+      id = paid(500);
+    expect(bell()[0]).toMatchObject({
+      kind: 'money',
+      text: 'سُجّلت دفعة 500.00 ر.س، تحويل بنكي',
+      to: '/my/customers/C-0002/statement',
+    });
+    send('cancelVoucher', { id, reason: 'رقم خطأ' }, { role: 'finance_manager' });
+    expect(bell()[0]).toMatchObject({ tone: 'bad', text: `أُلغي السند ${id}: رقم خطأ` });
+    send('repCollect', { repId: '', customerId: 'C-0002', method: 'cash', amount: 300, memo: '' }, one);
+    send('repSettle', { repId: 'R-01' }, { role: 'accountant' });
+    expect(bell()[0]).toMatchObject({ title: 'النقد الذي معك', text: 'استُلم كاملاً: 300.00 ر.س', to: '/my/numbers' });
+  });
+  it('tells of customers, visits, offers and prices that others entered', () => {
+    send('customerAdd', { ...customer('', { name: 'بقالة الياسمين', creditLimit: 0, termsDays: 0 }), id: 'C-0200' }, one);
+    const n = before();
+    send('customerStatus', { id: 'C-0200', status: 'active', creditLimit: 9000, termsDays: 30 });
+    expect(said()[0]).toBe('بقالة الياسمين: الحساب معتمد، وحد الائتمان 9,000 ر.س');
+    send('customerStatus', { id: 'C-0200', status: 'hold' });
+    expect(bell()[0]).toMatchObject({ tone: 'bad', text: 'توقف البيع الآجل له، فيدفع عند الاستلام' });
+    send('visitPlan', { repId: 'R-01', date: '2027-01-16', visits: [stop('10:00')] }, desk);
+    expect(said()[0]).toBe('جدولك: خطة يوم 16 يناير 2027: زيارة');
+    send('visitMove', { id: db.visits.at(-1)!.id, date: '2027-01-17', plannedTime: '11:30' }, desk);
+    expect(bell()[0]).toMatchObject({ kind: 'visit', text: 'تغيّر الموعد: الأحد 17 يناير، 11:30، طلبية جديدة' });
+    send('priceUpdate', { id: 'P-1', priceKey: 90, priceWholesale: 95, priceRetail: 110 }, desk);
+    expect(bell()[0]).toMatchObject({ kind: 'price', text: 'سعر جديد: جملة 95.00، تجزئة 110.00' });
+    send(
+      'promoAdd',
+      {
+        id: 'PR-009',
+        name: 'عشرة وواحد',
+        productIds: ['P-1'],
+        discPct: 5,
+        from: DAY,
+        to: '2027-01-31',
+        target: 'الكل',
+        status: 'active',
+        replies: [],
+      },
+      desk,
+    );
+    expect(said()[0]).toBe('عشرة وواحد: عرض جديد حتى الأحد 31 يناير');
+    expect(bell()).toHaveLength(n + 5);
+  });
+  it('rings for his own customers only, and the log itself stays in the office', () => {
+    const n = [before(), bell('R-02').length];
+    send('orderSave', { order: order({ customerId: 'C-0003', repId: 'R-02' }) }, desk);
+    expect([bell().length - n[0], bell('R-02').length - n[1]]).toEqual([0, 1]);
+    expect(as('rep', 'R-01').audit).toEqual([]);
+    expect(as('rep').news).toEqual([]);
+    expect(as('sales_manager').news).toBeUndefined();
+  });
+  it('forgets what is older than a week, and keeps room for everybody', () => {
+    send('customerSave', { id: 'C-0010', patch: { contact: 'أبو سعد' } }, desk, '2027-01-08T09:00');
+    expect(said()).toContain('عميل C-0010: عُدّلت بياناته في المكتب');
+    for (let i = 0; i < 25; i++) send('orderSave', { order: order() });
+    expect(said()).toContain('عميل C-0010: عُدّلت بياناته في المكتب');
+    expect(bell().filter(x => x.kind === 'order')).toHaveLength(20);
+    newDay('2027-01-16');
+    db = { ...db };
+    expect(said()).not.toContain('عميل C-0010: عُدّلت بياناته في المكتب');
+  });
+  it('knows what he has seen', () => {
+    const item = (id: string, time: string) => ({ id, time }) as News,
+      list = [item('AU-3', `${DAY}T09:00`), item('AU-2', `${DAY}T08:00`), item('AU-1', '2027-01-12T10:00')];
+    expect(unreadOf(list, '')).toBe(2);
+    expect(unreadOf(list, `${DAY}T08:00 AU-2`)).toBe(1);
+    expect(unreadOf(list, `${DAY}T09:00 AU-3`)).toBe(0);
+    // The one that he saw last was replaced by a newer line about the same paper
+    expect(unreadOf(list, '2027-01-13T10:00 AU-0')).toBe(2);
+    expect(unreadOf([], '')).toBe(0);
+  });
+});
+
 describe('words', () => {
   it('are the same however they are written', () => {
     expect(plain('أسواقُ المُستقبَل ')).toBe(plain('اسواق المستقبل'));
@@ -508,6 +674,21 @@ describe('the addresses of the app', () => {
     for (const f of ['src/components/layout/nav.ts', 'src/components/my/Frame.tsx', 'src/lib/day.ts'])
       for (const [, to] of readFileSync(f, 'utf8').matchAll(/['`](\/my\/[^'`?$]*(?:\$\{[^}]+\}[^'`?$]*)*)/g))
         expect(known(to.replace(/\/\$\{[^}]+\}/g, '/x').replace(/\$\{.*/, '')), `${f}: ${to}`).toBe(true);
+  });
+  it('stand under the bell of every rep of the demo', () => {
+    const demo = buildDB(),
+      role = demo.roles.find(r => r.id === 'rep'),
+      news = demo.reps.map(r => newsOf(demo, scopeOf(demo, r.id), r.name, () => false));
+    for (const x of news.flat()) expect(known(x.to) && mayOpen(role, x.to), x.to).toBe(true);
+    // Everybody finds something there, of more than one kind, the newest first
+    expect(Math.min(...news.map(l => new Set(l.map(x => x.kind)).size))).toBeGreaterThan(2);
+    for (const l of news)
+      expect(l.map(x => x.time)).toEqual(
+        l
+          .map(x => x.time)
+          .sort()
+          .reverse(),
+      );
   });
   it('take over from the pages of the office on a phone', () => {
     const cases: [string, string, string | undefined][] = [

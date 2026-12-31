@@ -227,8 +227,9 @@ export const ideasFor = (db: DB, repId: string, date: string): Idea[] =>
           `متأخر ${owes(x)} منذ ${arDays(-x.days)}`,
           'bad',
         );
+    // The next step with a lead stands on his last visit too, and that one was counted above
     for (const l of db.leads)
-      if (l.repId === repId && isOpenLead(l) && l.nextDate && l.nextDate <= date)
+      if (l.repId === repId && isOpenLead(l) && l.nextDate && l.nextDate <= date && !found.has(l.id))
         add({ customerId: '', leadId: l.id, goal: 'open' }, 78, l.action || 'متابعة عميل محتمل', 'gold');
     for (const b of db.branches)
       if (mine.has(b.customerId) && (b.shelf === 'missing' || b.shelf === 'refill'))

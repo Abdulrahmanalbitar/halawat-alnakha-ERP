@@ -803,6 +803,20 @@ export interface AuditEntry {
   detail: string;
   ip?: string;
 }
+/** Something that others did with a customer or a paper of a rep, for the bell of his app. */
+export interface News {
+  /** Of the entry in the activity log. */
+  id: string;
+  time: string;
+  by: string;
+  kind: 'quote' | 'order' | 'sale' | 'money' | 'visit' | 'customer' | 'offer' | 'price' | 'mine';
+  tone: 'ok' | 'info' | 'warn' | 'bad';
+  /** The customer, or what else it is about. */
+  title: string;
+  text: string;
+  /** The page of the app where he sees it. */
+  to: string;
+}
 export interface User {
   id: string;
   name: string;
@@ -894,4 +908,6 @@ export interface DB {
    */
   others?: { id: string; deliveryDate: string; minShelfPct: number; lines: Pick<OrderLine, 'productId' | 'qty'>[] }[];
   road?: { id: string; eta: string; lots: { productId: string; expiryDate: string; cartons: number }[] }[];
+  /** For a rep: what happened to his customers and papers without him. He does not get the activity log itself. */
+  news?: News[];
 }

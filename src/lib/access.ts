@@ -2,6 +2,7 @@ import type { Customer, DB, OrderLine, Quote, Role } from '../data/types';
 import { ACC } from '../data/engine';
 import { defaultPriceList, priceFor } from './customers';
 import { TODAY } from './dates';
+import { newsOf } from './news';
 import { mostOff } from './offers';
 import { ALWAYS, OWN_ONLY, isOwnOp, notMine, othersOf, ownBooks, roadOf, scopeOf, type Scope } from './own';
 
@@ -206,6 +207,7 @@ export function lensOf(role: Role | undefined, own?: { scope: Scope; name: strin
       if (r.cut) cut(k, r.cut);
     }
     made.set('others', db => othersOf(db, scope));
+    made.set('news', db => newsOf(db, scope, own?.name ?? '', q => special(db, q).length > 0));
   }
   // Someone who promises goods has to know what is on its way, also when the shipments are not his work
   if (rules.get('shipments') === NONE && rules.get('orders') !== NONE) made.set('road', roadOf);

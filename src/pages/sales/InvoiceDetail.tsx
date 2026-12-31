@@ -68,7 +68,7 @@ function InvoicePaper({ i }: { i: Invoice }) {
       <PageHeader
         crumbs={['المبيعات', 'الفواتير']}
         title={
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-2">
             <IconButton label="رجوع" onClick={() => nav('/sales/invoices')}>
               <ArrowRight className="h-4 w-4" />
             </IconButton>

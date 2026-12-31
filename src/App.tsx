@@ -31,6 +31,7 @@ const routes: [string, ReactNode][] = [
   ['/my/new', P(() => import('./pages/my/New'))],
   ['/my/branch', P(() => import('./pages/my/Branch'))],
   ['/my/numbers', P(() => import('./pages/my/Numbers'))],
+  ['/my/news', P(() => import('./pages/my/News'))],
   ['/shipments', P(() => import('./pages/shipments/LiveTracking'))],
   ['/shipments/list', P(() => import('./pages/shipments/ShipmentsList'))],
   ['/shipments/new', P(() => import('./pages/shipments/ShipmentEditor'))],
