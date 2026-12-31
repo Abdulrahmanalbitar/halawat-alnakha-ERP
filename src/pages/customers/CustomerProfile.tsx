@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Ban,
@@ -67,13 +67,17 @@ import { printPage } from '../../lib/export';
 import { CustomerForm } from './CustomerForm';
 import { BranchForm, newBranch } from './BranchForm';
 
+const TABS = ['statement', 'invoices', 'orders', 'vouchers', 'visits', 'branches'] as const;
+type Tab = (typeof TABS)[number];
+
 export default function CustomerProfile() {
   const { id } = useParams(),
+    [params] = useSearchParams(),
     db = useDB(),
     act = useAct(),
     may = useMay(),
     nav = useNavigate();
-  const [tab, setTab] = useState<'statement' | 'invoices' | 'orders' | 'vouchers' | 'visits' | 'branches'>('statement'),
+  const [tab, setTab] = useState<Tab>(() => TABS.find(t => t === params.get('tab')) ?? 'statement'),
     [lim, setLim] = useState<number | '' | null>(null),
     [edit, setEdit] = useState(false),
     [branch, setBranch] = useState<Branch | null>(null),

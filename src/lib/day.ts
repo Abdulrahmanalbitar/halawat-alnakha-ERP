@@ -240,7 +240,7 @@ export const ideasFor = (db: DB, repId: string, date: string): Idea[] =>
       else if (ago > 14)
         add({ customerId: c.id, goal: 'activate' }, 30 + Math.min(8, ago / 14), `آخر تواصل قبل ${arDays(ago)}`, 'warn');
     }
-    return [...found.values()].sort((a, b) => b.rank - a.rank || b.why.length - a.why.length).map(({ rank: _, ...x }) => x);
+    return [...found.values()].sort((a, b) => b.rank - a.rank || b.why.length - a.why.length);
   });
 /** The shortest way through what was chosen, from where he is or from the first of them. */
 export function inOrder(db: DB, rep: Rep, date: string, ideas: Idea[]): Idea[] {

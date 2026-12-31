@@ -257,6 +257,8 @@ export const monthCurve = (db: DB, month: string, repId?: string) =>
 export interface WeekRow extends Perf {
   r: Rep;
   target: number;
+  /** Fewer in a week that the month cuts short. */
+  visitTarget: number;
   pct: number;
   diff: number;
   rating: Rating;
@@ -276,6 +278,7 @@ export const weekRows = (db: DB, w: PlanWeek): WeekRow[] =>
         ...x,
         r,
         target,
+        visitTarget: Math.round((r.weeklyVisits * w.days) / 6),
         pct: target ? x.sales / target : 0,
         diff: r2(x.sales - target),
         rating: rate(x.sales, dayTarget(db, r) * gone),

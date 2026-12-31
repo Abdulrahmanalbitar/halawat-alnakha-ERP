@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import {
   CalendarCheck2,
   ChevronRight,
@@ -26,6 +26,7 @@ import {
 import { LogoMark } from '../brand';
 import { QR } from '../common';
 import { ErrorBoundary } from '../layout/ErrorBoundary';
+import { inApp } from '../layout/nav';
 import { Cut, Guard, NewDay, Seat, Toasts, leave } from '../layout/notices';
 import { Avatar, cn } from '../ui';
 import { SERVER } from '../../data/remote';
@@ -269,7 +270,8 @@ export function MyShell({ large, children }: { large: boolean; children: ReactNo
     may = useMay(),
     opens = useOpens(),
     nav = useNavigate(),
-    { pathname } = useLocation(),
+    { pathname, search } = useLocation(),
+    to = large ? undefined : inApp(pathname, search),
     [host, setHost] = useState<HTMLElement | null>(null),
     [sheet, setSheet] = useState<'add' | 'more'>(),
     rep = db.reps.find(r => r.id === db.me.rep),
@@ -300,7 +302,7 @@ export function MyShell({ large, children }: { large: boolean; children: ReactNo
             {!app && <PlainBar />}
             <div className={app ? 'mx-auto grid min-h-full max-w-[640px] grid-cols-[minmax(0,1fr)]' : 'px-4 pb-8 pt-1'}>
               <ErrorBoundary key={pathname}>
-                <Guard path={pathname}>{children}</Guard>
+                {to ? <Navigate to={to} replace /> : <Guard path={pathname}>{children}</Guard>}
               </ErrorBoundary>
             </div>
           </Scroller>

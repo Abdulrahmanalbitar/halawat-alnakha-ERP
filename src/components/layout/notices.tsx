@@ -6,11 +6,16 @@ import { Button, cn } from '../ui';
 import { ask, useSession } from '../../data/remote';
 import { useDB, useStore } from '../../data/store';
 import { mayOpen, roleOf } from '../../lib/access';
+import { dropDrafts } from '../../lib/basket';
 import { OWN_ONLY } from '../../lib/own';
 import { TODAY, dayNow } from '../../lib/dates';
 
-/** Signs out. The page is loaded afresh, so nothing of the company stays in this window. */
-export const leave = () => void ask('logout', {}).finally(() => location.reload());
+/** Signs out. The page is loaded afresh and what was half written is dropped, so nothing of the company stays in this window. */
+export const leave = () =>
+  void ask('logout', {}).finally(() => {
+    dropDrafts();
+    location.reload();
+  });
 
 export function useMedia(query: string) {
   const [fits, setFits] = useState(() => window.matchMedia(query).matches);

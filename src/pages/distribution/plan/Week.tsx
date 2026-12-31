@@ -114,7 +114,7 @@ export function Week({ month }: { month: string }) {
             key: 'v',
             header: 'المتابعات',
             align: 'end',
-            cell: x => `${num(x.contacts)}/${num(x.r.weeklyVisits)}`,
+            cell: x => `${num(x.contacts)}/${num(x.visitTarget)}`,
             sort: x => x.contacts,
           },
           { key: 'o', header: 'طلبيات', align: 'end', cell: x => num(x.orders), sort: x => x.orders },

@@ -93,6 +93,8 @@ export const draftFor = (db: DB, repId: string, whose: Whose) => draftsOf(db, re
 export function dropDrafts() {
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith(PLACE)) localStorage.removeItem(k);
+    // Forms and pickings that were left half done
+    sessionStorage.clear();
   } catch {
     // Nothing was kept then
   }

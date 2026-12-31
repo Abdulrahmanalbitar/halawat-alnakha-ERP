@@ -149,6 +149,32 @@ export const firstFor = (role: Role | undefined) => {
 export const ALL_PAGES = NAV.flatMap(g =>
   g.items ? g.items.map(i => ({ ...i, group: g.label })) : [{ to: g.to!, label: g.label, group: '' }],
 );
+/** The page of the reps' app that stands for this one of the big system, which is made for a wide screen. */
+export function inApp(path: string, search = ''): string | undefined {
+  const ask = new URLSearchParams(search),
+    paper = /^\/sales\/(?:orders|quotes)\/([^/]+)$/.exec(path)?.[1],
+    id = /^\/customers\/([^/]+)$/.exec(path)?.[1];
+  if (paper) return `/my/orders/${paper}`;
+  switch (path) {
+    case '/':
+    case '/distribution/visits':
+      return '/my';
+    case '/distribution/plan':
+      return '/my/numbers';
+    case '/sales/orders':
+      return ask.has('new') ? `/my/order${ask.get('new') === 'quote' ? '?kind=quote' : ''}` : '/my/orders';
+    case '/customers':
+      return ask.has('new') ? '/my/new' : '/my/customers';
+    case '/customers/leads':
+      return ask.get('id') ? `/my/leads/${ask.get('id')}` : '/my/customers?show=leads';
+    case '/customers/collection':
+      return '/my/customers?show=late';
+    case '/customers/branches':
+      return;
+  }
+  // The statement of account and the tabs beside it are only there
+  if (id && !ask.has('tab')) return `/my/customers/${id}`;
+}
 /** The menu entry that a page stands under: the longest address that its own begins with. A quote stands with the orders. */
 export function entryOf(path: string) {
   const p = path.replace(/^\/sales\/quotes\b/, '/sales/orders');
