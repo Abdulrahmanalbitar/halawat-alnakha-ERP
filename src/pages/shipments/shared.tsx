@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react';
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import type { DB, Pallet, Shipment } from '../../data/types';
+import { useMay } from '../../data/store';
 import type { ColorMode, PalletVis } from '../../components/truck/Truck3D';
 import { EXPIRY_BANDS, expColor, expiryBand } from '../../components/truck/colors';
 import type { MapTruck } from '../../components/map/RegionMap';
 import { originProgress } from '../../data/geo/places';
 import { AIBadge, Card, Progress, cn, type Tone } from '../../components/ui';
 import { isHeld, productMap } from '../../lib/selectors';
-import { expectedAt, isLate, isLoading, missingPapers, rightNow, stopName, whereIs } from '../../lib/shipments';
+import { expectedAt, isLate, isLoading, missingPapers, stopName, whereIs } from '../../lib/shipments';
 import type { Check } from '../../lib/shipForm';
-import { daysFromToday, fmtDate, fmtDateShort } from '../../lib/dates';
+import { daysFromToday, fmtDate, fmtDateShort, rightNow } from '../../lib/dates';
 import { num } from '../../lib/format';
 
 export const SHIP_STATUS: Record<Shipment['status'], { label: string; tone: Tone }> = {
@@ -205,10 +206,11 @@ export function Checks({
   sub?: ReactNode;
   /** Shown when there is nothing to say. */
   fine: string;
-  /** A button for a point, by its key. */
-  actions?: Record<string, { label: string; run: () => void }>;
+  /** A button for a point, by its key. `op`: what it takes to use it. */
+  actions?: Record<string, { op?: string; label: string; run: () => void }>;
   className?: string;
 }) {
+  const may = useMay();
   return (
     <Card className={cn('!border-ai/20 bg-gradient-to-b from-ai-bg/70 to-white', className)}>
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -231,7 +233,7 @@ export function Checks({
               <div className="min-w-0">
                 <div className="text-sm font-medium leading-5">{c.text}</div>
                 {c.sub && <div className="text-xs leading-5 text-ink-3">{c.sub}</div>}
-                {go && (
+                {go && (!go.op || may(go.op)) && (
                   <button type="button" className="mt-0.5 text-xs font-semibold text-ai hover:underline" onClick={go.run}>
                     {go.label}
                   </button>

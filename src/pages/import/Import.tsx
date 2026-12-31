@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDB, useStore } from '../../data/store';
+import { SERVER } from '../../data/remote';
 import { companyDB } from '../../data/seed/empty';
 import type { CompanyData } from '../../data/companyOps';
 import { Badge, Button, Card, CardHeader, Field, IconButton, Input, Modal, PageHeader, Segmented, cn } from '../../components/ui';
@@ -57,8 +58,11 @@ const COUNTS: [keyof CompanyData, ...Parameters<typeof arCount>[1]][] = [
   ['tasks', 'مهمة', 'مهمتان', 'مهام', 'مهمة'],
 ];
 
-/** Opens the company's own Excel files, shows what is wrong or missing in them, and starts the system on their data. */
-export default function Import() {
+/**
+ * Opens the company's own Excel files, shows what is wrong or missing in them, and starts the system on their data. `alone`: on
+ * the company's server, before there are any books.
+ */
+export default function Import({ alone }: { alone?: boolean }) {
   const db = useDB(),
     nav = useNavigate(),
     { act, toast, startCompany, open, hasCompany } = useStore.getState();
@@ -70,7 +74,7 @@ export default function Import() {
     [planStart, setPlanStart] = useState(nextSaturday),
     [busy, setBusy] = useState(false),
     [sure, setSure] = useState<(() => void) | null>(null);
-  const adding = db.mode === 'company',
+  const adding = db.mode === 'company' && !alone,
     base = useMemo(() => (adding ? db : companyDB()), [adding, db]);
   const read = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -99,15 +103,15 @@ export default function Import() {
     return n ? [arCount(n, words)] : [];
   });
 
-  const start = (data: CompanyData) => {
-    if (startCompany(data).ok) nav('/');
+  const start = async (data: CompanyData) => {
+    if ((await startCompany(data)).ok) nav('/');
   };
   /** The company already has books on this device: starting again would replace them, so that is asked first. */
   const guard = (go: () => void) => (!adding && hasCompany ? setSure(() => go) : go());
-  const finish = () => {
+  const finish = async () => {
     if (!result) return;
     if (!adding) return guard(() => start(result.data));
-    if (act('companyImport', result.data).ok) nav('/');
+    if ((await act('companyImport', result.data)).ok) nav('/');
   };
 
   return (
@@ -144,13 +148,18 @@ export default function Import() {
                 </Button>
               </Card>
             )}
-            <Card>
-              <CardHeader title="نسخة احتياطية سابقة" icon={<RotateCcw className="h-4 w-4" />} />
-              <p className="text-sm leading-6 text-ink-2">
-                ترجع كل بيانات الشركة كما كانت يوم أخذت النسخة، على هذا الجهاز أو على جهاز جديد.
-              </p>
-              <RestoreButton className="mt-3" onDone={() => nav('/')} />
-            </Card>
+            {/* The server does not let a file take the place of the company's books */}
+            {!(SERVER && adding) && (
+              <Card>
+                <CardHeader title="نسخة احتياطية سابقة" icon={<RotateCcw className="h-4 w-4" />} />
+                <p className="text-sm leading-6 text-ink-2">
+                  {SERVER
+                    ? 'لمن بدأ العمل على جهازه قبل السيرفر: ترجع كل بيانات الشركة كما كانت يوم أخذت النسخة.'
+                    : 'ترجع كل بيانات الشركة كما كانت يوم أخذت النسخة، على هذا الجهاز أو على جهاز جديد.'}
+                </p>
+                <RestoreButton className="mt-3" onDone={() => nav('/')} />
+              </Card>
+            )}
             {!adding && hasCompany && (
               <Card>
                 <CardHeader title="بيانات الشركة محفوظة على هذا الجهاز" icon={<CheckCircle2 className="h-4 w-4 text-ok" />} />
@@ -215,7 +224,12 @@ export default function Import() {
               </Card>
             )}
             <Preview data={result.data} base={base} expiry={expiry} onExpiry={setExpiry} />
-            <div className="no-print fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:ms-[244px]">
+            <div
+              className={cn(
+                'no-print fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 px-4 py-3 backdrop-blur',
+                !alone && 'lg:ms-[244px]',
+              )}
+            >
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <div className="min-w-0 flex-1 text-sm font-medium text-ink-2">
                   {counts.length ? counts.join(' · ') : 'لم تُحدد أي ورقة فيها بيانات'}
@@ -301,7 +315,7 @@ function Drop({ busy, onFiles }: { busy: boolean; onFiles: (f: FileList | null) 
       </span>
       <span className="flex items-center gap-1.5 text-xs text-ink-3">
         <Lock className="h-3.5 w-3.5" />
-        تُقرأ على جهازك ولا تُرفع إلى أي مكان
+        {SERVER ? 'تُقرأ على جهازك، وما تختاره منها فقط يُحفظ على سيرفر الشركة' : 'تُقرأ على جهازك ولا تُرفع إلى أي مكان'}
       </span>
       <input type="file" multiple accept=".xlsx" className="sr-only" disabled={busy} onChange={e => onFiles(e.target.files)} />
     </label>

@@ -9,7 +9,8 @@ import { money, num } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 import { productMap } from '../../lib/selectors';
 import { billForms, leftBehind, some, toDeparture, type BillForm } from '../../lib/shipForm';
-import { paperInfo, rightNow, truckOf, undated } from '../../lib/shipments';
+import { rightNow } from '../../lib/dates';
+import { paperInfo, truckOf, undated } from '../../lib/shipments';
 import { When } from './When';
 
 /** The truck leaves the factory: when, with which seal, and on which invoices. */
@@ -36,9 +37,9 @@ export function LeaveDialog({ s, onClose }: { s: Shipment; onClose: () => void }
       !truckOf(s).driver && 'اسم السائق غير مكتوب',
     ].filter(Boolean) as string[],
     set = (id: string, x: Partial<BillForm>) => setBills(bills.map(b => (b.supplierId === id ? { ...b, ...x } : b)));
-  const save = () => {
+  const save = async () => {
     const [date, time] = at.split('T');
-    if (act('shipmentLeave', toDeparture(db, s, { date, time, seal, bills, keepRest: keepRest && rest.length > 0 })).ok)
+    if ((await act('shipmentLeave', toDeparture(db, s, { date, time, seal, bills, keepRest: keepRest && rest.length > 0 }))).ok)
       onClose();
   };
   if (unpriced.length)
@@ -51,7 +52,12 @@ export function LeaveDialog({ s, onClose }: { s: Shipment; onClose: () => void }
         footer={
           <>
             <Button onClick={onClose}>لاحقاً</Button>
-            <Button variant="primary" icon={<Pencil className="h-4 w-4" />} onClick={() => nav(`/shipments/${s.id}/edit`)}>
+            <Button
+              op="shipmentSave"
+              variant="primary"
+              icon={<Pencil className="h-4 w-4" />}
+              onClick={() => nav(`/shipments/${s.id}/edit`)}
+            >
               كتابة الأسعار
             </Button>
           </>

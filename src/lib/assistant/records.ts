@@ -1,16 +1,18 @@
 import type { DB } from '../../data/types';
 import { agingBuckets } from '../../data/engine';
+import { mayTry, roleOf } from '../access';
 import { arDays } from '../ar';
 import { realCustomers } from '../customers';
 import { TODAY, diffDays, fmtDate, relDays } from '../dates';
 import { money, money0, num, pct } from '../format';
 import { HEAT, STAGE, isOpenLead, lastPurchase } from '../plan';
 import { custBalances, stockByProduct, velocity } from '../selectors';
-import { voucher, type Rule } from './kit';
+import { NO, voucher, type Rule } from './kit';
 import { comingText } from './ships';
 
 /** A request to show as an example, with a customer that is really in the books and owes something. */
 export const sampleReceipt = (db: DB) => {
+  if (!mayTry(roleOf(db), 'voucher')) return '';
   const bal = custBalances(db),
     l = realCustomers(db),
     c = l.find(x => (bal.get(x.id) ?? 0) > 5000) ?? l[0];
@@ -18,8 +20,9 @@ export const sampleReceipt = (db: DB) => {
 };
 
 // ---------- papers ----------
-const receipt: Rule = ({ db, has, cust, amount }) => {
+const receipt: Rule = ({ db, has, may, cust, amount }) => {
   if (!has('سند قبض', 'قبض من', 'استلمت من', 'دفع لنا', 'دفعلي', 'دفعلنا')) return;
+  if (!may('voucher')) return NO;
   return {
     text: cust
       ? `جهزت سند قبض من ${cust.name}${amount ? ` بمبلغ ${money(amount)} ر.س` : ''}. راجعه ثم رحّله.`
@@ -27,8 +30,9 @@ const receipt: Rule = ({ db, has, cust, amount }) => {
     links: [{ label: 'فتح سند القبض', to: voucher('receipt', cust?.id, amount), primary: true }],
   };
 };
-const payment: Rule = ({ has, supp, amount }) => {
+const payment: Rule = ({ has, may, supp, amount }) => {
   if (!has('سند صرف', 'ادفع ل', 'سدد ل')) return;
+  if (!may('voucher')) return NO;
   return {
     text: supp
       ? `جهزت سند صرف إلى ${supp.name}${amount ? ` بمبلغ ${money(amount)} ر.س` : ''}. راجعه ثم رحّله.`
@@ -36,8 +40,9 @@ const payment: Rule = ({ has, supp, amount }) => {
     links: [{ label: 'فتح سند الصرف', to: voucher('payment', supp?.id, amount), primary: true }],
   };
 };
-const invoice: Rule = ({ has, cust }) => {
+const invoice: Rule = ({ has, may, cust }) => {
   if (!has('فاتوره ل', 'فاتوره جديده', 'اعمل فاتوره', 'فاتوره بيع')) return;
+  if (!may('sales.create')) return NO;
   return {
     text: cust ? `فتحت فاتورة جديدة لـ ${cust.name}.` : 'اختر العميل من نموذج الفاتورة.',
     links: [{ label: 'فتح الفاتورة', to: `/sales/invoices?new=1${cust ? `&customer=${cust.id}` : ''}`, primary: true }],
@@ -98,4 +103,4 @@ const lead: Rule = ({ lead: l }) => {
   };
 };
 export const PAPER_RULES = [receipt, payment, invoice];
-export const PARTY_RULES = [product, customer, lead];
+export const PARTY_RULES = { product, customer, lead };

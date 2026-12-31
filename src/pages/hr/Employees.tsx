@@ -80,7 +80,7 @@ export default function Employees() {
               }
             />
             <Button onClick={() => nav('/hr/payroll')}>مسير الرواتب</Button>
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+            <Button op="employeeSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
               موظف
             </Button>
           </>
@@ -135,7 +135,7 @@ export default function Employees() {
               title="لا يوجد موظفون بعد"
               sub="أضف الموظفين ليُحسب مسير الرواتب ويصلك تنبيه قبل انتهاء الإقامات والعقود"
               action={
-                <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+                <Button op="employeeSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
                   إضافة موظف
                 </Button>
               }
@@ -207,7 +207,9 @@ export default function Employees() {
           sub={`${O.title} · ${O.dept}`}
           footer={
             <>
-              <Button onClick={() => setForm(O)}>تعديل</Button>
+              <Button op="employeeSave" onClick={() => setForm(O)}>
+                تعديل
+              </Button>
               <Button onClick={() => nav('/hr/attendance')}>الحضور</Button>
               <Button variant="primary" onClick={() => nav('/hr/payroll')}>
                 الراتب

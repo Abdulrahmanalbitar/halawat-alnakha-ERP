@@ -1,15 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { invoiceTotals, minExpiry, pickFEFO } from '../../data/engine';
 import { Badge, Button, Field, IconButton, Modal, NumberInput, Progress, Segmented, Select } from '../../components/ui';
 import { custBalances, productMap, stockByProduct } from '../../lib/selectors';
-import { TODAY, daysFromToday, fmtDate, fmtDateShort } from '../../lib/dates';
+import { TODAY, daysFromToday, fmtDate, fmtDateShort, timeNow } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
 import { bestOffer, offerLabel, runningOffer, toNextBonus, type OfferLine } from '../../lib/offers';
 import { arCartons } from '../../lib/ar';
-import { hhmm } from './shared';
 import { customerLabel, priceFor, shelfRule } from '../../lib/customers';
 
 interface L {
@@ -34,6 +33,8 @@ export function InvoiceEditor({
   const db = useDB(),
     act = useAct(),
     nav = useNavigate(),
+    // Prices and discounts of one's own are for the people who approve sales; the others sell at the list price and its offers
+    pricing = useMay()('sales.approve'),
     pm = productMap(db),
     stock = stockByProduct(db);
   const custs = db.customers.filter(c => c.id !== 'C-0001').sort((a, b) => a.name.localeCompare(b.name, 'ar'));
@@ -78,10 +79,10 @@ export function InvoiceEditor({
   );
   const short = good.some(l => (picks.get(l.productId)?.short ?? 0) > 0);
   const set = (i: number, x: Partial<L>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...x } : l)));
-  const post = () => {
-    const r = act('invoice', {
+  const post = async () => {
+    const r = await act('invoice', {
       date: TODAY,
-      time: hhmm(),
+      time: timeNow(),
       customerId: cid,
       repId: c!.repId || undefined,
       channel: 'warehouse',
@@ -216,6 +217,7 @@ export function InvoiceEditor({
                   ))}
                 </Select>
                 <NumberInput
+                  whole
                   className="order-1 md:order-none"
                   aria-label="الكمية"
                   placeholder="الكمية"
@@ -226,13 +228,16 @@ export function InvoiceEditor({
                   className="order-1 md:order-none"
                   aria-label="السعر"
                   placeholder="السعر"
+                  disabled={!pricing}
                   value={l.price}
                   onValue={v => set(i, { price: v })}
                 />
                 <NumberInput
+                  most={100}
                   className="order-1 md:order-none"
                   aria-label="خصم %"
-                  placeholder="خصم%"
+                  placeholder={pricing ? 'خصم%' : '0'}
+                  disabled={!pricing}
                   value={l.disc ?? (o && !o.free ? o.discPct : '')}
                   onValue={v => set(i, { disc: v })}
                 />

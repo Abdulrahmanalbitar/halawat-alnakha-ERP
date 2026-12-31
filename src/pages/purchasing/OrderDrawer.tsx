@@ -58,27 +58,40 @@ export function OrderDrawer({ po, onClose }: { po: PurchaseOrder; onClose: () =>
             )}
             <div className="flex-1" />
             {po.status === 'draft' && (
-              <Button size="sm" variant="primary" icon={<Send className="h-3.5 w-3.5" />} onClick={() => move('pending')}>
+              <Button
+                op="poStatus"
+                size="sm"
+                variant="primary"
+                icon={<Send className="h-3.5 w-3.5" />}
+                onClick={() => move('pending')}
+              >
                 إرسال للاعتماد
               </Button>
             )}
             {po.status === 'pending' && (
               <>
-                <Button size="sm" variant="danger" onClick={() => move('draft')}>
+                <Button op="poStatus" size="sm" variant="danger" onClick={() => move('draft')}>
                   إرجاع
                 </Button>
-                <Button size="sm" variant="primary" icon={<Check className="h-3.5 w-3.5" />} onClick={() => move('approved')}>
+                <Button
+                  op="purchasing.approve"
+                  size="sm"
+                  variant="primary"
+                  icon={<Check className="h-3.5 w-3.5" />}
+                  onClick={() => move('approved')}
+                >
                   اعتماد
                 </Button>
               </>
             )}
             {po.status === 'closed' && (
-              <Button size="sm" icon={<Undo2 className="h-3.5 w-3.5" />} onClick={() => move('draft')}>
+              <Button op="poStatus" size="sm" icon={<Undo2 className="h-3.5 w-3.5" />} onClick={() => move('draft')}>
                 إعادة فتح
               </Button>
             )}
             {ready && (
               <Button
+                op="shipmentSave"
                 size="sm"
                 variant="primary"
                 icon={<Truck className="h-3.5 w-3.5" />}
@@ -89,6 +102,7 @@ export function OrderDrawer({ po, onClose }: { po: PurchaseOrder; onClose: () =>
             )}
             {po.shipmentId && (
               <Button
+                op="shipments.view"
                 size="sm"
                 variant="primary"
                 icon={<Truck className="h-3.5 w-3.5" />}
@@ -109,15 +123,20 @@ export function OrderDrawer({ po, onClose }: { po: PurchaseOrder; onClose: () =>
               {ahead > 0 && ` للمورد دفعات مقدمة لم تُخصم بعد: ${money(ahead)} ر.س.`}
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
-              <LinkButton size="sm" icon={<Wallet className="h-3.5 w-3.5" />} href={`#/finance/vouchers/new?${pay}`}>
+              <LinkButton op="voucher" size="sm" icon={<Wallet className="h-3.5 w-3.5" />} href={`#/finance/vouchers/new?${pay}`}>
                 دفعة مقدمة للمورد
               </LinkButton>
               {ready && (
                 <>
-                  <LinkButton size="sm" icon={<PackagePlus className="h-3.5 w-3.5" />} href={`#/inventory/receive?po=${po.id}`}>
+                  <LinkButton
+                    op="stockIn"
+                    size="sm"
+                    icon={<PackagePlus className="h-3.5 w-3.5" />}
+                    href={`#/inventory/receive?po=${po.id}`}
+                  >
                     وصلت البضاعة بدون شحنة
                   </LinkButton>
-                  <Button size="sm" variant="ghost" onClick={() => move('closed')}>
+                  <Button op="poStatus" size="sm" variant="ghost" onClick={() => move('closed')}>
                     إغلاق الأمر
                   </Button>
                 </>

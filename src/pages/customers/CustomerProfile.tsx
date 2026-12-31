@@ -16,7 +16,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { Branch, CreditPaper } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { ACC, agingBuckets } from '../../data/engine';
 import {
   Avatar,
@@ -36,6 +36,7 @@ import {
   Progress,
   Stat,
   Tabs,
+  NotThere,
 } from '../../components/ui';
 import { BarChart, HBars } from '../../components/charts';
 import { Logo } from '../../components/brand';
@@ -65,6 +66,7 @@ export default function CustomerProfile() {
   const { id } = useParams(),
     db = useDB(),
     act = useAct(),
+    may = useMay(),
     nav = useNavigate();
   const [tab, setTab] = useState<'statement' | 'invoices' | 'vouchers' | 'visits' | 'branches'>('statement'),
     [lim, setLim] = useState<number | '' | null>(null),
@@ -83,7 +85,7 @@ export default function CustomerProfile() {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
   }, [inv, back]);
-  if (!c) return <div className="p-10 text-center text-ink-3">العميل غير موجود</div>;
+  if (!c) return <NotThere title="العميل غير موجود" list="كل العملاء" to="/customers" />;
   const pm = productMap(db),
     bal = custBalances(db).get(c.id) ?? 0,
     adv = -(custAdvances(db).get(c.id) ?? 0),
@@ -95,7 +97,8 @@ export default function CustomerProfile() {
     missing = missingPapers(c);
   const togglePaper = (k: CreditPaper) => {
     const papers = c.papers?.includes(k) ? c.papers.filter(x => x !== k) : [...(c.papers ?? []), k],
-      done = c.status === 'review' && !missingPapers({ papers }).length;
+      // The account opens with the last paper, when the one who hands it in may open accounts
+      done = c.status === 'review' && may('customers.approve') && !missingPapers({ papers }).length;
     act('customerSave', { id: c.id, patch: { papers, ...(done ? { status: 'active', note: undefined } : {}) } });
   };
   const months = [...new Set(inv.map(i => monthKey(i.date)))].sort().map(m => ({
@@ -153,6 +156,7 @@ export default function CustomerProfile() {
             {c.creditLimit > 0 &&
               (c.status !== 'active' ? (
                 <Button
+                  op="customerStatus"
                   icon={<CheckCircle2 className="h-4 w-4" />}
                   onClick={() => act('customerStatus', { id: c.id, status: 'active' })}
                 >
@@ -160,6 +164,7 @@ export default function CustomerProfile() {
                 </Button>
               ) : (
                 <Button
+                  op="customerStatus"
                   variant="danger"
                   icon={<Ban className="h-4 w-4" />}
                   onClick={() => act('customerStatus', { id: c.id, status: 'hold' })}
@@ -167,13 +172,22 @@ export default function CustomerProfile() {
                   إيقاف الآجل
                 </Button>
               ))}
-            <Button icon={<ClipboardPen className="h-4 w-4" />} onClick={() => setContact({ mode: 'log', customerId: c.id })}>
+            <Button
+              op="visitAdd"
+              icon={<ClipboardPen className="h-4 w-4" />}
+              onClick={() => setContact({ mode: 'log', customerId: c.id })}
+            >
               متابعة
             </Button>
-            <Button icon={<Receipt className="h-4 w-4" />} onClick={() => nav(`/sales/invoices?new=1&customer=${c.id}`)}>
+            <Button
+              op="sales.create"
+              icon={<Receipt className="h-4 w-4" />}
+              onClick={() => nav(`/sales/invoices?new=1&customer=${c.id}`)}
+            >
               فاتورة
             </Button>
             <Button
+              op="voucher"
               variant="primary"
               icon={<Wallet className="h-4 w-4" />}
               onClick={() => nav(`/finance/vouchers/new?kind=receipt&party=${c.id}`)}
@@ -199,7 +213,12 @@ export default function CustomerProfile() {
                   {placeText(c)}
                 </div>
               </div>
-              <IconButton label="تعديل البيانات" className="self-start border border-line-2" onClick={() => setEdit(true)}>
+              <IconButton
+                op="customerSave"
+                label="تعديل البيانات"
+                className="self-start border border-line-2"
+                onClick={() => setEdit(true)}
+              >
                 <Pencil className="h-3.5 w-3.5" />
               </IconButton>
             </div>
@@ -236,7 +255,7 @@ export default function CustomerProfile() {
             <CardHeader
               title="الائتمان"
               actions={
-                <Button size="sm" onClick={() => setLim(c.creditLimit)}>
+                <Button op="customerStatus" size="sm" onClick={() => setLim(c.creditLimit)}>
                   تعديل الحد
                 </Button>
               }
@@ -270,6 +289,7 @@ export default function CustomerProfile() {
                         type="checkbox"
                         className="h-4 w-4 accent-plum-800"
                         checked={!!c.papers?.includes(k)}
+                        disabled={!may('customers.approve')}
                         onChange={() => togglePaper(k)}
                       />
                       {CREDIT_PAPERS[k]}
@@ -293,7 +313,13 @@ export default function CustomerProfile() {
           <div className="no-print grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
             <Card className="grid grid-cols-2 gap-5">
               <Stat label="صافي المشتريات" value={money0(net)} unit="ر.س" hint={bought ? arInvoices(bought) : 'لا فواتير بعد'} />
-              <Stat label="ربحنا منه" value={money0(net - cost)} unit="ر.س" hint={`هامش ${pct(net ? 1 - cost / net : 0)}`} />
+              <Stat
+                op="cost"
+                label="ربحنا منه"
+                value={money0(net - cost)}
+                unit="ر.س"
+                hint={`هامش ${pct(net ? 1 - cost / net : 0)}`}
+              />
               <Stat label="متوسط الفاتورة" value={money0(bought ? net / bought : 0)} unit="ر.س" />
               <Stat label="يسدد خلال" value={dso ? dso.toFixed(0) : '—'} unit="يوم" hint={`المتفق عليه ${c.termsDays}`} />
             </Card>
@@ -343,15 +369,12 @@ export default function CustomerProfile() {
                   rowKey={r => r.jeId}
                   pageSize={14}
                   dense
-                  onRow={r =>
-                    r.ref &&
-                    nav(
-                      r.ref.startsWith('INV')
-                        ? `/sales/invoices/${r.ref}`
-                        : r.ref.startsWith('RV')
-                          ? `/finance/vouchers/${r.ref}`
-                          : `/finance/journal?je=${r.jeId}`,
-                    )
+                  rowTo={r =>
+                    r.ref?.startsWith('INV')
+                      ? `/sales/invoices/${r.ref}`
+                      : r.ref?.startsWith('RV')
+                        ? `/finance/vouchers/${r.ref}`
+                        : r.ref && `/finance/journal?je=${r.jeId}`
                   }
                   columns={[
                     { key: 'd', header: 'التاريخ', cell: r => fmtDate(r.date) },
@@ -393,7 +416,7 @@ export default function CustomerProfile() {
                 rows={inv.slice().reverse()}
                 empty="لا توجد فواتير لهذا العميل بعد"
                 rowKey={i => i.id}
-                onRow={i => nav(`/sales/invoices/${i.id}`)}
+                rowTo={i => `/sales/invoices/${i.id}`}
                 pageSize={14}
                 dense
                 columns={[
@@ -420,6 +443,7 @@ export default function CustomerProfile() {
               <div>
                 <div className="mb-3 flex justify-end">
                   <Button
+                    op="visitAdd"
                     size="sm"
                     icon={<CalendarPlus className="h-3.5 w-3.5" />}
                     onClick={() => setContact({ mode: 'plan', customerId: c.id })}
@@ -433,7 +457,12 @@ export default function CustomerProfile() {
             {tab === 'branches' && (
               <div>
                 <div className="mb-3 flex justify-end">
-                  <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setBranch(newBranch(c.id, c.city))}>
+                  <Button
+                    op="branchSave"
+                    size="sm"
+                    icon={<Plus className="h-3.5 w-3.5" />}
+                    onClick={() => setBranch(newBranch(c.id, c.city))}
+                  >
                     فرع
                   </Button>
                 </div>
@@ -478,7 +507,7 @@ export default function CustomerProfile() {
                 rows={vs.slice().reverse()}
                 empty="لا توجد سندات لهذا العميل بعد"
                 rowKey={v => v.id}
-                onRow={v => nav(`/finance/vouchers/${v.id}`)}
+                rowTo={v => `/finance/vouchers/${v.id}`}
                 pageSize={14}
                 dense
                 columns={[

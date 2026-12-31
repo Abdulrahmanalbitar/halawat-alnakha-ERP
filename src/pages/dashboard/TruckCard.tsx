@@ -4,7 +4,7 @@ import { ArrowLeft, Gauge, MapPin, Package, PackagePlus, Plus, Radio, ShoppingCa
 import type { Shipment } from '../../data/types';
 import { useDB } from '../../data/store';
 import type { PalletVis } from '../../components/truck/Truck3D';
-import { Avatar, Badge, Button, Card, cn, initials } from '../../components/ui';
+import { Avatar, Badge, Button, Card, cn, initials, PageLink } from '../../components/ui';
 import { ProductIcon } from '../../components/brand';
 import { StageBar, SHIP_STATUS, expTone, palletVis } from '../shipments/shared';
 import { MoveDialog } from '../shipments/MoveDialog';
@@ -168,11 +168,16 @@ function OnRoad({
       <OnBoard s={s} />
       <div className="mt-3 flex flex-wrap justify-end gap-2">
         {!s.feed && !loading && (
-          <Button size="sm" onClick={() => setMove(true)} icon={<MapPin className="h-3.5 w-3.5" />}>
+          <Button op="shipmentMove" size="sm" onClick={() => setMove(true)} icon={<MapPin className="h-3.5 w-3.5" />}>
             تحديث المكان
           </Button>
         )}
-        <Button size="sm" onClick={() => nav(`/shipments/${s.id}`)} icon={<ArrowLeft className="h-3.5 w-3.5" />}>
+        <Button
+          op="shipments.view"
+          size="sm"
+          onClick={() => nav(`/shipments/${s.id}`)}
+          icon={<ArrowLeft className="h-3.5 w-3.5" />}
+        >
           ملف الشحنة ومخطط الحمولة
         </Button>
       </div>
@@ -184,7 +189,6 @@ function OnRoad({
 /** The items on board with the date each one runs out, the nearest first. */
 function OnBoard({ s }: { s: Shipment }) {
   const pm = productMap(useDB()),
-    nav = useNavigate(),
     none = undated(s),
     byItem = new Map<string, { cartons: number; expiry: string }>();
   for (const l of lotsOf(s)) {
@@ -203,9 +207,9 @@ function OnBoard({ s }: { s: Shipment }) {
         <span className="text-ink-3">
           {none ? <span className="text-warn">{arItems(none)} بدون تاريخ صلاحية</span> : 'تاريخ انتهاء كل صنف'}
           {more > 0 && (
-            <button className="ms-2 text-plum-700 hover:underline" onClick={() => nav(`/shipments/${s.id}`)}>
+            <PageLink to={`/shipments/${s.id}`} className="ms-2">
               كل الأصناف ({items.length})
-            </button>
+            </PageLink>
           )}
         </span>
       </div>
@@ -252,11 +256,12 @@ function Parked({ className }: { className?: string }) {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button icon={<PackagePlus className="h-4 w-4" />} onClick={() => nav('/inventory/receive')}>
+          <Button op="stockOpening" icon={<PackagePlus className="h-4 w-4" />} onClick={() => nav('/inventory/receive')}>
             استلام بضاعة
           </Button>
           {ready.length ? (
             <Button
+              op="shipmentSave"
               variant="primary"
               icon={<Truck className="h-4 w-4" />}
               onClick={() => nav(`/shipments/new?po=${ready[0].id}`)}
@@ -265,10 +270,15 @@ function Parked({ className }: { className?: string }) {
             </Button>
           ) : (
             <>
-              <Button icon={<ShoppingCart className="h-4 w-4" />} onClick={() => nav('/purchasing/orders?new=1')}>
+              <Button op="poAdd" icon={<ShoppingCart className="h-4 w-4" />} onClick={() => nav('/purchasing/orders?new=1')}>
                 أمر شراء
               </Button>
-              <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => nav('/shipments/new')}>
+              <Button
+                op="shipmentSave"
+                variant="primary"
+                icon={<Plus className="h-4 w-4" />}
+                onClick={() => nav('/shipments/new')}
+              >
                 شحنة جديدة
               </Button>
             </>

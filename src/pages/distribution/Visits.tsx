@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { BellRing, CalendarPlus, ChevronLeft, ChevronRight, ClipboardPen, FilePlus2, Gift, MapPin, Phone } from 'lucide-react';
 import type { DB, Visit } from '../../data/types';
-import { useDB } from '../../data/store';
+import { useDB, useMay, useOpens } from '../../data/store';
 import {
   Avatar,
   Badge,
@@ -17,6 +17,7 @@ import {
   Stat,
   Tabs,
   cn,
+  PageLink,
 } from '../../components/ui';
 import { CsvButton, PrintButton } from '../../components/common';
 import { PrintSheet } from '../../components/print/PrintSheet';
@@ -43,6 +44,7 @@ const PAPER: Record<Tab, string> = { day: 'جدول الزيارات', follow: '
 
 export default function Visits() {
   const db = useDB(),
+    writes = useMay()('visitAdd'),
     rm = repMap(db),
     [params, setParams] = useSearchParams(),
     tab = (params.get('tab') as Tab) || 'day';
@@ -52,9 +54,9 @@ export default function Visits() {
     [sale, setSale] = useState<Visit | null>(null);
   useEffect(() => {
     if (!params.get('new')) return;
-    setForm({ mode: 'log' });
+    if (writes) setForm({ mode: 'log' });
     setParams({}, { replace: true });
-  }, [params, setParams]);
+  }, [params, setParams, writes]);
   const mine = (v: Visit) => !rep || v.repId === rep;
   const open = followUps(db).filter(mine),
     late = open.filter(v => v.nextDate! < TODAY).length,
@@ -85,6 +87,7 @@ export default function Visits() {
             </Select>
             <PrintButton />
             <Button
+              op="visitAdd"
               icon={<CalendarPlus className="h-4 w-4" />}
               disabled={!db.reps.length}
               onClick={() => setForm({ mode: 'plan' })}
@@ -92,6 +95,7 @@ export default function Visits() {
               جدولة
             </Button>
             <Button
+              op="visitAdd"
               variant="primary"
               icon={<ClipboardPen className="h-4 w-4" />}
               disabled={!db.reps.length}
@@ -175,7 +179,7 @@ function Day({
   setForm: (x: ContactInput) => void;
   setSale: (v: Visit) => void;
 }) {
-  const nav = useNavigate(),
+  const may = useMay(),
     reps = db.reps.filter(r => !rep || r.id === rep),
     list = db.visits.filter(v => v.date === day).sort((a, b) => a.plannedTime.localeCompare(b.plannedTime));
   const shown = reps.map(r => ({ r, vs: list.filter(v => v.repId === r.id) })).filter(x => rep || x.vs.length);
@@ -243,9 +247,9 @@ function Day({
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <button className="truncate text-sm font-medium hover:text-plum-700" onClick={() => nav(p.link)}>
+                          <PageLink to={p.link} className="truncate text-sm font-medium" look="hover:text-plum-700">
                             {p.name}
-                          </button>
+                          </PageLink>
                           {cls !== PARTY_CLASS.current && <Badge tone={cls.tone}>{cls.label}</Badge>}
                           {v.samples && <Gift className="h-3.5 w-3.5 text-gold-600" aria-label="سلّم عينات" />}
                         </div>
@@ -268,12 +272,13 @@ function Day({
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-1.5">
                         {v.invoiceId ? (
-                          <button
+                          <PageLink
+                            to={`/sales/invoices/${v.invoiceId}`}
                             className="text-xs font-semibold tabular-nums text-ok"
-                            onClick={() => nav(`/sales/invoices/${v.invoiceId}`)}
+                            look="hover:underline"
                           >
-                            {money0(v.amount ?? 0)} ر.س
-                          </button>
+                            {may('money') ? `${money0(v.amount ?? 0)} ر.س` : 'طلبية جديدة'}
+                          </PageLink>
                         ) : (
                           <VisitBadge v={v} />
                         )}
@@ -281,6 +286,7 @@ function Day({
                           <div className="no-print flex gap-1">
                             {!v.leadId && (
                               <IconButton
+                                op="sales.create"
                                 label="فاتورة من الزيارة"
                                 className="!h-7 !w-7 border border-line-2"
                                 onClick={() => setSale(v)}
@@ -288,7 +294,7 @@ function Day({
                                 <FilePlus2 className="h-3.5 w-3.5" />
                               </IconButton>
                             )}
-                            <Button size="sm" onClick={() => setForm({ mode: 'log', visit: v })}>
+                            <Button op="visitClose" size="sm" onClick={() => setForm({ mode: 'log', visit: v })}>
                               النتيجة
                             </Button>
                           </div>
@@ -307,20 +313,19 @@ function Day({
 }
 
 function FollowCard({ db, v, repName, setForm }: { db: DB; v: Visit; repName: string; setForm: (x: ContactInput) => void }) {
-  const nav = useNavigate(),
-    p = partyInfo(db, v),
+  const p = partyInfo(db, v),
     d = daysFromToday(v.nextDate!),
     who = { customerId: v.customerId || undefined, leadId: v.leadId, branchId: v.branchId };
   return (
     <Card className={cn('flex flex-col', d < 0 && '!border-bad/30')}>
       <div className="flex items-start justify-between gap-2">
-        <button className="min-w-0 text-right" onClick={() => nav(p.link)}>
-          <div className="truncate text-sm font-semibold hover:text-plum-700">{p.name}</div>
+        <PageLink to={p.link} className="min-w-0 text-right" look="hover:text-plum-700">
+          <div className="truncate text-sm font-semibold">{p.name}</div>
           <div className="truncate text-2xs text-ink-3">
             {p.lead ? 'عميل محتمل · ' : ''}
             {p.place}
           </div>
-        </button>
+        </PageLink>
         <Badge tone={d < 0 ? 'bad' : d === 0 ? 'gold' : 'info'}>{relDays(d)}</Badge>
       </div>
       <div className="mt-3 flex items-start gap-2 text-sm">
@@ -339,10 +344,15 @@ function FollowCard({ db, v, repName, setForm }: { db: DB; v: Visit; repName: st
           </span>
         </span>
         <span className="no-print flex gap-1.5">
-          <Button size="sm" onClick={() => setForm({ mode: 'plan', ...who, goal: v.goal })}>
+          <Button op="visitAdd" size="sm" onClick={() => setForm({ mode: 'plan', ...who, goal: v.goal })}>
             جدولة
           </Button>
-          <Button size="sm" variant="primary" onClick={() => setForm({ mode: 'log', ...who, goal: v.goal, kind: 'call' })}>
+          <Button
+            op="visitAdd"
+            size="sm"
+            variant="primary"
+            onClick={() => setForm({ mode: 'log', ...who, goal: v.goal, kind: 'call' })}
+          >
             سجل المتابعة
           </Button>
         </span>
@@ -358,8 +368,8 @@ const PERIODS = [
   ['plan', 'المجدولة'],
 ] as const;
 function Log({ db, rep }: { db: DB; rep: string }) {
-  const nav = useNavigate(),
-    rm = repMap(db);
+  const rm = repMap(db),
+    opens = useOpens();
   const [period, setPeriod] = useState<string>('30'),
     [state, setState] = useState<VisitState | ''>(''),
     [goal, setGoal] = useState('');
@@ -386,7 +396,7 @@ function Log({ db, rep }: { db: DB; rep: string }) {
       dense
       search={x => `${x.p.name} ${x.rep} ${x.v.result ?? ''} ${x.v.action ?? ''}`}
       searchPlaceholder="ابحث باسم العميل أو النتيجة..."
-      onRow={x => nav(x.v.invoiceId ? `/sales/invoices/${x.v.invoiceId}` : x.p.link)}
+      rowTo={x => (x.v.invoiceId && opens('/sales/invoices') ? `/sales/invoices/${x.v.invoiceId}` : x.p.link)}
       toolbar={
         <>
           <Select className="!h-8 !w-36" aria-label="الفترة" value={period} onChange={e => setPeriod(e.target.value)}>
@@ -489,6 +499,7 @@ function Log({ db, rep }: { db: DB; rep: string }) {
         },
         {
           key: 'a',
+          op: 'money',
           header: 'الطلبية',
           align: 'end',
           cell: x => (x.v.amount ? money0(x.v.amount) : '—'),

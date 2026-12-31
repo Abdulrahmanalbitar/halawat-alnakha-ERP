@@ -39,7 +39,7 @@ export function DocForm({ doc, onClose }: { doc?: ComplianceDoc; onClose: () => 
           <Button
             variant="primary"
             disabled={!d.title.trim() || !d.expiryDate || wrong}
-            onClick={() => act('docSave', { doc: { ...d, title: d.title.trim() } }).ok && onClose()}
+            onClick={async () => (await act('docSave', { doc: { ...d, title: d.title.trim() } })).ok && onClose()}
           >
             حفظ
           </Button>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Circle, Download, Printer } from 'lucide-react';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import {
   Avatar,
   Badge,
@@ -28,6 +28,7 @@ import { downloadCSV, printPage } from '../../lib/export';
 import { arDays, arEmployees } from '../../lib/ar';
 import { TODAY, fmtMonth, monthKey } from '../../lib/dates';
 import { money, money0 } from '../../lib/format';
+import { r2 } from '../../lib/num';
 import { tafqit } from '../../lib/tafqit';
 import type { PayLine } from '../../lib/payroll';
 
@@ -59,11 +60,11 @@ export default function Payroll() {
           }
           action={
             db.employees.length ? (
-              <Button variant="primary" onClick={() => act('payrollNew', { month })}>
+              <Button op="payrollNew" variant="primary" onClick={() => act('payrollNew', { month })}>
                 تجهيز مسير {fmtMonth(month)}
               </Button>
             ) : (
-              <Button variant="primary" onClick={() => nav('/hr')}>
+              <Button op="employeeSave" variant="primary" onClick={() => nav('/hr')}>
                 إضافة الموظفين
               </Button>
             )
@@ -76,6 +77,7 @@ export default function Payroll() {
 function Runs() {
   const db = useDB(),
     act = useAct(),
+    may = useMay(),
     nav = useNavigate(),
     em = empMap(db),
     now = monthKey(TODAY);
@@ -137,7 +139,7 @@ function Runs() {
               items={db.payroll.slice(-6).map(r => ({ value: r.month, label: fmtMonth(r.month).split(' ')[0] }))}
             />
             {!db.payroll.some(r => r.month === now) && (
-              <Button onClick={() => act('payrollNew', { month: now }).ok && setM(now)}>
+              <Button op="payrollNew" onClick={async () => (await act('payrollNew', { month: now })).ok && setM(now)}>
                 مسير {fmtMonth(now).split(' ')[0]}
               </Button>
             )}
@@ -147,6 +149,7 @@ function Runs() {
             <PrintButton />
             {run.status === 'draft' && (
               <Button
+                op="payroll"
                 variant="primary"
                 icon={<CheckCircle2 className="h-4 w-4" />}
                 onClick={() => act('payroll', { month: m, lines: run.lines })}
@@ -155,9 +158,18 @@ function Runs() {
               </Button>
             )}
             {run.status === 'approved' && (
-              <PayButton amount={S('net')} label="صرف الرواتب" onPay={bank => act('payrollPay', { month: m, bank })} />
+              <PayButton
+                op="payrollPay"
+                amount={S('net')}
+                label="صرف الرواتب"
+                onPay={bank => act('payrollPay', { month: m, bank })}
+              />
             )}
-            {run.jeId && <Button onClick={() => nav(`/finance/journal?je=${run.jeId}`)}>القيد</Button>}
+            {run.jeId && (
+              <Button op="finance.view" onClick={() => nav(`/finance/journal?je=${run.jeId}`)}>
+                القيد
+              </Button>
+            )}
           </>
         }
       />
@@ -294,7 +306,7 @@ function Runs() {
             </Button>
           }
         >
-          {run.status === 'draft' && (
+          {run.status === 'draft' && may('payrollEdit') && (
             <Extras
               key={L.id}
               line={L}
@@ -372,17 +384,18 @@ function Runs() {
 /** Overtime and deductions of one employee, open until the payroll is approved. */
 function Extras({ line, onSave }: { line: PayLine; onSave: (overtime: number, deductions: number) => void }) {
   const [o, setO] = useState<number | ''>(line.overtime || ''),
-    [d, setD] = useState<number | ''>(line.deductions || '');
+    [d, setD] = useState<number | ''>(line.deductions || ''),
+    over = r2(line.net - line.overtime + line.deductions + Number(o) - Number(d)) < 0;
   return (
     <div className="mb-4 grid grid-cols-[1fr_1fr_auto] items-end gap-3 rounded-xl bg-canvas p-3">
       <Field label="إضافي">
         <NumberInput value={o} placeholder="0" onValue={setO} />
       </Field>
-      <Field label="غياب وتأخير وخصومات">
+      <Field label="غياب وتأخير وخصومات" error={over ? 'أكثر من الراتب' : undefined}>
         <NumberInput value={d} placeholder="0" onValue={setD} />
       </Field>
       <Button
-        disabled={Number(o) === line.overtime && Number(d) === line.deductions}
+        disabled={over || (Number(o) === line.overtime && Number(d) === line.deductions)}
         onClick={() => onSave(Number(o), Number(d))}
       >
         تطبيق

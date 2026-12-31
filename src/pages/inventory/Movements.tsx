@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useDB } from '../../data/store';
 import { Badge, Card, DataTable, PageHeader, Segmented, Select, Stat, type Tone } from '../../components/ui';
 import { CsvButton, ProductCell } from '../../components/common';
@@ -93,8 +92,7 @@ const allMoves = (db: DB) =>
 export default function Movements() {
   const db = useDB(),
     pm = productMap(db),
-    bm = batchMap(db),
-    nav = useNavigate();
+    bm = batchMap(db);
   const [kind, setKind] = useState('all');
   const [pid, setPid] = useState('');
   const [days, setDays] = useState<'7' | '30' | '120'>('30');
@@ -131,7 +129,7 @@ export default function Movements() {
         rows={rows}
         empty="لا توجد حركة في هذه الفترة"
         rowKey={m => m.id}
-        onRow={m => m.to && nav(m.to)}
+        rowTo={m => m.to}
         pageSize={15}
         search={m => `${pm.get(m.productId)!.name} ${bm.get(m.batchId)?.lot} ${m.ref} ${m.who}`}
         searchPlaceholder="صنف أو دفعة أو مستند..."

@@ -128,7 +128,7 @@ export function ContactModal({ mode, visit, onClose, ...given }: ContactInput & 
       setHeat(l.heat);
     }
   };
-  const save = () => {
+  const save = async () => {
     const party = who === 'lead' ? { customerId: '', leadId: lid } : { customerId: cid, branchId: bid || undefined };
     const extra = {
       ...(shelf && site ? { shelf } : {}),
@@ -141,11 +141,14 @@ export function ContactModal({ mode, visit, onClose, ...given }: ContactInput & 
     const later = { ...party, repId, date, plannedTime: visit?.plannedTime ?? time, kind, goal, status: 'planned' as const };
     const r =
       mode === 'plan'
-        ? act('visitAdd', { visit: later })
+        ? await act('visitAdd', { visit: later })
         : visit
-          ? act('visitClose', { id: visit.id, patch: outcome, ...extra })
-          : act('visitAdd', { visit: { ...party, repId, date: TODAY, plannedTime: time, kind, goal, ...outcome }, ...extra });
-    if (r.ok && mode === 'log' && !met && again) act('visitAdd', { visit: later });
+          ? await act('visitClose', { id: visit.id, patch: outcome, ...extra })
+          : await act('visitAdd', {
+              visit: { ...party, repId, date: TODAY, plannedTime: time, kind, goal, ...outcome },
+              ...extra,
+            });
+    if (r.ok && mode === 'log' && !met && again) await act('visitAdd', { visit: later });
     if (r.ok) onClose();
   };
   const name = who === 'lead' ? lead?.name : cust?.name;

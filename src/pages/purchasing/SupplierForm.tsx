@@ -38,8 +38,8 @@ export function SupplierForm({
           <Button
             variant="primary"
             disabled={!s.name.trim()}
-            onClick={() => {
-              const r = act('supplierSave', { supplier: { ...s, name: s.name.trim() } });
+            onClick={async () => {
+              const r = await act('supplierSave', { supplier: { ...s, name: s.name.trim() } });
               if (r.ok) {
                 onSaved?.(r.ref!);
                 onClose();
@@ -91,7 +91,7 @@ export function SupplierForm({
           <Input placeholder="مثال: 30% مقدم والباقي عند الوصول" {...text('paymentTerms')} />
         </Field>
         <Field label="مدة التوريد (أيام)" hint="تدخل في حساب حد التنبيه المقترح">
-          <NumberInput value={s.leadDays || ''} onValue={v => set({ leadDays: v || 0 })} />
+          <NumberInput whole most={3650} value={s.leadDays || ''} onValue={v => set({ leadDays: v || 0 })} />
         </Field>
       </div>
     </Modal>

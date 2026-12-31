@@ -4,7 +4,8 @@ import { fmtDate, relDays } from '../dates';
 import { docExpiry } from '../selectors';
 import { setupSteps } from '../setup';
 import { REPORTS } from '../reports';
-import { norm, stem, wordsOf, type Answer, type Rule } from './kit';
+import { SERVER } from '../../data/remote';
+import { NO, norm, stem, wordsOf, type Answer, type Rule } from './kit';
 
 type Link = NonNullable<Answer['links']>[number];
 /** One button for each place, the first one highlighted. */
@@ -48,7 +49,9 @@ const setup: Rule = ({ db, has }) => {
       text: 'هذه نسخة العرض ببيانات تجريبية. لتبدأ بشركتك افتح صفحة الاستيراد وضع فيها ملفات الإكسل، وتفتح لك نسخة خاصة بالشركة لا تختلط مع بيانات العرض.',
       links: [{ label: 'استيراد من إكسل', to: '/import', primary: true }],
     };
-  const left = setupSteps(db).filter(s => !s.done);
+  const steps = setupSteps(db),
+    left = steps.filter(s => !s.done);
+  if (!steps.length) return NO;
   if (!left.length)
     return {
       guide: true,
@@ -86,6 +89,8 @@ interface Step {
   words: string[];
   text: string;
   label: string;
+  /** What it takes to do it. */
+  op: string;
   to: string;
 }
 /** Putting a mistake right: nothing that is in the books is ever edited or deleted. */
@@ -95,30 +100,35 @@ const MEND: Step[] = [
     words: ['شحنه', 'شحنات', 'شاحنه', 'حموله'],
     text: 'قبل انطلاق الشاحنة تعدّل الشحنة أو تحذفها من ملفها. وبعد الانطلاق اضغط «تراجع عن الانطلاق»، فتُلغى فاتورة المصنع بقيد عكسي، ثم عدّل الحمولة وسجّل الانطلاق من جديد. والمصروف الخطأ يُستبعد من مصاريف الشحنة نفسها.',
     label: 'كل الشحنات',
+    op: 'shipmentSave',
     to: '/shipments/list',
   },
   {
     words: ['مورد', 'المورد', 'موردين', 'مصنع'],
     text: 'من ذمم الموردين افتح الفاتورة واضغط «إلغاء الفاتورة»، فيُكتب قيد عكسي وتبقى في السجل ملغاة. وفاتورة البضاعة أو النقل على شحنة تُصحح من ملف الشحنة.',
     label: 'ذمم الموردين',
+    op: 'billCancel',
     to: '/finance/payables',
   },
   {
     words: ['تاريخ', 'تواريخ', 'صلاحيه', 'انتهاء', 'دفعه', 'دفعات'],
     text: 'من صفحة الدفعات والتتبع افتح الدفعة واضغط «تصحيح التواريخ»، ثم اكتب التاريخ الصحيح والسبب. التغيير يبقى في سجل التدقيق.',
     label: 'الدفعات والتتبع',
+    op: 'batchDates',
     to: '/inventory/batches',
   },
   {
     words: ['سند', 'سندات', 'قبض', 'صرف'],
     text: 'السند لا يُعدَّل ولا يُحذف. افتحه واضغط «إلغاء السند»، فيُكتب قيد عكسي وحده، ثم سجّل السند الصحيح.',
     label: 'سندات القبض والصرف',
+    op: 'cancelVoucher',
     to: '/finance/vouchers',
   },
   {
     words: ['فاتوره', 'فواتير', 'بيع'],
     text: 'الفاتورة الصادرة لا تُعدَّل ولا تُحذف. سجّل لها مرتجعاً بالكمية كلها، ثم اكتب الفاتورة الصحيحة.',
     label: 'المرتجعات',
+    op: 'creditNote',
     to: '/sales/returns',
   },
 ];
@@ -129,158 +139,183 @@ const HOW: Step[] = [
     words: ['جمركي', 'جمركيه', 'جمارك', 'جمرك', 'تخليص', 'فسح', 'رسوم'],
     text: 'من صفحة الجمارك والفسح اضغط مستند الشحنة واكتب رقمه وحالته. والرسوم والضريبة تُسجَّل من ملف الشحنة بزر «إضافة مصروف»، فتدخل الرسوم في تكلفة الكرتونة والضريبة في الإقرار.',
     label: 'الجمارك والفسح',
+    op: 'shipmentDoc',
     to: '/purchasing/customs',
   },
   {
     words: ['مقدمه', 'مقدم', 'عربون'],
     text: 'من أوامر الشراء افتح الأمر المعتمد واضغط «دفعة مقدمة للمورد». تبقى رصيداً لك عنده، وتُخصم من فاتورته عند انطلاق الشاحنة.',
     label: 'أوامر الشراء',
+    op: 'voucher',
     to: '/purchasing/orders',
   },
   {
     words: ['شحنه', 'شحنات', 'شاحنه', 'تريلا'],
     text: 'اضغط «إنشاء» ثم «شحنة من المصنع»، أو «تجهيز شحنة» من أمر الشراء. اكتب السائق والشاحنة والحمولة مع تاريخ صلاحية كل صنف. وبعد الانطلاق تكتب مكانها من «تحديث المكان»، وعند وصولها «استلام في المستودع».',
     label: 'شحنة جديدة',
+    op: 'shipmentSave',
     to: '/shipments/new',
   },
   {
     words: ['شراء', 'اطلب', 'طلبيه', 'مشتريات'],
     text: 'من صفحة أوامر الشراء اضغط «أمر شراء». النظام يقترح الكميات من سرعة البيع والموجود وما هو في الطريق، وبعد الاعتماد ترسله للمصنع بالواتساب وتفتح له شحنة.',
     label: 'أمر شراء جديد',
+    op: 'poAdd',
     to: '/purchasing/orders?new=1',
   },
   {
     words: ['شيك', 'شيكات'],
     text: 'سجّل سند قبض واختر الطريقة «شيك» مع رقمه وموعده، فيبقى تحت التحصيل. وفي «البنوك والشيكات» اضغط «تم التحصيل» عند دخوله الحساب، أو «رجع من البنك» إذا ارتجع، فيعود المبلغ على العميل.',
     label: 'الشيكات',
+    op: 'clearCheque',
     to: '/finance/banks?tab=cheques',
   },
   {
     words: ['محتمل', 'محتملين', 'فرصه', 'فرص'],
     text: 'من صفحة العملاء المحتملين اضغط «عميل محتمل»، ثم انقله من مرحلة إلى مرحلة. وعند الاتفاق يتحول إلى عميل بضغطة واحدة.',
     label: 'العملاء المحتملون',
+    op: 'leadSave',
     to: '/customers/leads',
   },
   {
     words: ['فرع', 'فروع', 'معرض', 'معارض'],
     text: 'من صفحة معارض العملاء وفروعهم اضغط «معرض أو فرع»، واختر العميل وتصنيف الفرع وحالة العرض فيه.',
     label: 'معارض العملاء وفروعهم',
+    op: 'branchSave',
     to: '/customers/branches',
   },
   {
     words: ['مرتجع', 'مرتجعات', 'ارجاع', 'رجع'],
     text: 'من صفحة المرتجعات اضغط «مرتجع»، واختر الفاتورة والكمية. السليم يرجع إلى المخزون والتالف لا يرجع، والقيد يُكتب وحده.',
     label: 'المرتجعات',
+    op: 'creditNote',
     to: '/sales/returns',
   },
   {
     words: ['فاتوره', 'ابيع', 'بيع'],
     text: 'اضغط «إنشاء» في أعلى الشاشة ثم فاتورة. اختر العميل والأصناف، والنظام يسحب من الدفعة الأقرب انتهاءً ويحسب العروض والضريبة.',
     label: 'فاتورة جديدة',
+    op: 'sales.create',
     to: '/sales/invoices?new=1',
   },
   {
     words: ['سند', 'قبض', 'صرف', 'تحصيل'],
     text: 'اضغط «إنشاء» في أعلى الشاشة ثم سند قبض أو سند صرف. اختر الطرف والمبلغ، والقيد المحاسبي يُكتب وحده.',
     label: 'سند قبض جديد',
+    op: 'voucher',
     to: '/finance/vouchers/new?kind=receipt',
   },
   {
     words: ['جرد'],
     text: 'من صفحة الجرد اضغط «جرد جديد» واختر المنطقة. اكتب العدد الموجود فعلاً، وعند الترحيل يُسجَّل الفرق وحده.',
     label: 'الجرد',
+    op: 'stockStart',
     to: '/inventory/stocktake',
   },
   {
     words: ['بضاعه', 'استلام', 'استلم', 'صلاحيه', 'تاريخ', 'كميه', 'مخزون'],
     text: 'من صفحة استلام البضاعة اكتب الصنف والكمية وتاريخ الصلاحية. الموجود عندك من قبل يدخل كرصيد أول المدة، وما يصل من مورد يدخل مع فاتورته.',
     label: 'استلام بضاعة',
+    op: 'stockOpening',
     to: '/inventory/receive',
   },
   {
     words: ['مندوب', 'مناديب', 'هدف', 'اهداف', 'عموله', 'عمولات'],
     text: 'من خطة المبيعات افتح «توزيع الأهداف»، وفيها إضافة المندوب وهدفه وعدد زياراته ونسبة عمولته.',
     label: 'توزيع الأهداف',
+    op: 'repSave',
     to: '/distribution/plan?tab=targets',
   },
   {
     words: ['زياره', 'زيارات', 'متابعه', 'اتصال', 'موعد'],
     text: 'من صفحة الزيارات والمتابعة اضغط «جدولة» لموعد قادم، أو «تسجيل متابعة» لزيارة أو اتصال تم مع نتيجته.',
     label: 'الزيارات والمتابعة',
+    op: 'visitAdd',
     to: '/distribution/visits',
   },
   {
     words: ['عرض', 'عروض', 'بونص', 'خصم'],
     text: 'من صفحة العروض والأسعار اضغط «عرض»: خصم على السعر أو كمية مجانية مثل 10 + 1، مع أصنافه ومدته. الفاتورة تطبقه وحدها.',
     label: 'العروض والأسعار',
+    op: 'promoAdd',
     to: '/sales/promotions',
   },
   {
     words: ['صنف', 'اصناف', 'منتج', 'منتجات', 'سعر', 'اسعار', 'الاسعار'],
     text: 'من صفحة الأصناف اضغط «صنف» لإضافة واحد، أو افتح الصنف نفسه لتعديل سعره وحد التنبيه.',
     label: 'الأصناف',
+    op: 'purchasing.create|sales.approve',
     to: '/inventory/products',
   },
   {
     words: ['عميل', 'عملاء', 'زبون', 'زباين'],
     text: 'من صفحة كل العملاء اضغط «عميل»، أو استورد القائمة كاملة من ملف إكسل.',
     label: 'عميل جديد',
+    op: 'customerAdd',
     to: '/customers?new=1',
   },
   {
     words: ['موظف', 'موظفين', 'راتب', 'رواتب'],
     text: 'أضف الموظفين من صفحة الموظفين بزر «موظف»، ثم جهّز مسير الشهر من صفحة الرواتب.',
     label: 'الموظفون',
+    op: 'employeeSave',
     to: '/hr',
   },
   {
     words: ['مورد', 'موردين', 'مصنع'],
     text: 'من صفحة الموردين اضغط «مورد»، واكتب عملته وشروط الدفع ومدة التوريد.',
     label: 'الموردون',
+    op: 'supplierSave',
     to: '/purchasing/suppliers',
   },
   {
     words: ['وثيقه', 'وثائق', 'رخصه', 'سجل', 'اقامه'],
     text: 'من مركز الوثائق اضغط «وثيقة»، واكتب رقمها وتاريخ انتهائها. النظام ينبهك قبل الموعد بشهر.',
     label: 'مركز الوثائق',
+    op: 'docSave',
     to: '/compliance',
   },
   {
     words: ['سياره', 'مركبه', 'فان'],
     text: 'من صفحة الأسطول اضغط «مركبة»، واكتب لوحتها وتواريخ الاستمارة والتأمين والفحص.',
     label: 'الأسطول',
+    op: 'vehicleSave',
     to: '/distribution/fleet',
   },
   {
     words: ['حساب', 'حسابات'],
     text: 'من دليل الحسابات اضغط «حساب» لإضافة واحد تحت المجموعة المناسبة، أو غيّر اسم حساب موجود.',
     label: 'دليل الحسابات',
+    op: 'accountSave',
     to: '/finance/accounts',
   },
   {
     words: ['نسخه', 'احتياطي', 'احتياطيه', 'احفظ', 'حفظ'],
-    text: 'من الإعدادات افتح «البيانات» ثم اضغط «نسخة احتياطية». ينزل ملف على جهازك ترجع منه كل بيانات الشركة.',
+    text: `من الإعدادات افتح «البيانات» ثم اضغط «${SERVER ? 'تنزيل نسخة' : 'نسخة احتياطية'}». ينزل ملف على جهازك ترجع منه كل بيانات الشركة.`,
     label: 'بيانات النظام',
+    op: 'admin',
     to: '/settings?tab=data',
   },
   {
     words: ['اكسل', 'استيراد', 'استورد', 'ملف', 'ملفات'],
     text: 'من صفحة الاستيراد ضع ملفات الإكسل كما هي. يعرض لك النظام ما قرأه والأخطاء التي فيها قبل أن يحفظ أي شيء.',
     label: 'استيراد من إكسل',
+    op: 'admin',
     to: '/import',
   },
 ];
-const how: Rule = ({ q, word }) => {
+const how: Rule = ({ q, word, may }) => {
   if (
     !/(^|\s)(كيف (?!ال(?!غ))(ا|ن|ب|ممكن|فيني)|وين (الاقي|بلاقي|اضيف|بضيف|اسجل|بسجل|اعمل|بعمل|اكتب|بكتب|ممكن|فيني)|طريقه)/.test(q)
   )
     return;
   const h = [...(word(...FIX) ? MEND : []), ...HOW].find(x => word(...x.words));
-  return h && { guide: true, text: h.text, links: [{ label: h.label, to: h.to, primary: true }] };
+  return h && (may(h.op) ? { guide: true, text: h.text, links: [{ label: h.label, to: h.to, primary: true }] } : NO);
 };
 /** «المبيعات حسب المدينة»: opens the report whose title shares the most words with the question. */
-const report: Rule = ({ q, has }) => {
+const report: Rule = ({ q, has, may }) => {
   if (!has('تقرير', 'حسب', 'كشف')) return;
+  if (!may('reports.view')) return has('تقرير') ? NO : undefined;
   const words = wordsOf(q).map(stem),
     [best] = REPORTS.map(r => ({ r, n: wordsOf(norm(r.title)).filter(w => w !== 'حسب' && words.includes(stem(w))).length }))
       .filter(x => x.n)
@@ -293,6 +328,7 @@ const report: Rule = ({ q, has }) => {
           links: [{ label: 'التقارير', to: '/reports', primary: true }],
         }
       : undefined;
+  if (!may(best.r.op)) return NO;
   return {
     guide: true,
     text: `عندنا تقرير «${best.r.title}»: ${best.r.sub}.`,

@@ -776,7 +776,8 @@ export interface Company {
 export interface DB {
   /** `demo` is the sample company; `company` starts empty and is filled from the owner's own files. */
   mode: 'demo' | 'company';
-  me: { name: string; title: string; avatar: string };
+  /** Who is at this screen. Without a role it is the manager: the books are on his own device. */
+  me: { name: string; title: string; avatar: string; role?: string };
   company: Company;
   accounts: Account[];
   journal: JournalEntry[];
@@ -821,4 +822,6 @@ export interface DB {
   started?: string;
   seq: Record<string, number>;
   accountIndex?: Set<string>;
+  /** What was taken out before these books were given to someone: lists by their name, and kinds of figures. */
+  hidden?: string[];
 }

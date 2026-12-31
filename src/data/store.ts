@@ -1,15 +1,19 @@
 import { create } from 'zustand';
 import type { DB } from './types';
-import { applyOp, toLog, type Op, type OpResult } from './ops';
+import { complete } from './complete';
+import { prepare } from './entry';
+import { applyOp, fromLog, toLog, type Op, type OpResult } from './ops';
+import { SERVER } from './remote';
 import { buildDB } from './seed/build';
 import { companyDB } from './seed/empty';
+import { mayOpen, mayTry, roleOf } from '../lib/access';
 import { TODAY } from '../lib/dates';
 import { pad } from '../lib/num';
 
 /**
  * Event-sourced store: the starting data is rebuilt on every load, and the user's own actions are kept as a log of operations in
- * localStorage, then replayed. The demo and the company each have their own log, so trying one never touches the other. Replace
- * this module with API calls when the backend is ready; the pages only use useDB() and act().
+ * localStorage, then replayed. The demo and the company each have their own log, so trying one never touches the other. On the
+ * company's server the log is kept there instead, and live.ts puts its own `act` in this store; the pages use both the same way.
  *
  * An operation that is in a company's log has to give the same result in every later version, or its figures change by themselves.
  * So a new check goes in the screen that asks for the figures, not in an operation that has been released, and an approval carries
@@ -102,30 +106,33 @@ interface Toast {
 }
 interface State {
   db: DB;
+  /** Goes up with every change. On the company's server it is the number of the last entry. */
   v: number;
+  /** The books are here. They always are on a device of one's own. */
+  loaded: boolean;
   ops: Op[];
   /** True when a company was started on this device, whichever data is open now. */
   hasCompany: boolean;
   copied: Copied;
   toasts: Toast[];
-  act: (t: string, p: any) => ActResult;
+  act: (t: string, p: any) => Promise<ActResult>;
   toast: (text: string, kind?: Toast['kind']) => void;
   /** Puts the demo back as it was. */
   reset: () => void;
   /** Shows the demo or the company, each with its own log. */
   open: (mode: Mode) => void;
   /** Starts the company's own books from an import, replacing what was there. */
-  startCompany: (p: unknown) => ActResult;
+  startCompany: (p: unknown) => Promise<ActResult>;
   backup: () => Backup;
   /** Called once the backup file is on the device: the reminder counts from there. */
   copiedTo: (b: Backup) => void;
-  restore: (x: unknown) => boolean;
+  restore: (x: unknown) => Promise<boolean>;
   dropCompany: () => void;
 }
 const NOT_SAVED = 'لم يُحفظ على هذا الجهاز: مساحة المتصفح ممتلئة أو الحفظ ممنوع. خذ نسخة احتياطية من الإعدادات.';
-const companyLog = loadOps('company'),
+const companyLog = SERVER ? [] : loadOps('company'),
   startMode: Mode = read(MODE) === 'company' && companyLog.length ? 'company' : 'demo',
-  initial = build(startMode, startMode === 'company' ? companyLog : loadOps('demo'));
+  initial = SERVER ? { db: companyDB(), ops: [] } : build(startMode, startMode === 'company' ? companyLog : loadOps('demo'));
 
 export const useStore = create<State>((set, get) => {
   const show = (mode: Mode, log: Op[]) => {
@@ -141,16 +148,22 @@ export const useStore = create<State>((set, get) => {
   return {
     db: initial.db,
     v: 0,
+    loaded: !SERVER,
     ops: initial.ops,
     hasCompany: companyLog.length > 0,
     copied: loadCopied(),
     toasts: [],
-    act: (t, p) => {
-      const op: Op = { t, at: now(), p: toLog(p) };
-      const db = get().db;
+    act: async (t, p) => {
+      const db = get().db,
+        at = now();
+      let touched = false;
       try {
-        const r = applyOp(db, op);
-        const ops = [...get().ops, op];
+        // The demo can be tried with anything; what goes into the books of a company is checked first
+        const ready = db.mode === 'company' ? prepare : complete,
+          op: Op = { t, at, p: toLog(ready(db, roleOf(db), t, fromLog(toLog(p)), at)) };
+        touched = true;
+        const r = applyOp(db, op),
+          ops = [...get().ops, op];
         const saved = saveOps(db.mode, ops);
         set({ db: { ...db }, v: get().v + 1, ops });
         if (r.message) get().toast(r.message, 'ok');
@@ -160,7 +173,7 @@ export const useStore = create<State>((set, get) => {
         const error = e instanceof Error ? e.message : String(e);
         get().toast(error, 'bad');
         // Whatever the operation had changed before it failed goes with it
-        set({ db: build(db.mode, get().ops).db, v: get().v + 1 });
+        if (touched) set({ db: build(db.mode, get().ops).db, v: get().v + 1 });
         return { ok: false, error };
       }
     },
@@ -175,10 +188,14 @@ export const useStore = create<State>((set, get) => {
       get().toast('تمت إعادة البيانات التجريبية لحالتها الأصلية', 'info');
     },
     open: mode => show(mode, loadOps(mode)),
-    startCompany: p => {
-      const log: Op[] = [{ t: 'companyStart', at: now(), p: toLog(p) }];
+    startCompany: async p => {
+      const log: Op[] = [],
+        db = companyDB(),
+        at = now();
       try {
-        applyOp(companyDB(), log[0]); // a dry run: nothing is replaced unless the import can be applied
+        // A dry run: nothing is replaced unless the import can be applied
+        log.push({ t: 'companyStart', at, p: toLog(prepare(db, roleOf(db), 'companyStart', fromLog(toLog(p)), at)) });
+        applyOp(db, log[0]);
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
         get().toast(error, 'bad');
@@ -198,7 +215,7 @@ export const useStore = create<State>((set, get) => {
       ops: get().db.mode === 'company' ? get().ops : loadOps('company'),
     }),
     copiedTo: b => mark({ ops: b.ops.length, at: b.savedAt }),
-    restore: x => {
+    restore: async x => {
       if (!isBackup(x)) {
         get().toast('هذا الملف ليس نسخة احتياطية من النظام', 'bad');
         return false;
@@ -218,7 +235,7 @@ export const useStore = create<State>((set, get) => {
   };
 });
 // Another window of the system wrote to the same books: take its log, so that neither window writes over the other.
-if (typeof window !== 'undefined')
+if (typeof window !== 'undefined' && !SERVER)
   window.addEventListener('storage', e => {
     const { db, open } = useStore.getState();
     if (e.key === COPIED) useStore.setState({ copied: loadCopied() });
@@ -230,4 +247,26 @@ export const backupDue = ({ db, ops, copied }: Pick<State, 'db' | 'ops' | 'copie
   db.mode === 'company' && ops.length > copied.ops && (ops[copied.ops].at.slice(0, 10) < TODAY || ops.length - copied.ops >= 50);
 
 export const useDB = () => useStore(s => s.db);
-export const useAct = () => useStore(s => s.act);
+/** On a number box while its text cannot be read. */
+export const UNREAD = 'data-unread';
+/** Records an entry. None goes out while a number on the page cannot be read, because the form has nothing in its place. */
+const act: State['act'] = async (t, p) => {
+  const { act, toast } = useStore.getState(),
+    box = document.querySelector<HTMLInputElement>(`input[${UNREAD}]`);
+  if (!box) return act(t, p);
+  const error = 'صحّح الرقم في الخانة الحمراء أولاً';
+  toast(error, 'bad');
+  box.focus();
+  return { ok: false, error };
+};
+export const useAct = () => act;
+/** For buttons and figures: whether the person at this screen can do such a thing at all, or see it. */
+export const useMay = () => {
+  const role = useStore(s => roleOf(s.db));
+  return (op: string | string[]) => mayTry(role, op);
+};
+/** Whether the person at this screen may open a page. */
+export const useOpens = () => {
+  const role = useStore(s => roleOf(s.db));
+  return (to: string) => mayOpen(role, to);
+};

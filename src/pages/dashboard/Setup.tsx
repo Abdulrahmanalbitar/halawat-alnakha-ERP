@@ -1,11 +1,13 @@
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, Flag } from 'lucide-react';
+import { useSession } from '../../data/remote';
 import { useDB } from '../../data/store';
 import { Button, Card, Progress, cn } from '../../components/ui';
 import { setupSteps } from '../../lib/setup';
 
 /** First steps of a new company. It leaves the dashboard once everything is filled in. */
 export function Setup({ className }: { className?: string }) {
+  useSession(s => s.people);
   const db = useDB(),
     nav = useNavigate(),
     steps = setupSteps(db),
@@ -21,7 +23,7 @@ export function Setup({ className }: { className?: string }) {
         <div className="min-w-0 flex-1">
           <div className="text-base font-semibold">تجهيز النظام</div>
           <div className="text-xs text-ink-3">
-            {done} من {steps.length} خطوات مكتملة
+            المكتمل {done} من {steps.length}
           </div>
         </div>
         <div className="w-40 max-sm:w-full">

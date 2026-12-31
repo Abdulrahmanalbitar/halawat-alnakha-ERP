@@ -132,6 +132,7 @@ export function Week({ month }: { month: string }) {
               <div className="flex items-center gap-2">
                 <span className="flex-1 text-xs leading-5 text-ink-2">{x.note}</span>
                 <Button
+                  op="weekNote"
                   size="sm"
                   className="no-print"
                   icon={<MessageSquareText className="h-3.5 w-3.5" />}
@@ -181,8 +182,8 @@ function NoteModal({ x, week, onClose }: { x: WeekRow; week: string; onClose: ()
           <Button onClick={onClose}>إلغاء</Button>
           <Button
             variant="primary"
-            onClick={() => {
-              if (act('weekNote', { repId: x.r.id, week, note: note.trim() }).ok) onClose();
+            onClick={async () => {
+              if ((await act('weekNote', { repId: x.r.id, week, note: note.trim() })).ok) onClose();
             }}
           >
             حفظ

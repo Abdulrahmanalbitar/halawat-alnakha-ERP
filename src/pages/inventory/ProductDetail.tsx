@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Pencil } from 'lucide-react';
-import { useDB } from '../../data/store';
-import { Badge, Button, Card, CardHeader, DataTable, IconButton, KV, PageHeader, Stat } from '../../components/ui';
+import { useDB, useMay } from '../../data/store';
+import { Badge, Button, Card, CardHeader, DataTable, IconButton, KV, NotThere, PageHeader, Stat } from '../../components/ui';
 import { AreaChart, HBars } from '../../components/charts';
 import { BATCH_STATUS, Barcode, ExpiryCell } from '../../components/common';
 import { ProductIcon } from '../../components/brand';
 import { customerMap, expiryInfo, madeOn, stockByProduct, supplierMap, velocity } from '../../lib/selectors';
 import { TODAY, addDays, diffDays, fmtDateShort } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
-import { arCartons, arDays } from '../../lib/ar';
+import { arBatches, arCartons, arDays } from '../../lib/ar';
 import { batchOrigin, productCosts } from '../../lib/stock';
 import { BatchDrawer } from './BatchDrawer';
 import { ProductForm } from './ProductForm';
@@ -17,6 +17,7 @@ import { ProductForm } from './ProductForm';
 export default function ProductDetail() {
   const { id } = useParams(),
     db = useDB(),
+    may = useMay(),
     nav = useNavigate();
   const p = db.products.find(x => x.id === id);
   const [openId, setOpen] = useState<string | null>(null),
@@ -50,7 +51,7 @@ export default function ProductDetail() {
         .slice(0, 6),
     };
   }, [db, p]);
-  if (!p || !data) return <div className="p-10 text-center text-ink-3">الصنف غير موجود</div>;
+  if (!p || !data) return <NotThere title="الصنف غير موجود" list="كل الأصناف" to="/inventory/products" />;
   const s = stockByProduct(db).get(p.id)!,
     v = velocity(db).get(p.id) ?? 0,
     sup = supplierMap(db).get(p.supplierId),
@@ -74,11 +75,13 @@ export default function ProductDetail() {
         sub={p.nameEn && <span dir="ltr">{p.nameEn}</span>}
         actions={
           <>
-            <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setEdit(true)}>
+            <Button op="productSave" icon={<Pencil className="h-4 w-4" />} onClick={() => setEdit(true)}>
               تعديل البطاقة
             </Button>
-            <Button onClick={() => nav('/inventory/receive')}>استلام بضاعة</Button>
-            <Button variant="primary" onClick={() => nav('/sales/pos')}>
+            <Button op="stockOpening" onClick={() => nav('/inventory/receive')}>
+              استلام بضاعة
+            </Button>
+            <Button op="pos.create" variant="primary" onClick={() => nav('/sales/pos')}>
               بيع
             </Button>
           </>
@@ -125,7 +128,12 @@ export default function ProductDetail() {
         </div>
         <div className="min-w-0 space-y-4">
           <Card className="grid grid-cols-2 gap-5 md:grid-cols-5">
-            <Stat label="متاح للبيع" value={num(s.sellable)} unit="كرتونة" hint={`${money0(s.value)} ر.س`} />
+            <Stat
+              label="متاح للبيع"
+              value={num(s.sellable)}
+              unit="كرتونة"
+              hint={may('cost') ? `${money0(s.value)} ر.س` : arBatches(batches.filter(b => b.qty > 0).length)}
+            />
             <Stat label="بيع يومي" value={v.toFixed(1)} unit="كرتونة" hint="آخر 30 يوماً" />
             <Stat label="يغطي" value={v ? Math.floor(s.sellable / v) : '—'} unit="يوم" hint={`التوريد ${arDays(lead)}`} />
             <Stat
@@ -136,6 +144,7 @@ export default function ProductDetail() {
               deltaTone="bad"
             />
             <Stat
+              op={['cost', 'money']}
               label="هامش فعلي"
               value={data.rev ? pct(1 - data.cost / data.rev) : '—'}
               hint={`مبيعات ${money0(data.rev)} ر.س`}
@@ -161,21 +170,25 @@ export default function ProductDetail() {
                     ['سعر الجملة', p.priceWholesale],
                     ['سعر التجزئة', p.priceRetail],
                   ] as const
-                ).map(([k, x], i) => (
-                  <div key={k} className="flex items-center justify-between rounded-xl bg-canvas px-3 py-2 text-sm">
-                    <span className="text-ink-2">{k}</span>
-                    <span className="flex items-center gap-2">
-                      {i > 0 && <Badge tone={1 - cost / x < 0.12 ? 'bad' : 'ok'}>{pct(1 - cost / x)}</Badge>}
-                      <b className="tabular-nums">{money(x)}</b>
-                    </span>
-                  </div>
-                ))}
+                )
+                  .slice(may('cost') ? 0 : 1)
+                  .map(([k, x]) => (
+                    <div key={k} className="flex items-center justify-between rounded-xl bg-canvas px-3 py-2 text-sm">
+                      <span className="text-ink-2">{k}</span>
+                      <span className="flex items-center gap-2">
+                        {may('cost') && x !== cost && (
+                          <Badge tone={1 - cost / x < 0.12 ? 'bad' : 'ok'}>{pct(1 - cost / x)}</Badge>
+                        )}
+                        <b className="tabular-nums">{money(x)}</b>
+                      </span>
+                    </div>
+                  ))}
               </div>
               <div className="mt-3 text-2xs text-ink-3">سعر الحبة بالتجزئة: {money(p.priceRetail / p.unitsPerCarton)} ر.س</div>
             </Card>
           </div>
           <Card>
-            <CardHeader title="الدفعات وتواريخ الصلاحية" sub="التكلفة الواصلة تختلف من شحنة لأخرى" />
+            <CardHeader title="الدفعات وتواريخ الصلاحية" sub={may('cost') ? 'التكلفة الواصلة تختلف من شحنة لأخرى' : undefined} />
             <DataTable
               rows={batches}
               empty="لا توجد دفعات من هذا الصنف في المستودع"
@@ -192,7 +205,7 @@ export default function ProductDetail() {
                 { key: 'pd', header: 'الإنتاج', cell: madeOn },
                 { key: 'e', header: 'الانتهاء', cell: b => <ExpiryCell date={b.expiryDate} days={expiryInfo(b).days} /> },
                 { key: 'q', header: 'المتبقي', align: 'end', cell: b => `${num(b.qty)} / ${num(b.qtyReceived)}` },
-                { key: 'c', header: 'التكلفة', align: 'end', cell: b => money(b.unitCost) },
+                { key: 'c', op: 'cost', header: 'التكلفة', align: 'end', cell: b => money(b.unitCost) },
                 {
                   key: 'st',
                   header: '',

@@ -1,4 +1,5 @@
 import type { DB } from '../data/types';
+import { mayOpen, roleOf } from './access';
 import { arCount, arCustomers, arDays, arItems } from './ar';
 import { TODAY, addDays, dayName, weekday } from './dates';
 import { money0, num } from './format';
@@ -210,5 +211,6 @@ export const alerts = (db: DB): Alert[] =>
       to: '/',
       cta: 'مراجعة',
     }));
-    return out.sort((a, b) => ORDER.indexOf(a.tone) - ORDER.indexOf(b.tone));
+    const role = roleOf(db);
+    return out.filter(a => mayOpen(role, a.to)).sort((a, b) => ORDER.indexOf(a.tone) - ORDER.indexOf(b.tone));
   });

@@ -5,6 +5,7 @@ import { IconButton, PageHeader, Tabs } from '../../components/ui';
 import { PrintButton } from '../../components/common';
 import { PrintSheet } from '../../components/print/PrintSheet';
 import { TODAY, addMonths, fmtDate, fmtMonth, monthKey } from '../../lib/dates';
+import { sees } from '../../lib/access';
 import { taskState } from '../../lib/plan';
 import { firstDay } from '../../lib/selectors';
 import { Overview } from './plan/Overview';
@@ -26,8 +27,18 @@ const PAPER: Record<Tab, { title: string; monthly?: boolean; wide?: boolean }> =
 
 export default function Plan() {
   const db = useDB(),
-    [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as Tab) || 'overview',
+    [params, setParams] = useSearchParams(),
+    late = db.tasks.filter(t => taskState(t) === 'late').length;
+  const tabs = (
+      [
+        { value: 'overview', label: 'الإنجاز' },
+        { value: 'week', label: 'المتابعة الأسبوعية' },
+        { value: 'targets', label: 'توزيع الأهداف' },
+        { value: 'commission', label: 'العمولات' },
+        { value: 'tasks', label: 'خطة 90 يوماً', count: late || undefined },
+      ] as { value: Tab; label: string; count?: number }[]
+    ).filter(t => t.value !== 'commission' || sees(db, 'commissions')),
+    tab = tabs.find(t => t.value === params.get('tab'))?.value ?? 'overview',
     first = monthKey(firstDay(db)),
     last = addMonths(NOW, -1),
     month = params.get('m') || (tab === 'commission' && last >= first ? last : NOW);
@@ -40,8 +51,7 @@ export default function Plan() {
       if (x.m) p.set('m', x.m);
       return p;
     });
-  const late = db.tasks.filter(t => taskState(t) === 'late').length,
-    paper = PAPER[tab];
+  const paper = PAPER[tab];
   return (
     <div>
       <PageHeader
@@ -65,18 +75,7 @@ export default function Plan() {
           </>
         }
       />
-      <Tabs
-        className="no-print mb-4"
-        value={tab}
-        onChange={t => go({ tab: t })}
-        items={[
-          { value: 'overview', label: 'الإنجاز' },
-          { value: 'week', label: 'المتابعة الأسبوعية' },
-          { value: 'targets', label: 'توزيع الأهداف' },
-          { value: 'commission', label: 'العمولات' },
-          { value: 'tasks', label: 'خطة 90 يوماً', count: late || undefined },
-        ]}
-      />
+      <Tabs className="no-print mb-4" value={tab} onChange={t => go({ tab: t })} items={tabs} />
       <PrintSheet title={paper.title} sub={paper.monthly ? fmtMonth(month) : `بتاريخ ${fmtDate(TODAY)}`} wide={paper.wide}>
         {tab === 'overview' && <Overview month={month} />}
         {tab === 'week' && <Week key={month} month={month} />}

@@ -1123,10 +1123,10 @@ export function ledgerTotals(db: DB, opts: { from?: string; to?: string } = {}) 
     if (opts.from && je.date < opts.from) continue;
     if (opts.to && je.date > opts.to) continue;
     for (const l of je.lines) {
-      const b = m.get(l.account) ?? { debit: 0, credit: 0 };
+      let b = m.get(l.account);
+      if (!b) m.set(l.account, (b = { debit: 0, credit: 0 }));
       b.debit += l.debit;
       b.credit += l.credit;
-      m.set(l.account, b);
     }
   }
   return m;

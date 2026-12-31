@@ -160,7 +160,7 @@ export default function Fleet() {
                 ]}
               />
             )}
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+            <Button op="vehicleSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
               مركبة
             </Button>
           </>
@@ -172,7 +172,7 @@ export default function Fleet() {
             title="لا توجد مركبات بعد"
             sub="أضف سيارات التوزيع ليصلك تنبيه قبل انتهاء الاستمارة والتأمين والفحص وكرت التشغيل"
             action={
-              <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+              <Button op="vehicleSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
                 إضافة مركبة
               </Button>
             }
@@ -284,7 +284,11 @@ export default function Fleet() {
           onClose={() => setOpen(null)}
           title={open.model}
           sub={open.plate}
-          footer={<Button onClick={() => setForm(open)}>تعديل البيانات</Button>}
+          footer={
+            <Button op="vehicleSave" onClick={() => setForm(open)}>
+              تعديل البيانات
+            </Button>
+          }
         >
           <VehicleArt v={open} />
           <CardHeader className="mt-4" title="تواريخ الوثائق" />

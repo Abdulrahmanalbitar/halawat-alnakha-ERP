@@ -2,9 +2,9 @@ import { useState } from 'react';
 import type { ShipDoc, Shipment } from '../../data/types';
 import { useAct } from '../../data/store';
 import { Button, Field, Input, Modal, Segmented } from '../../components/ui';
-import { TODAY } from '../../lib/dates';
+import { TODAY, rightNow } from '../../lib/dates';
 import { truckMove } from '../../lib/shipMove';
-import { PAPER_STATE, destination, paperInfo, rightNow } from '../../lib/shipments';
+import { PAPER_STATE, destination, paperInfo } from '../../lib/shipments';
 import { TruckFields } from './TruckFields';
 
 /** One paper of the shipment: how far it is, its number and its date. Without a paper it adds one that is not on the list. */
@@ -13,9 +13,9 @@ export function PaperDialog({ s, doc, onClose }: { s: Shipment; doc?: ShipDoc; o
     info = doc && paperInfo(doc.key),
     [d, setD] = useState<ShipDoc>(() => doc ?? { key: '', label: '', status: 'ok' });
   const set = (x: Partial<ShipDoc>) => setD({ ...d, ...x });
-  const save = () => {
+  const save = async () => {
     const label = d.label.trim(),
-      r = act('shipmentDoc', {
+      r = await act('shipmentDoc', {
         id: s.id,
         doc: { ...d, key: d.key || `x-${label}`, label, ref: d.ref?.trim() || undefined, date: d.date || undefined },
       });
@@ -91,7 +91,10 @@ export function TruckDialog({ s, onClose }: { s: Shipment; onClose: () => void }
       footer={
         <>
           <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" onClick={() => act('shipmentMove', truckMove(s, sy, sa, rightNow())).ok && onClose()}>
+          <Button
+            variant="primary"
+            onClick={async () => (await act('shipmentMove', truckMove(s, sy, sa, rightNow()))).ok && onClose()}
+          >
             حفظ
           </Button>
         </>

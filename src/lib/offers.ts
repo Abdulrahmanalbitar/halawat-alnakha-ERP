@@ -35,6 +35,14 @@ export function bestOffer(db: DB, productId: string, paid: number): OfferLine {
   }
   return best;
 }
+/** The highest discount that the running offers can give on `qty` cartons, the free ones included. */
+export const mostOff = (db: DB, productId: string, qty: number) =>
+  Math.max(
+    0,
+    ...db.promotions
+      .filter(p => isRunning(p) && p.productIds.includes(productId))
+      .map(({ bonus: b, discPct }) => (b ? (100 * Math.floor(qty / (b.buy + b.free)) * b.free) / qty : discPct)),
+  );
 export const runningOffer = (db: DB, productId: string) =>
   db.promotions.find(p => isRunning(p) && p.productIds.includes(productId));
 /** Cartons still missing to earn the next free ones, when a quantity offer runs on the product. */

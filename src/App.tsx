@@ -1,6 +1,9 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { Shell } from './components/layout/Shell';
+import { NotThere } from './components/ui';
+import { SERVER, useSession } from './data/remote';
+import { useStore } from './data/store';
 
 const P = (f: () => Promise<{ default: React.ComponentType }>) => {
   const C = lazy(f);
@@ -66,21 +69,39 @@ const routes: [string, ReactNode][] = [
   ['/assistant', P(() => import('./pages/Assistant'))],
   ['/import', P(() => import('./pages/import/Import'))],
   ['/settings', P(() => import('./pages/Settings'))],
+  ...(SERVER ? [['/account', P(() => import('./pages/account/Account'))] as [string, ReactNode]] : []),
 ];
 
+const Door = lazy(() => import('./pages/door/Door'));
+
 export default function App() {
+  const { need } = useSession(),
+    loaded = useStore(s => s.loaded),
+    shut = !!SERVER && (!loaded || !!need);
   return (
     <HashRouter>
-      <Shell>
-        <Suspense fallback={<Loading />}>
-          <Routes>
-            {routes.map(([path, el]) => (
-              <Route key={path} path={path} element={el} />
-            ))}
-            <Route path="*" element={<div className="p-10 text-center text-ink-3">الصفحة غير موجودة</div>} />
-          </Routes>
-        </Suspense>
-      </Shell>
+      {/* When a session ends, the door closes over the page and everything typed on it stays where it is */}
+      {loaded && need !== 'books' && (
+        <div inert={shut}>
+          <Shell>
+            <Suspense fallback={<Loading />}>
+              <Routes>
+                {routes.map(([path, el]) => (
+                  <Route key={path} path={path} element={el} />
+                ))}
+                <Route path="*" element={<NotThere title="الصفحة غير موجودة" list="العودة إلى الرئيسية" to="/" />} />
+              </Routes>
+            </Suspense>
+          </Shell>
+        </div>
+      )}
+      {shut && (
+        <div className="fixed inset-0 z-[80] overflow-auto bg-white">
+          <Suspense fallback={<Loading />}>
+            <Door />
+          </Suspense>
+        </div>
+      )}
     </HashRouter>
   );
 }

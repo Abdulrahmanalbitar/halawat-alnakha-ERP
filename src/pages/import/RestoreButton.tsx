@@ -9,9 +9,9 @@ import { fmtDate } from '../../lib/dates';
 export function RestoreButton({ className, onDone }: { className?: string; onDone?: () => void }) {
   const input = useRef<HTMLInputElement>(null),
     [wait, setWait] = useState<unknown>();
-  const go = (x: unknown) => {
+  const go = async (x: unknown) => {
     setWait(undefined);
-    if (useStore.getState().restore(x)) onDone?.();
+    if (await useStore.getState().restore(x)) onDone?.();
   };
   return (
     <div className={className}>

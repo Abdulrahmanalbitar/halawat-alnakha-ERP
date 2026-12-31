@@ -51,10 +51,12 @@ export function EmployeeForm({ employee, onClose }: { employee?: Employee; onClo
           <Button
             variant="primary"
             disabled={!e.name.trim() || !e.title.trim() || !e.hireDate || twin || endBad}
-            onClick={() =>
-              act('employeeSave', {
-                employee: { ...e, name: e.name.trim(), title: e.title.trim(), endDate: gone ? e.endDate : undefined },
-              }).ok && onClose()
+            onClick={async () =>
+              (
+                await act('employeeSave', {
+                  employee: { ...e, name: e.name.trim(), title: e.title.trim(), endDate: gone ? e.endDate : undefined },
+                })
+              ).ok && onClose()
             }
           >
             حفظ
@@ -135,7 +137,7 @@ export function EmployeeForm({ employee, onClose }: { employee?: Employee; onClo
           <Input {...date('passportExpiry')} />
         </Field>
         <Field label="رصيد الإجازات (أيام)">
-          <NumberInput value={e.leaveBalance} onValue={v => set({ leaveBalance: v || 0 })} />
+          <NumberInput signed most={1000} value={e.leaveBalance} onValue={v => set({ leaveBalance: v || 0 })} />
         </Field>
       </div>
       <div className="mb-2 mt-5 text-sm font-semibold">الراتب الشهري</div>

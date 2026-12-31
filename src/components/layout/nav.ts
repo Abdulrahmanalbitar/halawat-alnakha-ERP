@@ -15,6 +15,8 @@ import {
   FileSpreadsheet,
   type LucideIcon,
 } from 'lucide-react';
+import type { Role } from '../../data/types';
+import { mayOpen } from '../../lib/access';
 
 export interface NavItem {
   to: string;
@@ -130,6 +132,11 @@ export const NAV: NavGroup[] = [
   { key: 'imp', label: 'استيراد من إكسل', icon: FileSpreadsheet, to: '/import' },
   { key: 'set', label: 'الإعدادات والصلاحيات', icon: Settings, to: '/settings' },
 ];
+/** The groups and pages that this role may open. */
+export const navFor = (role: Role | undefined) =>
+  NAV.map(g => ({ ...g, items: g.items?.filter(i => mayOpen(role, i.to)) })).filter(g =>
+    g.items ? g.items.length : mayOpen(role, g.to!),
+  );
 export const ALL_PAGES = NAV.flatMap(g =>
   g.items ? g.items.map(i => ({ ...i, group: g.label })) : [{ to: g.to!, label: g.label, group: '' }],
 );

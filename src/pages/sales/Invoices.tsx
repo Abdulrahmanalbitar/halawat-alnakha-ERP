@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import type { Invoice } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { Badge, Button, Card, DataTable, Empty, PageHeader, Segmented, Stat, type Column } from '../../components/ui';
 import { CsvButton } from '../../components/common';
 import { PAY_STATE, customerMap, outstanding, payState, repMap } from '../../lib/selectors';
@@ -14,6 +14,7 @@ import { InvoiceEditor } from './InvoiceEditor';
 
 export default function Invoices() {
   const db = useDB(),
+    may = useMay(),
     act = useAct(),
     nav = useNavigate(),
     cm = customerMap(db),
@@ -147,7 +148,7 @@ export default function Invoices() {
                 ])
               }
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSp({ new: '1' })}>
+            <Button op="sales.create" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSp({ new: '1' })}>
               فاتورة
             </Button>
           </>
@@ -157,7 +158,7 @@ export default function Invoices() {
         <Stat label="فواتير الفترة" value={num(sales.length)} />
         <Stat label="صافي المبيعات" value={compact(net)} unit="ر.س" />
         <Stat label="الضريبة" value={compact(sumBy(sales, i => i.vat))} unit="ر.س" />
-        <Stat label="هامش الربح" value={pct(net ? 1 - cost / net : 0)} />
+        <Stat op="cost" label="هامش الربح" value={pct(net ? 1 - cost / net : 0)} />
         <Stat label="غير محصّل" value={compact(owed(base))} unit="ر.س" />
         {linked ? (
           <Stat label="قبول زاتكا" value={pct(1 - sales.filter(i => issues.includes(i)).length / Math.max(1, sales.length), 1)} />
@@ -180,6 +181,7 @@ export default function Invoices() {
                 {i.zatca.error ?? 'لم تُرسل بعد، ستُرسل تلقائياً أو أرسلها الآن'}
               </span>
               <Button
+                op="zatcaResubmit"
                 size="sm"
                 variant="dark"
                 icon={<RefreshCw className="h-3.5 w-3.5" />}
@@ -195,7 +197,7 @@ export default function Invoices() {
         rows={rows}
         columns={cols}
         rowKey={i => i.id}
-        onRow={i => nav(`/sales/invoices/${i.id}`)}
+        rowTo={i => `/sales/invoices/${i.id}`}
         pageSize={14}
         search={i => `${i.id} ${cm.get(i.customerId)?.name}`}
         searchPlaceholder="رقم الفاتورة أو العميل..."
@@ -243,7 +245,9 @@ export default function Invoices() {
           </>
         }
       />
-      {sp.get('new') && <InvoiceEditor customerId={sp.get('customer') ?? undefined} onClose={() => setSp({})} />}
+      {sp.get('new') && may('sales.create') && (
+        <InvoiceEditor customerId={sp.get('customer') ?? undefined} onClose={() => setSp({})} />
+      )}
     </div>
   );
 }

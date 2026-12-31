@@ -65,7 +65,7 @@ export default function Accounts() {
               header={['الرمز', 'الاسم', 'النوع', 'الأب', 'الرصيد']}
               rows={() => db.accounts.map(a => [a.code, a.name, TYPE[a.type], a.parent, Math.round(total(a) * 100) / 100])}
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+            <Button op="accountSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
               حساب
             </Button>
           </>
@@ -138,6 +138,7 @@ export default function Accounts() {
               <span className="w-10 shrink-0 pe-1">
                 {!a.isGroup && (
                   <IconButton
+                    op="accountSave"
                     label={`تعديل اسم ${a.name}`}
                     className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100 max-sm:opacity-60"
                     onClick={() => setForm(a)}
@@ -175,7 +176,7 @@ function AccountForm({ account, onClose }: { account?: Account; onClose: () => v
           <Button
             variant="primary"
             disabled={!name.trim() || name.trim() === account?.name}
-            onClick={() => act('accountSave', { account: { code, name, parent } }).ok && onClose()}
+            onClick={async () => (await act('accountSave', { account: { code, name, parent }, isNew: !account })).ok && onClose()}
           >
             حفظ
           </Button>

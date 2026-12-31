@@ -1,6 +1,8 @@
 import type { DB } from '../data/types';
+import { SERVER, useSession } from '../data/remote';
+import { mayTry, roleOf } from './access';
 import { openingCash } from './accounts';
-import { arCount, arCustomers, arItems, arReps } from './ar';
+import { arCount, arCustomers, arItemsAlone, arReps } from './ar';
 import { realCustomers } from './customers';
 import { memo } from './selectors';
 
@@ -9,16 +11,21 @@ export interface Step {
   title: string;
   sub: string;
   done: boolean;
+  /** What it takes to do it. */
+  op: string | string[];
   to: string;
   cta: string;
 }
 /** Names that came from a template and are waiting for the real person, such as «المندوب 1». */
 export const isPlaceholderName = (name: string) => /^(ال)?مندوب\s*\d*$/.test(name.trim());
 
-/** What is still missing before a company can work on the system, in the order that makes sense to fill it in. */
-export const setupSteps = (db: DB): Step[] =>
-  memo(db, 'setup', () => {
-    const pending = db.pendingStock?.length ?? 0,
+/** What is still missing before a company can work on the system, in the order that makes sense to fill it in. Each sees his own part. */
+export function setupSteps(db: DB): Step[] {
+  const people = SERVER ? (useSession.getState().people ?? 0) : undefined;
+  return memo(db, `setup-${people}`, () => {
+    const role = roleOf(db),
+      files = mayTry(role, 'admin'),
+      pending = db.pendingStock?.length ?? 0,
       unnamed = db.reps.filter(r => isPlaceholderName(r.name)).length,
       customers = realCustomers(db).length,
       c = db.company,
@@ -28,25 +35,27 @@ export const setupSteps = (db: DB): Step[] =>
         [c.address, 'العنوان'],
         [c.phone, 'الهاتف'],
       ].filter(([v]) => !v);
-    return [
+    const steps: Step[] = [
       {
         key: 'products',
         title: 'الأصناف والأسعار',
-        sub: db.products.length ? arItems(db.products.length) : 'من ملف إكسل أو من شاشة الأصناف',
+        sub: db.products.length ? arItemsAlone(db.products.length) : 'من ملف إكسل أو من شاشة الأصناف',
         done: db.products.length > 0,
-        to: '/import',
-        cta: 'استيراد',
+        op: ['productSave', 'purchasing.create|sales.approve'],
+        to: files ? '/import' : '/inventory/products',
+        cta: files ? 'استيراد' : 'إضافة',
       },
       {
         key: 'stock',
         title: pending ? 'تواريخ الصلاحية' : 'رصيد المستودع',
         sub: pending
-          ? `${arItems(pending)} تنتظر التاريخ لتدخل المخزون`
+          ? `بانتظار كتابة التاريخ: ${arItemsAlone(pending)}`
           : db.batches.length
             ? arCount(db.batches.length, ['دفعة واحدة', 'دفعتان', 'دفعات', 'دفعة'])
             : 'الكمية الموجودة مع تاريخ انتهائها',
         done: !pending && db.batches.length > 0,
-        to: '/inventory/receive',
+        op: 'stockOpening',
+        to: pending ? '/inventory/receive' : '/inventory/receive?open=1',
         cta: pending ? 'كتابة التواريخ' : 'إدخال الرصيد',
       },
       {
@@ -54,6 +63,7 @@ export const setupSteps = (db: DB): Step[] =>
         title: 'بيانات الشركة',
         sub: missing.length ? `ناقص: ${missing.map(([, l]) => l).join('، ')}` : 'تظهر في الفواتير والسندات',
         done: !missing.length,
+        op: 'companySave',
         to: '/settings?tab=company&edit=1',
         cta: 'إكمال',
       },
@@ -62,6 +72,7 @@ export const setupSteps = (db: DB): Step[] =>
         title: 'أرصدة الصندوق والبنوك',
         sub: openingCash(db).size ? 'مسجلة' : 'الموجود يوم بدء العمل',
         done: openingCash(db).size > 0,
+        op: 'openBalances',
         to: '/finance/banks?open=1',
         cta: 'إدخال',
       },
@@ -74,6 +85,7 @@ export const setupSteps = (db: DB): Step[] =>
             ? arReps(db.reps.length)
             : 'الاسم والقطاع والهدف والعمولة',
         done: db.reps.length > 0 && !unnamed,
+        op: ['repSave', 'money'],
         to: '/distribution/plan?tab=targets',
         cta: unnamed ? 'كتابة الأسماء' : 'إضافة',
       },
@@ -82,8 +94,21 @@ export const setupSteps = (db: DB): Step[] =>
         title: 'العملاء',
         sub: customers ? arCustomers(customers) : 'من ملف إكسل أو واحداً واحداً',
         done: customers > 0,
+        op: 'customerAdd',
         to: '/customers?new=1',
         cta: 'إضافة',
       },
     ];
+    if (people !== undefined)
+      steps.push({
+        key: 'people',
+        title: 'المستخدمون',
+        sub: people > 1 ? arCount(people, ['مستخدم واحد', 'مستخدمان', 'مستخدمين', 'مستخدماً']) : 'اسم دخول وصلاحيات لكل موظف',
+        done: people > 1,
+        op: 'admin',
+        to: '/settings?tab=users',
+        cta: 'إضافة',
+      });
+    return steps.filter(s => mayTry(role, s.op));
   });
+}

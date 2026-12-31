@@ -68,7 +68,7 @@ export default function LiveTracking() {
             <Button onClick={() => nav('/shipments/list')} icon={<ListFilter className="h-4 w-4" />}>
               كل الشحنات
             </Button>
-            <Button variant="primary" onClick={() => nav('/shipments/new')} icon={<Plus className="h-4 w-4" />}>
+            <Button op="shipmentSave" variant="primary" onClick={() => nav('/shipments/new')} icon={<Plus className="h-4 w-4" />}>
               شحنة جديدة
             </Button>
           </>
@@ -94,7 +94,12 @@ export default function LiveTracking() {
                 title="لا توجد شحنات نشطة"
                 sub="افتح شحنة من أمر شراء معتمد، فتظهر هنا مع مكانها على الطريق وموعد وصولها"
                 action={
-                  <Button variant="primary" onClick={() => nav('/shipments/new')} icon={<Plus className="h-4 w-4" />}>
+                  <Button
+                    op="shipmentSave"
+                    variant="primary"
+                    onClick={() => nav('/shipments/new')}
+                    icon={<Plus className="h-4 w-4" />}
+                  >
                     شحنة جديدة
                   </Button>
                 }
@@ -246,7 +251,7 @@ function Selected({ s, onClose }: { s: Shipment; onClose: () => void }) {
       )}
       <div className="mt-3 grid gap-2">
         {!isLoading(s) && (
-          <Button icon={<MapPin className="h-4 w-4" />} onClick={() => setMove(true)}>
+          <Button op="shipmentMove" icon={<MapPin className="h-4 w-4" />} onClick={() => setMove(true)}>
             تحديث المكان
           </Button>
         )}
