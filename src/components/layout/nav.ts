@@ -58,6 +58,7 @@ export const NAV: NavGroup[] = [
     icon: Package,
     items: [
       { to: '/inventory/expiry', label: 'مركز الصلاحيات' },
+      { to: '/inventory/picking', label: 'تجهيز الطلبات' },
       { to: '/inventory/batches', label: 'الدفعات والتتبع' },
       { to: '/inventory/products', label: 'الأصناف' },
       { to: '/inventory/warehouse', label: 'خريطة المستودع' },

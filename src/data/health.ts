@@ -13,9 +13,17 @@ const uneven = (j: JournalEntry) => {
   for (const l of j.lines) t += l.debit - l.credit;
   return !(Math.abs(t) < 0.006);
 };
+/** Cartons that the orders which are ready have taken aside, by batch. */
+const setAside = (db: DB) => {
+  const m = new Map<string, number>();
+  for (const o of db.orders)
+    if (o.status === 'ready') for (const x of o.picks ?? []) m.set(x.batchId, (m.get(x.batchId) ?? 0) + x.qty);
+  return m;
+};
 /**
- * The three rules that every operation has to keep: entries in balance, stock equal to its account, and what each customer and
- * supplier owes or is owed equal to the accounts that sum them up. Returns the first rule that is broken.
+ * The rules that every operation has to keep: entries in balance, stock equal to its account, what each customer and supplier owes
+ * or is owed equal to the accounts that sum them up, and as many cartons set aside as the orders that wait for them hold. Returns
+ * the first rule that is broken.
  */
 export function unsound(db: DB): string | undefined {
   const t = ledgerTotals(db),
@@ -27,6 +35,9 @@ export function unsound(db: DB): string | undefined {
   if (off(total(db.batches.map(b => b.qty * b.unitCost)), bal(ACC.inventory), 0.5)) return 'قيمة المخزون لا تساوي حسابه';
   if (off(total([...invoiceOutstanding(db).values()].filter(v => v > 0)), bal(ACC.ar), 0.5)) return 'ذمم العملاء لا تساوي حسابها';
   if (off(total(billOutstanding(db).values()), -bal(ACC.ap), 0.5)) return 'ذمم الموردين لا تساوي حسابها';
+  const aside = setAside(db);
+  if (db.batches.some(b => (b.held ?? 0) !== (aside.get(b.id) ?? 0) || (b.held ?? 0) > b.qty))
+    return 'الكراتين المحجوزة لا تساوي الطلبات الجاهزة';
 }
 
 /** What a company reads off its books: balances, stock, what is owed, and its shipments. */
@@ -36,10 +47,26 @@ export const figures = (db: DB) => {
     accounts: Object.fromEntries(
       [...ledgerTotals(db)].sort(([a], [b]) => a.localeCompare(b)).map(([code, t]) => [code, [r2(t.debit), r2(t.credit)]]),
     ),
-    stock: db.batches.map(b => [b.id, b.productId, b.lot, b.qty, b.unitCost, b.expiryDate, b.status].join(' ')),
+    stock: db.batches.map(b =>
+      [b.id, b.productId, b.lot, b.qty, b.unitCost, b.expiryDate, b.status, ...(b.held ? [`held ${b.held}`] : [])].join(' '),
+    ),
     customers: owed(invoiceOutstanding(db)),
     suppliers: owed(billOutstanding(db)),
     shipments: db.shipments.map(s => [s.id, s.status, s.cartons, s.eta, s.costs.length].join(' ')),
+    // Books from before there were orders look the same as they did
+    ...(db.orders.length + db.quotes.length > 0 && {
+      orders: db.orders.map(o =>
+        [
+          o.id,
+          o.customerId,
+          o.status,
+          o.deliveryDate,
+          o.invoiceId ?? '-',
+          ...o.lines.map(l => `${l.productId}x${l.qty}@${l.price}`),
+        ].join(' '),
+      ),
+      quotes: db.quotes.map(q => [q.id, q.customerId || q.leadId, q.status, q.validTo, q.orderId ?? '-'].join(' ')),
+    }),
     records: { journal: db.journal.length, invoices: db.invoices.length, vouchers: db.vouchers.length, audit: db.audit.length },
   };
 };

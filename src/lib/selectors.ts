@@ -1,5 +1,5 @@
 import type { DB, Batch, Invoice, POStatus, Shipment } from '../data/types';
-import { ACC, ledgerTotals, partyBalances, invoiceOutstanding, billOutstanding, isDebitNature } from '../data/engine';
+import { ACC, freeOf, ledgerTotals, partyBalances, invoiceOutstanding, billOutstanding, isDebitNature } from '../data/engine';
 import { moneyAccounts } from './accounts';
 import { TODAY, daysFromToday, addDays, diffDays, fmtDate, fmtDateShort } from './dates';
 import { r2 } from './num';
@@ -57,15 +57,16 @@ export const vanQtyByBatch = (db: DB) =>
   });
 export const stockByProduct = (db: DB) =>
   memo(db, 'stock', () => {
-    const m = new Map<string, { qty: number; value: number; batches: number; sellable: number }>();
-    for (const p of db.products) m.set(p.id, { qty: 0, value: 0, batches: 0, sellable: 0 });
+    const m = new Map<string, { qty: number; value: number; batches: number; sellable: number; held: number }>();
+    for (const p of db.products) m.set(p.id, { qty: 0, value: 0, batches: 0, sellable: 0, held: 0 });
     for (const b of db.batches) {
       if (b.qty <= 0) continue;
       const s = m.get(b.productId)!;
       s.qty += b.qty;
       s.value += b.qty * b.unitCost;
       s.batches++;
-      if (b.status === 'available' && b.expiryDate > TODAY) s.sellable += b.qty;
+      s.held += b.held ?? 0;
+      if (b.status === 'available' && b.expiryDate > TODAY) s.sellable += freeOf(b);
     }
     return m;
   });

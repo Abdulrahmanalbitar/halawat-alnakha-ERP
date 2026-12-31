@@ -25,7 +25,18 @@ const dayNo = (i: number) => (i + 6) % 7;
 const DIGITS = new Set(['phone', 'accountantPhone', 'crNo', 'vatNo']);
 
 /** Adds a customer, edits one, or opens an account for a lead that is ready to buy. */
-export function CustomerForm({ customer, lead, onClose }: { customer?: Customer; lead?: Lead; onClose: () => void }) {
+export function CustomerForm({
+  customer,
+  lead,
+  onClose,
+  onSaved,
+}: {
+  customer?: Customer;
+  lead?: Lead;
+  onClose: () => void;
+  /** What follows a new account. Without it, its page opens. */
+  onSaved?: (id: string) => void;
+}) {
   const db = useDB(),
     act = useAct(),
     // How much a customer may owe, and since when, is for the people who approve accounts
@@ -82,10 +93,10 @@ export function CustomerForm({ customer, lead, onClose }: { customer?: Customer;
     }
     const c: Customer = { ...x, id: nextCustomerId(db), ...placeOf(db, f.city, f.district) };
     const r = await (lead ? act('leadConvert', { id: lead.id, customer: c }) : act('customerAdd', c));
-    if (r.ok) {
-      onClose();
-      nav(`/customers/${r.ref}`);
-    }
+    if (!r.ok) return;
+    onClose();
+    if (onSaved) onSaved(r.ref!);
+    else nav(`/customers/${r.ref}`);
   };
   return (
     <Modal

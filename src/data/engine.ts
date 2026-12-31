@@ -135,7 +135,9 @@ export function reverseJE(db: DB, jeId: string, date: string, reason: string, us
 }
 
 // ---------- inventory ----------
-export const batchAvailable = (b: Batch) => b.status === 'available' && b.qty > 0;
+/** Cartons of a batch that nobody waits for. What stands aside for an order leaves with that order only. */
+export const freeOf = (b: Batch) => b.qty - (b.held ?? 0);
+export const batchAvailable = (b: Batch) => b.status === 'available' && freeOf(b) > 0;
 /** The earliest expiry a customer accepts: some, such as hypermarkets, refuse goods with too little of their shelf life left. */
 export const minExpiry = (p: Product, c: Customer | undefined, date: string) =>
   c?.minShelfPct ? addDays(date, Math.ceil((p.shelfLifeMonths * 30.4 * c.minShelfPct) / 100)) : date;
@@ -155,14 +157,14 @@ export function pickFEFO(db: DB, productId: string, qty: number, onDate: string,
   let left = qty;
   for (const b of cands) {
     if (left <= 0) break;
-    const q = Math.min(left, b.qty);
+    const q = Math.min(left, freeOf(b));
     picks.push({ batch: b, qty: q });
     left -= q;
   }
   return { picks, short: left };
 }
 export const stockOf = (db: DB, productId: string) =>
-  db.batches.filter(b => b.productId === productId && b.status === 'available').reduce((s, b) => s + b.qty, 0);
+  db.batches.filter(b => b.productId === productId && b.status === 'available').reduce((s, b) => s + freeOf(b), 0);
 
 // ---------- sales ----------
 export function invoiceTotals(lines: InvoiceLine[]) {
@@ -194,6 +196,7 @@ interface InvoiceInput {
   items: { productId: string; qty: number; price: number; discPct?: number; batchId?: string; promoId?: string }[];
   user?: string;
   note?: string;
+  orderId?: string;
 }
 export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
   const cust = db.customers.find(c => c.id === inp.customerId);
@@ -206,7 +209,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     if (!prod) throw new PostingError('الصنف غير موجود');
     if (it.batchId) {
       const b = db.batches.find(x => x.id === it.batchId);
-      if (!b || b.qty - (reserved.get(b.id) ?? 0) < it.qty) throw new PostingError(`الكمية غير متوفرة في الدفعة ${b?.lot ?? ''}`);
+      if (!b || freeOf(b) - (reserved.get(b.id) ?? 0) < it.qty) throw new PostingError(`الكمية غير متوفرة في الدفعة ${b?.lot ?? ''}`);
       reserved.set(b.id, (reserved.get(b.id) ?? 0) + it.qty);
       plan.push({ batch: b, qty: it.qty, item: it });
       continue;
@@ -225,7 +228,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     let left = it.qty;
     for (const b of cands) {
       if (left <= 0) break;
-      const free = b.qty - (reserved.get(b.id) ?? 0);
+      const free = freeOf(b) - (reserved.get(b.id) ?? 0);
       if (free <= 0) continue;
       const q = Math.min(left, free);
       reserved.set(b.id, (reserved.get(b.id) ?? 0) + q);
@@ -270,6 +273,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     dueDate: inp.payment === 'credit' ? addDays(inp.date, cust.termsDays) : inp.date,
     status: 'posted',
     note: inp.note,
+    ...(inp.orderId ? { orderId: inp.orderId } : {}),
     zatca: {
       status: zatcaAnswer(db, kind),
       uuid: demoUuid(id),

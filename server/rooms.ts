@@ -1,4 +1,4 @@
-import type { DB, Invoice, JournalEntry, Role, Voucher } from '../src/data/types';
+import type { DB, Invoice, JournalEntry, Quote, Role, SalesOrder, Voucher } from '../src/data/types';
 import { lensOf, NONE, shown, viewFor } from '../src/lib/access';
 
 /** In a list, from `at` on, the records `was` made room for `now`. */
@@ -42,6 +42,10 @@ const LONG: Partial<Record<string, Same>> = {
     a.cancelReason === b.cancelReason &&
     a.unallocated === b.unallocated &&
     same(a.allocations, b.allocations),
+  // Each change of an order is a step in its story. A quote can be written again until it is answered
+  orders: (a: SalesOrder, b: SalesOrder) => a.id === b.id && a.status === b.status && a.steps?.length === b.steps?.length,
+  quotes: (a: Quote, b: Quote) =>
+    a.id === b.id && a.status === b.status && (a.status === 'accepted' || a.status === 'refused' || same(a, b)),
   moves: (a, b) => a.id === b.id,
   audit: (a, b) => a.id === b.id,
 };

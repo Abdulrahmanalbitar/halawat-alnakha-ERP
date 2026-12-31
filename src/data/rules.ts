@@ -9,6 +9,8 @@ import type {
   Employee,
   Lead,
   LeaveRequest,
+  OrderLine,
+  Picked,
   PlanTask,
   POStatus,
   Promotion,
@@ -19,11 +21,13 @@ import type {
   Visit,
 } from './types';
 import type { CostEntry, Departure, Move, ShipDraft } from './shipOps';
-import { ACC, VAT, invoiceTotals, type StockLine, type VoucherInput } from './engine';
+import { ACC, VAT, freeOf, invoiceTotals, minExpiry, type StockLine, type VoucherInput } from './engine';
 import { STOP_KEYS } from './geo/places';
+import { itemsOf, type OrderDraft, type QuoteDraft } from './orderOps';
 import type { Now } from './opsKit';
 import { bankAccounts, isBank, isOtherIncome, moneyAccounts } from '../lib/accounts';
-import { diffDays, fmtMonth, monthKey } from '../lib/dates';
+import { WALK_IN } from '../lib/customers';
+import { diffDays, fmtDate, fmtMonth, monthKey } from '../lib/dates';
 import { money } from '../lib/format';
 import { r2, sumBy } from '../lib/num';
 import { orderReady } from '../lib/orders';
@@ -75,6 +79,8 @@ const CUSTOMER = 'العميل غير موجود',
   REP = 'المندوب غير موجود',
   BATCH = 'الدفعة غير موجودة',
   ORDER = 'أمر الشراء غير موجود',
+  SALE = 'الطلب غير موجود',
+  QUOTE = 'عرض السعر غير موجود',
   SHIPMENT = 'الشحنة غير موجودة',
   EMPLOYEE = 'الموظف غير موجود',
   COUNT = 'الجرد غير موجود',
@@ -124,6 +130,34 @@ function onCredit(db: DB, c: Customer, total: number) {
   const left = r2(c.creditLimit - (custBalances(db).get(c.id) ?? 0));
   must(total <= left + 0.5, `الفاتورة تتجاوز حد الائتمان. المتبقي منه ${money(Math.max(0, left))} ر.س`);
 }
+
+/** What is sold on an invoice, an order or a quote: each item once, at a price, and with an offer that covers it. */
+function sold(db: DB, items: OrderLine[], paper: string) {
+  must(once(items.map(i => i.productId)), `الصنف مكرر في ${paper}`);
+  for (const i of items) {
+    const { name } = known(db.products, i.productId, PRODUCT);
+    must(i.price > 0, `اكتب سعر بيع ${name}`);
+    if (i.promoId)
+      must(known(db.promotions, i.promoId, 'العرض غير موجود').productIds.includes(i.productId), `العرض لا يشمل ${name}`);
+  }
+}
+/** Someone whose name stands on the paper. A walk-in customer takes his goods with him. */
+const buyer = (db: DB, id: string) => {
+  must(id !== WALK_IN, 'اختر عميلاً مسجلاً');
+  return known(db.customers, id, CUSTOMER);
+};
+/** Batches that can go to this customer on a day: open for sale, and with as much life left as he asks for. */
+function fits(db: DB, picks: Picked[], c: Customer, day: string) {
+  for (const x of picks) {
+    const b = known(db.batches, x.batchId, BATCH),
+      p = known(db.products, x.productId, PRODUCT);
+    must(b.productId === p.id, STALE);
+    must(b.status === 'available', `الدفعة ${b.lot} من ${p.name} موقوفة عن البيع`);
+    must(b.expiryDate > day, `الدفعة ${b.lot} من ${p.name} تنتهي في ${fmtDate(b.expiryDate)}`);
+    must(b.expiryDate >= minExpiry(p, c, day), `المتبقي من عمر الدفعة ${b.lot} من ${p.name} أقل مما يقبله ${c.name}`);
+  }
+}
+const later = (a: string, b: string) => (a > b ? a : b);
 
 // ---------- customers ----------
 function customer(db: DB, c: Partial<Customer>) {
@@ -181,34 +215,15 @@ export const RULES: Record<string, Rule> = {
       repId?: string;
       channel: string;
       payment: string;
-      items: { productId: string; qty: number; price: number; discPct?: number; promoId?: string }[];
+      items: OrderLine[];
     },
   ) {
     const c = known(db.customers, p.customerId, CUSTOMER);
     maybe(db.reps, p.repId, REP);
-    must(once(p.items.map(i => i.productId)), 'الصنف مكرر في الفاتورة');
-    for (const i of p.items) {
-      const { name } = known(db.products, i.productId, PRODUCT);
-      must(i.price > 0, `اكتب سعر بيع ${name}`);
-      if (i.promoId)
-        must(known(db.promotions, i.promoId, 'العرض غير موجود').productIds.includes(i.productId), `العرض لا يشمل ${name}`);
-    }
+    sold(db, p.items, 'الفاتورة');
     if (p.payment !== 'credit') return;
     must(p.channel !== 'pos', 'البيع الآجل بفاتورة وليس من نقطة البيع');
     onCredit(db, c, invoiceTotals(p.items.map(i => ({ ...i, batchId: '', discPct: i.discPct ?? 0 }))).total);
-  },
-  orderStatus(db, p: { id: string; status: string }) {
-    must(known(db.orders, p.id, 'الطلب غير موجود').status === (p.status === 'picking' ? 'new' : 'picking'), STALE);
-  },
-  orderInvoice(db, p: { id: string }) {
-    const o = known(db.orders, p.id, 'الطلب غير موجود'),
-      c = known(db.customers, o.customerId, CUSTOMER);
-    must(o.status === 'ready', STALE);
-    if (c.creditLimit > 0 && c.status === 'active')
-      onCredit(db, c, invoiceTotals(o.lines.map(l => ({ ...l, batchId: '', discPct: 0 }))).total);
-  },
-  quoteToOrder(db, p: { id: string }) {
-    must(known(db.quotes, p.id, 'عرض السعر غير موجود').status === 'sent', STALE);
   },
   creditNote(db, p: { invoiceId: string; lines: { batchId: string; qty: number }[] }) {
     const inv = known(db.invoices, p.invoiceId, 'الفاتورة غير موجودة'),
@@ -235,6 +250,91 @@ export const RULES: Record<string, Rule> = {
   },
   priceUpdate(db, p: { id: string }) {
     known(db.products, p.id, PRODUCT);
+  },
+
+  // ---------- quotes and orders ----------
+  quoteSave(db, { quote: q }: { quote: QuoteDraft }, { today }) {
+    const was = old(db.quotes, q, QUOTE);
+    must(!was || was.status === 'draft' || was.status === 'sent', STALE);
+    must(!q.customerId !== !q.leadId, 'اختر العميل أولاً');
+    must(!was || (was.customerId === q.customerId && (was.leadId || '') === (q.leadId || '')), 'عرض السعر لعميل آخر');
+    if (q.customerId) buyer(db, q.customerId);
+    else must(isOpenLead(known(db.leads, q.leadId, LEAD)), STALE);
+    maybe(db.reps, q.repId, REP);
+    sold(db, q.lines, 'عرض السعر');
+    must(q.validTo >= today, 'تاريخ صلاحية العرض مضى');
+  },
+  quoteClose(db, p: { id: string }) {
+    const { status } = known(db.quotes, p.id, QUOTE);
+    must(status === 'draft' || status === 'sent', STALE);
+  },
+  orderSave(db, { order: o }: { order: OrderDraft }, { today }) {
+    const was = old(db.orders, o, SALE);
+    must(!was || was.status === 'new', 'بدأ المستودع بتجهيز هذا الطلب. يُعدّل بعد أن يرجعه');
+    buyer(db, o.customerId);
+    must(!was || was.customerId === o.customerId, 'الطلب لعميل آخر');
+    maybe(db.reps, o.repId, REP);
+    sold(db, o.lines, 'الطلب');
+    must(o.deliveryDate >= today || o.deliveryDate === was?.deliveryDate, 'تاريخ التسليم مضى');
+    if (was) must((was.quoteId || '') === (o.quoteId || ''), STALE);
+    else if (o.quoteId) {
+      const q = known(db.quotes, o.quoteId, QUOTE);
+      must(q.status === 'draft' || q.status === 'sent', STALE);
+      must((q.customerId || db.leads.find(l => l.id === q.leadId)?.customerId) === o.customerId, 'عرض السعر لعميل آخر');
+    }
+  },
+  orderSplit(db, p: { id: string; rest: { productId: string; qty: number }[]; deliveryDate: string }, { today }) {
+    const o = known(db.orders, p.id, SALE),
+      rest = new Map(p.rest.map(x => [x.productId, x.qty]));
+    must(o.status === 'new', STALE);
+    must(once(p.rest.map(x => x.productId)), 'الصنف مكرر في الباقي');
+    for (const [id, qty] of rest) must(qty <= (o.lines.find(l => l.productId === id)?.qty ?? 0), STALE);
+    must(
+      o.lines.some(l => l.qty > (rest.get(l.productId) ?? 0)),
+      'اترك في الطلب صنفاً واحداً على الأقل',
+    );
+    must(p.deliveryDate >= today, 'تاريخ التسليم مضى');
+  },
+  orderCancel(db, p: { id: string }) {
+    const { status } = known(db.orders, p.id, SALE);
+    must(status !== 'delivered' && status !== 'cancelled', STALE);
+  },
+  orderStart(db, p: { id: string }) {
+    must(known(db.orders, p.id, SALE).status === 'new', STALE);
+  },
+  orderPick(db, p: { id: string; picks: Picked[] }, { today }) {
+    const o = known(db.orders, p.id, SALE);
+    must(o.status === 'new' || o.status === 'picking', STALE);
+    must(once(p.picks.map(x => x.batchId)), 'الدفعة مكررة في التجهيز');
+    fits(db, p.picks, known(db.customers, o.customerId, CUSTOMER), later(today, o.deliveryDate));
+    for (const x of p.picks) {
+      const b = db.batches.find(y => y.id === x.batchId)!;
+      must(x.qty <= freeOf(b), `المتاح من الدفعة ${b.lot} أقل من ${x.qty}`);
+    }
+    must(
+      p.picks.every(x => o.lines.some(l => l.productId === x.productId)),
+      'في التجهيز صنف ليس في الطلب',
+    );
+    for (const l of o.lines)
+      must(
+        sumBy(
+          p.picks.filter(x => x.productId === l.productId),
+          x => x.qty,
+        ) === l.qty,
+        `كمية ${db.products.find(x => x.id === l.productId)?.name} لا تساوي المطلوب`,
+      );
+  },
+  orderBack(db, p: { id: string }) {
+    const { status } = known(db.orders, p.id, SALE);
+    must(status === 'picking' || status === 'ready', STALE);
+  },
+  orderPost(db, p: { id: string; payment: string; channel: string }, { today }) {
+    const o = known(db.orders, p.id, SALE),
+      c = known(db.customers, o.customerId, CUSTOMER);
+    must(o.status === 'ready' && o.picks?.length, STALE);
+    fits(db, o.picks, c, today);
+    if (p.channel === 'van') must(o.repId && p.payment === 'cash', 'النقد مع المندوب يحتاج مندوباً على الطلب');
+    if (p.payment === 'credit') onCredit(db, c, invoiceTotals(itemsOf(o)).total);
   },
 
   // ---------- customers ----------
@@ -361,10 +461,17 @@ export const RULES: Record<string, Rule> = {
     );
   },
   stockPost(db, p: { id: string }) {
+    const { lines } = openCount(db, p.id);
     must(
-      openCount(db, p.id).lines.every(l => l.counted !== undefined),
+      lines.every(l => l.counted !== undefined),
       'عُدّ كل الدفعات أولاً',
     );
+    // Cartons that stand aside for an order cannot be the missing ones, or that order would leave without them
+    for (const l of lines) {
+      const b = known(db.batches, l.batchId, BATCH),
+        less = l.system - l.counted!;
+      must(less <= 0 || less <= freeOf(b), `نقص الدفعة ${b.lot} يمس كراتين محجوزة لطلب جاهز. أرجع الطلب للتعديل أولاً`);
+    }
   },
   batchDates(db, p: { id: string; expiryDate: string; productionDate?: string }, { today }) {
     goods(db, [{ ...p, productId: known(db.batches, p.id, BATCH).productId }], today);
@@ -373,7 +480,9 @@ export const RULES: Record<string, Rule> = {
     must(BATCH_FROM[p.status]?.includes(known(db.batches, p.id, BATCH).status), STALE);
   },
   dispose(db, p: { batchId: string; qty: number }) {
-    must(p.qty <= known(db.batches, p.batchId, BATCH).qty, 'الكمية أكبر من الموجود في الدفعة');
+    const b = known(db.batches, p.batchId, BATCH);
+    must(p.qty <= b.qty, 'الكمية أكبر من الموجود في الدفعة');
+    must(p.qty <= freeOf(b), 'الباقي من الدفعة محجوز لطلب جاهز. أرجع الطلب للتعديل أولاً');
   },
 
   // ---------- purchasing ----------

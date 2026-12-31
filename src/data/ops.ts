@@ -14,7 +14,8 @@ import {
   partyBalances,
   type VoucherInput,
 } from './engine';
-import { BATCH_ACTION, CUSTOMER_ACTION, LEAVE_ACTION, MODULE_LABEL, ORDER_ACTION, PERM_LABEL, PO_ACTION } from './labels';
+import { BATCH_ACTION, CUSTOMER_ACTION, LEAVE_ACTION, MODULE_LABEL, PERM_LABEL, PO_ACTION } from './labels';
+import { ORDER_OPS } from './orderOps';
 import { SALES_OPS } from './salesOps';
 import { SHIP_OPS } from './shipOps';
 import { COMPANY_OPS } from './companyOps';
@@ -208,47 +209,6 @@ function run(db: DB, op: Op): OpResult {
       Object.assign(pr, { priceKey: p.priceKey, priceWholesale: p.priceWholesale, priceRetail: p.priceRetail });
       audit(db, 'تعديل أسعار', 'صنف', pr.id, `جملة ${p.priceWholesale} تجزئة ${p.priceRetail}`, op.at);
       return { message: `تم تحديث أسعار ${pr.name}` };
-    }
-    case 'orderStatus': {
-      const o = db.orders.find(x => x.id === p.id)!;
-      o.status = p.status;
-      audit(db, 'تحديث طلب بيع', 'طلب', o.id, ORDER_ACTION[p.status] ?? p.status, op.at);
-      return { message: 'تم تحديث الطلب' };
-    }
-    case 'orderInvoice': {
-      const o = db.orders.find(x => x.id === p.id)!;
-      const c = db.customers.find(x => x.id === o.customerId)!;
-      const inv = postInvoice(db, {
-        date: today,
-        time: p.time,
-        customerId: o.customerId,
-        repId: o.repId,
-        channel: 'warehouse',
-        payment: c.creditLimit > 0 && c.status === 'active' ? 'credit' : 'cash',
-        items: o.lines,
-        user: db.me.name,
-        note: `من الطلب ${o.id}`,
-      });
-      o.status = 'delivered';
-      audit(db, 'تحويل طلب لفاتورة', 'فاتورة', inv.id, o.id, op.at);
-      return { ref: inv.id, message: `تم إصدار الفاتورة ${inv.id} من الطلب` };
-    }
-    case 'quoteToOrder': {
-      const q = db.quotes.find(x => x.id === p.id)!;
-      const c = db.customers.find(x => x.id === q.customerId)!;
-      q.status = 'accepted';
-      const id = `SO-${today.slice(0, 4)}-${pad(Math.max(0, ...db.orders.map(o => Number(o.id.slice(-4)))) + 1, 4)}`;
-      db.orders.unshift({
-        id,
-        date: today,
-        customerId: q.customerId,
-        repId: c.repId || (db.reps[0]?.id ?? ''),
-        lines: q.lines,
-        deliveryDate: addDays(today, 1),
-        status: 'new',
-      });
-      audit(db, 'تحويل عرض لطلب', 'طلب', id, q.id, op.at);
-      return { ref: id, message: `تم إنشاء الطلب ${id}` };
     }
     case 'poStatus': {
       const po = db.pos.find(x => x.id === p.id)!;
@@ -500,7 +460,7 @@ function run(db: DB, op: Op): OpResult {
       return { message: p.status === 'approved' ? 'تم اعتماد الاقتراح وتنفيذه' : 'تم تجاهل الاقتراح' };
     }
     default: {
-      const more = SALES_OPS[op.t] ?? ADMIN_OPS[op.t] ?? SHIP_OPS[op.t] ?? COMPANY_OPS[op.t];
+      const more = SALES_OPS[op.t] ?? ORDER_OPS[op.t] ?? ADMIN_OPS[op.t] ?? SHIP_OPS[op.t] ?? COMPANY_OPS[op.t];
       if (!more) throw new Error(`عملية غير معروفة ${op.t}`);
       const r = more(db, p, { today, time });
       if (r.log) audit(db, ...r.log, op.at);

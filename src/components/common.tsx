@@ -14,6 +14,7 @@ import { money0 } from '../lib/format';
 import { fmtDate, fmtHijri } from '../lib/dates';
 import { downloadCSV, printPage } from '../lib/export';
 import { copyText } from '../lib/platform';
+import { whatsapp } from '../lib/customers';
 
 export const BATCH_STATUS: Record<BatchStatus, { label: string; tone: Tone }> = {
   available: { label: 'متاحة للبيع', tone: 'ok' },
@@ -220,8 +221,20 @@ export function ReasonModal({
   );
 }
 
-/** A few lines to send to someone outside the system: copied, or handed to WhatsApp. */
-export function SendText({ title, sub, text, onClose }: { title: string; sub?: string; text: string; onClose: () => void }) {
+/** A few lines to send to someone outside the system: copied, or handed to WhatsApp, in his own chat when his number is known. */
+export function SendText({
+  title,
+  sub,
+  text,
+  phone = '',
+  onClose,
+}: {
+  title: string;
+  sub?: string;
+  text: string;
+  phone?: string;
+  onClose: () => void;
+}) {
   const toast = useStore(x => x.toast);
   return (
     <Modal
@@ -243,7 +256,7 @@ export function SendText({ title, sub, text, onClose }: { title: string; sub?: s
           <LinkButton
             variant="primary"
             icon={<MessageCircle className="h-4 w-4" />}
-            href={`https://wa.me/?text=${encodeURIComponent(text)}`}
+            href={whatsapp(phone, text) ?? `https://wa.me/?text=${encodeURIComponent(text)}`}
             target="_blank"
             rel="noopener noreferrer"
           >

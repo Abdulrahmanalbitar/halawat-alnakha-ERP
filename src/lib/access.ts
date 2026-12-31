@@ -1,6 +1,7 @@
-import type { DB, Role } from '../data/types';
+import type { Customer, DB, OrderLine, Quote, Role } from '../data/types';
 import { ACC } from '../data/engine';
-import { priceFor } from './customers';
+import { defaultPriceList, priceFor } from './customers';
+import { TODAY } from './dates';
 import { mostOff } from './offers';
 
 /**
@@ -173,7 +174,7 @@ export function lensOf(role: Role | undefined): Lens {
       lines: i.lines.map(line),
     }));
     cut('creditNotes', n => ({ ...hide(n, ['net', 'vat', 'total', 'applied']), lines: n.lines.map(line) }));
-    cut('orders', o => ({ ...o, lines: o.lines.map(line) }));
+    cut('orders', o => ({ ...o, lines: o.lines.map(l => hide(l, ['price', 'discPct'])) }));
     cut('visits', x => hide(x, ['amount']));
     cut('customers', c => hide(c, ['creditLimit', 'termsDays']));
     cut('reps', r => hide(r, ['target', 'commissionPct']));
@@ -207,9 +208,15 @@ export const sees = (db: DB, what: 'cost' | 'money' | keyof DB) => !db.hidden?.i
 /** What each operation takes. An operation that is not in this list is refused, so a new one has to be added here. */
 const NEEDS: Record<string, Need | Need[]> = {
   invoice: 'sales.create|pos.create',
-  orderInvoice: 'sales.create',
-  orderStatus: 'sales.create|inventory.create',
-  quoteToOrder: 'sales.create',
+  quoteSave: 'sales.create',
+  quoteClose: 'sales.create',
+  orderSave: 'sales.create',
+  orderSplit: 'sales.create',
+  orderCancel: 'sales.create',
+  orderStart: 'inventory.create',
+  orderPick: 'inventory.create',
+  orderBack: 'sales.create|inventory.create',
+  orderPost: 'sales.create',
   creditNote: 'sales.approve',
   zatcaResubmit: 'sales.create|finance.create',
   promoAdd: 'sales.approve',
@@ -297,20 +304,49 @@ const NEEDS: Record<string, Need | Need[]> = {
 };
 export const OPS = Object.keys(NEEDS);
 
+type Terms = Pick<OrderLine, 'productId' | 'qty' | 'price' | 'discPct'>;
+/** Below the price list of this customer, or with a discount that no running offer gives. */
+const under = (db: DB, c: Pick<Customer, 'priceList'> | undefined, l: Terms) =>
+  l.price <
+    priceFor(
+      db.products.find(x => x.id === l.productId),
+      c,
+    ) -
+      0.005 || (l.discPct ?? 0) > mostOff(db, l.productId, l.qty) + 0.01;
+/** Who buys: a customer, or a lead at the prices that his kind of shop would get. */
+const listOf = (db: DB, x: { customerId?: string; leadId?: string }): Pick<Customer, 'priceList'> | undefined => {
+  const lead = db.leads.find(l => l.id === x.leadId);
+  return db.customers.find(c => c.id === x.customerId) ?? (lead && { priceList: defaultPriceList(lead.type) });
+};
+/** The lines with a price that only someone who approves sales can give. What he gave before stays given. */
+export const special = <T extends Terms>(db: DB, x: { customerId?: string; leadId?: string; lines?: T[] }, given: Terms[] = []) =>
+  (x.lines ?? []).filter(
+    l =>
+      under(db, listOf(db, x), l) &&
+      !given.some(
+        g => g.productId === l.productId && g.qty === l.qty && g.price === l.price && (g.discPct ?? 0) === (l.discPct ?? 0),
+      ),
+  );
+/** What a customer was offered in our name. A draft was not, and an offer counts until its last day. */
+export const offered = (q: Quote | undefined) => (q && q.status !== 'draft' && q.validTo >= TODAY ? q.lines : []);
+
 /** What decides how much a customer may owe. */
 const RISK = ['creditLimit', 'termsDays', 'status'] as const;
 /** Asked for on top, when an entry goes further than the everyday kind. */
 const MORE: Record<string, (p: any, db: DB) => (Need | false | undefined)[]> = {
-  invoice: (p, db) => {
-    const c = db.customers.find(x => x.id === p.customerId),
-      under = (l: { productId: string; qty: number; price: number; discPct?: number }) =>
-        l.price <
-          priceFor(
-            db.products.find(x => x.id === l.productId),
-            c,
-          ) -
-            0.005 || (l.discPct ?? 0) > mostOff(db, l.productId, l.qty) + 0.01;
-    return [p.channel === 'pos' ? 'pos.create' : 'sales.create', p.items?.some(under) && 'sales.approve'];
+  invoice: (p, db) => [
+    p.channel === 'pos' ? 'pos.create' : 'sales.create',
+    special(db, { customerId: p.customerId, lines: p.items }).length > 0 && 'sales.approve',
+  ],
+  // A draft with a special price waits for the one who approves it: only his word sends it
+  quoteSave: ({ quote, send }, db) => {
+    const was = db.quotes.find(q => q.id === quote?.id);
+    return [(send || was?.status === 'sent') && special(db, quote ?? {}, offered(was)).length > 0 && 'sales.approve'];
+  },
+  orderSave: ({ order }, db) => {
+    const was = db.orders.find(o => o.id === order?.id),
+      given = was?.lines ?? offered(db.quotes.find(q => q.id === order?.quoteId));
+    return [special(db, order ?? {}, given).length > 0 && 'sales.approve'];
   },
   // The goods of the first day are the ones in the owner's list. More than that is for whoever approves stock
   stockOpening: (p, db) => {

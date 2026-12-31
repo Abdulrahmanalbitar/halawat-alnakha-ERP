@@ -7,8 +7,10 @@ import type {
   Employee,
   Lead,
   LeaveRequest,
+  OrderLine,
   Pallet,
   PayrollRun,
+  Picked,
   PlanTask,
   POLine,
   Product,
@@ -30,6 +32,7 @@ import type {
 } from './types';
 import type { CompanyData } from './companyOps';
 import type { OpenDue, StockLine, VoucherInput } from './engine';
+import type { OrderDraft, QuoteDraft } from './orderOps';
 import type { CostEntry, Departure, Move, ShipDraft } from './shipOps';
 import { MODULE_LABEL, PERM_LABEL } from './labels';
 import { CUSTOMER_STATUS, CUSTOMER_TYPES, PRICE_LIST } from '../lib/customers';
@@ -496,7 +499,7 @@ const id = thing<{ id: string }>({ id: code }),
   lead = opt(part<Pick<Lead, 'stage' | 'heat'>>({ stage: keyOf(STAGE), heat: keyOf(HEAT) })),
   after = { shelf: opt(keyOf(SHELF)), shelfNote: opt(note), lead };
 type After = { shelf?: Branch['shelf']; shelfNote?: string; lead?: Partial<Pick<Lead, 'stage' | 'heat'>> };
-const item = thing<{ productId: string; qty: number; price: number; discPct?: number; promoId?: string }>({
+const item = thing<OrderLine>({
     productId: code,
     qty: cartons,
     price: amount,
@@ -553,9 +556,48 @@ export const SHAPES: Record<string, Check> = {
     reason: word(1000),
     restock: yes,
   }),
-  orderStatus: thing<{ id: string; status: string }>({ id: code, status: of('picking', 'ready') }),
-  orderInvoice: thing<{ id: string; time: string }>({ id: code, time: clock }),
-  quoteToOrder: id,
+  quoteSave: thing<{ quote: QuoteDraft; send: boolean }>({
+    quote: thing<QuoteDraft>({
+      id: maybe,
+      customerId: maybe,
+      leadId: opt(maybe),
+      repId: opt(maybe),
+      lines: list(item, 500, 1),
+      validTo: day,
+      note: opt(note),
+    }),
+    send: yes,
+  }),
+  quoteClose: because,
+  orderSave: thing<{ order: OrderDraft; visitId?: string }>({
+    order: thing<OrderDraft>({
+      id: maybe,
+      customerId: code,
+      repId: maybe,
+      lines: list(item, 500, 1),
+      deliveryDate: day,
+      note: opt(note),
+      quoteId: opt(maybe),
+    }),
+    visitId: opt(maybe),
+  }),
+  orderSplit: thing<{ id: string; rest: { productId: string; qty: number }[]; deliveryDate: string }>({
+    id: code,
+    rest: list(thing<{ productId: string; qty: number }>({ productId: code, qty: cartons }), 500, 1),
+    deliveryDate: day,
+  }),
+  orderCancel: because,
+  orderStart: id,
+  orderPick: thing<{ id: string; picks: Picked[] }>({
+    id: code,
+    picks: list(thing<Picked>({ productId: code, batchId: code, qty: cartons }), 2000, 1),
+  }),
+  orderBack: thing<{ id: string; note: string }>({ id: code, note: word(1000) }),
+  orderPost: thing<{ id: string; payment: string; channel: string }>({
+    id: code,
+    payment: of('credit', 'cash', 'mada'),
+    channel: of('warehouse', 'van'),
+  }),
   zatcaResubmit: id,
   promoAdd: thing({
     ...PROMOTION,

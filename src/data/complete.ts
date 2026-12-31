@@ -41,8 +41,11 @@ export function complete(db: DB, role: Role | undefined, t: string, p: any, at: 
       const open = db.visits.some(v => v.id === p.visitId && v.customerId === p.customerId && v.status !== 'done');
       return { ...p, date: day, time, visitId: open ? p.visitId : undefined };
     }
-    case 'orderInvoice':
-      return { ...p, time };
+    case 'orderSave': {
+      if (!p.visitId) return p;
+      const open = db.visits.some(v => v.id === p.visitId && v.customerId === p.order.customerId && v.status !== 'done');
+      return { ...p, visitId: open ? p.visitId : undefined };
+    }
     case 'creditNote':
       return { ...p, date: day };
     case 'voucher': {
