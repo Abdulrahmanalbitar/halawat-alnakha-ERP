@@ -884,6 +884,22 @@ describe('what each person sees', () => {
     while (books.news![0].by === BOSS.name) for (const [, , c] of await line.next(1)) books = apply(books, c);
     expect(books.news).toMatchObject([{ by: 'سامر', to: `/my/orders/${ref}` }]);
     expect(books).toEqual((await samer.get('/api/state')).body.books);
+    // With a long list under the bell, the phone still gets only what came and what went
+    const papers: string[] = [];
+    for (let i = 0; i < 12; i++) papers.push((await boss.act('orderSave', order('C-0002', 'R-01'))).ref);
+    while (books.news!.length < 13) for (const [, , c] of await line.next(1)) books = apply(books, c);
+    await boss.act('orderCancel', { id: papers[4], reason: 'مكرر' });
+    const told: Step[2] = [];
+    while (books.news![0].to !== `/my/orders/${papers[4]}`)
+      for (const [, , c] of await line.next(1)) {
+        told.push(...c);
+        books = apply(books, c);
+      }
+    expect(told.filter(c => c[0] === 'news').map(c => c.slice(0, 3))).toEqual([
+      ['news', 7, 1],
+      ['news', 0, 0],
+    ]);
+    expect(books).toEqual((await samer.get('/api/state')).body.books);
     expect(books.audit).toEqual([]);
     expect((await boss.get('/api/state')).body.books.news).toBeUndefined();
   });

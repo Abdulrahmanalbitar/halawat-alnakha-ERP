@@ -111,6 +111,29 @@ export class Shadow {
 
 const text = (x: unknown) => JSON.stringify(x) ?? 'null';
 const many = (list: unknown[], keep: (x: unknown) => boolean) => list.reduce<number>((n, x) => (keep(x) ? n + 1 : n), 0);
+/**
+ * A list that is worked out anew after each entry, such as the bell of a rep. Mostly one record came and an old one left, so the
+ * phone gets these and not all of it. When what stayed is in another order, it gets the whole list.
+ */
+function turned(key: string, was: string, now: string): string {
+  const whole = `["${key}",${now}]`,
+    [old, fresh] = [was, now].map(x => {
+      const list: unknown = JSON.parse(x);
+      return Array.isArray(list) ? list.map(text) : undefined;
+    });
+  if (!old || !fresh) return whole;
+  const has = new Set(fresh),
+    left = old.filter(x => has.has(x)),
+    stays = new Set(left),
+    out: string[] = [];
+  for (let i = old.length; i--;) if (!has.has(old[i])) out.push(`["${key}",${i},1,[]]`);
+  let n = 0;
+  for (const [i, x] of fresh.entries())
+    if (!stays.has(x)) out.push(`["${key}",${i},0,[${x}]]`);
+    else if (left[n++] !== x) return whole;
+  const parts = out.join();
+  return n === left.length && parts.length < whole.length ? parts : whole;
+}
 /** Steps that are kept for a screen that was away for a while. */
 const KEPT = 300;
 
@@ -185,10 +208,11 @@ export class Room {
       else out.push(`["${f.key}",${now}]`);
     }
     for (const [k, make] of this.lens.made) {
-      const now = text(make(db));
-      if (now === this.made.get(k)) continue;
+      const was = this.made.get(k)!,
+        now = text(make(db));
+      if (now === was) continue;
       this.made.set(k, now);
-      out.push(`["${k}",${now}]`);
+      out.push(turned(k, was, now));
     }
     return out;
   }
