@@ -8,6 +8,7 @@ import { buildDB } from './seed/build';
 import { companyDB } from './seed/empty';
 import { mayOpen, mayTry, roleOf } from '../lib/access';
 import { TODAY } from '../lib/dates';
+import { read, write } from '../lib/local';
 import { pad } from '../lib/num';
 
 /**
@@ -24,22 +25,6 @@ const LOG: Record<Mode, string> = { demo: 'hn-erp-ops-v1', company: 'hn-erp-comp
 const MODE = 'hn-erp-mode',
   COPIED = 'hn-erp-copied';
 
-// Storage can be blocked (a sandboxed preview, a private window) or full: reads then find nothing and writes answer false.
-const read = (key: string) => {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
-const write = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-    return true;
-  } catch {
-    return false;
-  }
-};
 const loadOps = (mode: Mode): Op[] => {
   try {
     const x = JSON.parse(read(LOG[mode]) || '[]');

@@ -226,14 +226,14 @@ function Papers({ active, onPaper }: { active: Shipment[]; onPaper?: (s: Shipmen
     opens = useMay()('shipments.view');
   return (
     <>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[1080px] text-sm">
+      <div className="x-scroll">
+        <table className="w-full min-w-[930px] text-sm 2xl:min-w-[1080px]">
           <thead>
             <tr className="align-bottom text-2xs text-ink-3">
               <th className="py-2 text-right font-medium">الشحنة</th>
               <th className="py-2 text-right font-medium">منفذ الحديثة</th>
               {PAPERS.map(p => (
-                <th key={p.key} title={p.hint} className="w-[72px] px-1 pb-2 text-center font-medium leading-4">
+                <th key={p.key} title={p.hint} className="w-[62px] px-1 pb-2 text-center font-medium leading-4 2xl:w-[72px]">
                   {p.label}
                 </th>
               ))}

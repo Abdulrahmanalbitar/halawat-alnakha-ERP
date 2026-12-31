@@ -50,6 +50,15 @@ body {
 .no-bar::-webkit-scrollbar {
   display: none;
 }
+/* Tables on a small screen: a soft shadow stands at the side where there is more to see, and goes when the end is reached. */
+.x-scroll {
+  overflow-x: auto;
+  background:
+    linear-gradient(to right, #fff 40%, #fff0) left / 36px 100% no-repeat local,
+    linear-gradient(to left, #fff 40%, #fff0) right / 36px 100% no-repeat local,
+    linear-gradient(to right, #3f13372e, #3f133700) left / 14px 100% no-repeat,
+    linear-gradient(to left, #3f13372e, #3f133700) right / 14px 100% no-repeat;
+}
 .num {
   font-variant-numeric: tabular-nums;
   direction: ltr;
@@ -112,8 +121,12 @@ body:has(> .overlay) .toasts {
   main:has(.print-sheet) .page-header {
     display: none !important;
   }
-  .overflow-x-auto {
+  .overflow-x-auto,
+  .x-scroll {
     overflow: visible !important;
+  }
+  .x-scroll {
+    background: none;
   }
   tr {
     break-inside: avoid;

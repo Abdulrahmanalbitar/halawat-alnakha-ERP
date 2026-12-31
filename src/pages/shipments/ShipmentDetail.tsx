@@ -215,7 +215,7 @@ function File({ s }: { s: Shipment }) {
                 />
               </Card>
             )}
-            <Card>
+            <Card className="no-print">
               <CardHeader
                 icon={<Truck className="h-4 w-4" />}
                 title="المكان على الطريق"

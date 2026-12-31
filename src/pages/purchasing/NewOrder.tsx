@@ -111,7 +111,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
           <Input value={note} onChange={e => setNote(e.target.value)} placeholder="اختياري" />
         </Field>
       </div>
-      <div className="mt-4 overflow-x-auto rounded-xl border border-line">
+      <div className="x-scroll mt-4 rounded-xl border border-line">
         <table className="w-full text-sm">
           <thead className="bg-canvas/70 text-2xs text-ink-3">
             <tr>

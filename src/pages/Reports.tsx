@@ -73,6 +73,7 @@ function Page({ list: reports }: { list: Report[] }) {
     key: String(k),
     header: c.h,
     align: c.k === 'text' || c.k === 'date' ? 'start' : 'end',
+    wrap: c.k === 'text' && k > 0,
     sort: x => x.c[k],
     cell: x => <span className={cn(k === 0 && 'font-medium')}>{show(x.c[k], c.k)}</span>,
   }));
@@ -104,10 +105,10 @@ function Page({ list: reports }: { list: Report[] }) {
           </>
         }
       />
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[270px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 min-[1360px]:grid-cols-[218px_minmax(0,1fr)] 2xl:grid-cols-[270px_minmax(0,1fr)]">
         <Select
           aria-label="التقرير"
-          className="no-print !h-11 font-medium xl:hidden"
+          className="no-print !h-11 font-medium min-[1360px]:hidden"
           value={r.id}
           onChange={e => open(e.target.value)}
         >
@@ -123,7 +124,7 @@ function Page({ list: reports }: { list: Report[] }) {
             </optgroup>
           ))}
         </Select>
-        <Card className="no-print hidden !p-3 xl:block">
+        <Card className="no-print hidden !p-3 min-[1360px]:block">
           <div className="relative mb-2">
             <Search className="absolute start-3 top-2.5 h-4 w-4 text-ink-4" />
             <Input

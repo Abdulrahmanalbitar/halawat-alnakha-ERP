@@ -2,7 +2,7 @@ import type { Shipment } from '../../data/types';
 import { landedCost } from '../../data/engine';
 import { useDB, useMay } from '../../data/store';
 import type { ColorMode, PalletVis } from '../../components/truck/Truck3D';
-import { Badge, Card, CardHeader, Segmented } from '../../components/ui';
+import { Badge, Card, CardHeader, Segmented, cn } from '../../components/ui';
 import { ExpiryCell, ProductCell } from '../../components/common';
 import { arCartons } from '../../lib/ar';
 import { daysFromToday, fmtDate } from '../../lib/dates';
@@ -11,6 +11,9 @@ import { sumBy } from '../../lib/num';
 import { productMap, supplierMap } from '../../lib/selectors';
 import { arPallets, lotsOf } from '../../lib/shipments';
 import { BandLegend, LoadMap } from './shared';
+
+/** The least needed column, for a screen with room to spare and for paper. */
+const ROOMY = 'max-[1359px]:hidden print:table-cell';
 
 /** What is on the truck: every pallet on its floor, then every batch with its dates and its cost. */
 export function LoadCard({
@@ -53,7 +56,7 @@ export function LoadCard({
       />
       <LoadMap pallets={pallets} mode={mode} selected={pallet?.id} onPick={onPallet} />
       {mode === 'expiry' && <BandLegend pallets={pallets} className="mt-2" />}
-      <div className="mt-4 overflow-x-auto">
+      <div className="x-scroll mt-4">
         <table className="w-full whitespace-nowrap text-sm">
           <thead className="text-2xs text-ink-3">
             <tr className="border-b border-line">
@@ -65,7 +68,7 @@ export function LoadCard({
                 'كراتين',
                 ...(may('cost') ? ['سعر المصنع $', 'التكلفة الواصلة'] : []),
               ].map(h => (
-                <th key={h} className="px-2 py-2 text-right font-medium">
+                <th key={h} className={cn('px-2 py-2 text-right font-medium', h === 'الإنتاج' && ROOMY)}>
                   {h}
                 </th>
               ))}
@@ -74,14 +77,14 @@ export function LoadCard({
           <tbody>
             {lots.map(l => (
               <tr key={l.key} className="border-b border-line last:border-0">
-                <td className="max-w-56 px-2 py-2">
+                <td className="max-w-40 px-2 py-2 2xl:max-w-56">
                   <ProductCell
                     p={pm.get(l.productId)!}
                     size={30}
                     sub={l.lot ? <span className="num">{l.lot}</span> : undefined}
                   />
                 </td>
-                <td className="px-2 text-xs">{fmtDate(l.productionDate)}</td>
+                <td className={cn('px-2 text-xs', ROOMY)}>{fmtDate(l.productionDate)}</td>
                 <td className="px-2">
                   {l.expiryDate ? (
                     <ExpiryCell date={l.expiryDate} days={daysFromToday(l.expiryDate)} />

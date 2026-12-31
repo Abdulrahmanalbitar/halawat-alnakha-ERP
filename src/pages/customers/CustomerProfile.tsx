@@ -373,7 +373,7 @@ export default function CustomerProfile() {
                 { value: 'invoices', label: 'الفواتير', count: inv.length },
                 { value: 'orders', label: 'الطلبات والعروض', count: deals },
                 { value: 'vouchers', label: 'سندات القبض', count: vs.length },
-                { value: 'visits', label: 'الزيارات والمتابعة', count: contacts.length },
+                { value: 'visits', label: 'الزيارات', count: contacts.length },
                 { value: 'branches', label: 'المعارض والفروع', count: branches.length },
               ]}
             />

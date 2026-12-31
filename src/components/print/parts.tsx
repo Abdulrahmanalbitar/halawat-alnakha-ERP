@@ -80,7 +80,7 @@ export const PaperTable = ({
   wide?: number[];
   children: ReactNode;
 }) => (
-  <div className="overflow-x-auto">
+  <div className="x-scroll">
     <table className="w-full text-sm">
       <thead>
         <tr className="bg-plum-800 text-2xs text-white">

@@ -25,6 +25,7 @@ import { ask, SERVER, useSession } from '../../data/remote';
 import { backupDue, useMay, useStore, useDB } from '../../data/store';
 import { mayOpen, roleOf } from '../../lib/access';
 import { TODAY, dayNow, fmtDate, fmtHijri, dayName } from '../../lib/dates';
+import { read, write } from '../../lib/local';
 import { partyOf, waiting } from '../../lib/salesOrders';
 import { customerMap, expiryRows } from '../../lib/selectors';
 import { alerts } from '../../lib/alerts';
@@ -33,17 +34,19 @@ import { ErrorBoundary } from './ErrorBoundary';
 /** Signs out. The page is loaded afresh, so nothing of the company stays in this window. */
 const leave = () => void ask('logout', {}).finally(() => location.reload());
 
-const LARGE = '(min-width: 1024px)';
-/** True from the `lg` breakpoint up, where the sidebar is a fixed column instead of a drawer. */
-function useLarge() {
-  const [large, setLarge] = useState(() => window.matchMedia(LARGE).matches);
+/** From this width up the menu is a column beside the page, and below it a drawer. A small screen needs the room of an open column. */
+const LARGE = '(min-width: 1024px)',
+  SMALL = '(max-width: 1279px)',
+  MENU = 'hn-erp-menu';
+function useMedia(query: string) {
+  const [fits, setFits] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
-    const m = window.matchMedia(LARGE);
-    const h = () => setLarge(m.matches);
+    const m = window.matchMedia(query);
+    const h = () => setFits(m.matches);
     m.addEventListener('change', h);
     return () => m.removeEventListener('change', h);
-  }, []);
-  return large;
+  }, [query]);
+  return fits;
 }
 
 /** How many things wait on a page. */
@@ -481,9 +484,16 @@ export function Shell({ children }: { children: ReactNode }) {
   const [cmd, setCmd] = useState(false);
   const [bell, setBell] = useState(false);
   const [create, setCreate] = useState(false);
-  const [folded, setFolded] = useState(false);
+  const [column, setColumn] = useState(() => read(MENU)); // what this person chose here before
   const [menu, setMenu] = useState(false);
-  const collapsed = useLarge() && folded;
+  const large = useMedia(LARGE),
+    small = useMedia(SMALL),
+    collapsed = large && (column ? column === 'folded' : small);
+  const fold = () => {
+    const next = collapsed ? 'open' : 'folded';
+    write(MENU, next);
+    setColumn(next);
+  };
   const nav = useNavigate();
   const loc = useLocation();
   useEffect(() => {
@@ -536,9 +546,10 @@ export function Shell({ children }: { children: ReactNode }) {
             <LogoMark size={30} />
           </button>
           <button
-            onClick={() => setFolded(c => !c)}
+            onClick={fold}
             className="rounded-lg p-1.5 text-ink-3 hover:bg-canvas max-lg:hidden"
-            aria-label="طي القائمة"
+            aria-label={collapsed ? 'فتح القائمة' : 'طي القائمة'}
+            title={collapsed ? 'فتح القائمة' : 'طي القائمة'}
           >
             {collapsed ? <PanelRightOpen className="h-4 w-4" /> : <PanelRightClose className="h-4 w-4" />}
           </button>

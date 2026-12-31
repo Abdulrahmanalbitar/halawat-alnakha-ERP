@@ -84,7 +84,7 @@ export function LoadMap({
   onPick?: (p: PalletVis) => void;
 }) {
   return (
-    <div className="grid grid-flow-col grid-rows-2 gap-1.5 overflow-x-auto pb-1" style={{ gridAutoColumns: 'minmax(48px, 1fr)' }}>
+    <div className="x-scroll grid auto-cols-[minmax(46px,1fr)] grid-flow-col grid-rows-2 gap-1 pb-1 lg:auto-cols-[minmax(31px,1fr)] 2xl:gap-1.5">
       {pallets.map(p => {
         const c = mode === 'product' ? p.color : expColor(p.daysLeft);
         return (
@@ -96,7 +96,7 @@ export function LoadMap({
               .filter(Boolean)
               .join(' · ')}
             className={cn(
-              'rounded-lg border px-1 py-2 text-center transition-transform hover:-translate-y-0.5',
+              'rounded-lg border px-0.5 py-2 text-center transition-transform hover:-translate-y-0.5',
               selected === p.id && 'ring-2 ring-ai',
             )}
             style={{ background: `${c}1c`, borderColor: `${c}66` }}

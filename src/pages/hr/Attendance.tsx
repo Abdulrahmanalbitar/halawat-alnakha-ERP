@@ -259,7 +259,7 @@ export default function Attendance() {
               ))}
             </div>
           </div>
-          <div className="overflow-x-auto p-4">
+          <div className="x-scroll p-3 2xl:p-4">
             <table className="w-full border-separate border-spacing-[3px]">
               <thead>
                 <tr>
@@ -286,7 +286,7 @@ export default function Attendance() {
                         <td
                           key={d}
                           title={`${e.name} · ${fmtDateShort(d)} · ${C[s][0]}${a?.in ? ` · ${a.in}` : ''}${a?.out ? ` - ${a.out}` : ''}`}
-                          className={cn('h-6 min-w-[16px] rounded-[5px]', d === TODAY && 'ring-1 ring-plum-400')}
+                          className={cn('h-6 min-w-[14px] rounded-[5px] 2xl:min-w-[16px]', d === TODAY && 'ring-1 ring-plum-400')}
                           style={{ background: C[s][1] }}
                         />
                       );

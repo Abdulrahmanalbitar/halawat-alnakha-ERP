@@ -304,7 +304,7 @@ export function Tabs<T extends string>({
           key={it.value}
           onClick={() => onChange(it.value)}
           className={cn(
-            'relative flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 text-sm transition-colors',
+            'relative flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-2 text-sm transition-colors 2xl:px-3',
             value === it.value ? 'text-ink font-semibold' : 'text-ink-3 hover:text-ink',
           )}
         >
@@ -665,6 +665,8 @@ export interface Column<T> extends Asks {
   width?: number | string;
   className?: string;
   hideSm?: boolean;
+  /** Words that go on to a second line where the table is short of room. */
+  wrap?: boolean;
 }
 /** True while the browser prints, so that a table puts every row on paper and not only the page on screen. */
 function usePrinting() {
@@ -682,6 +684,8 @@ function usePrinting() {
   return on;
 }
 
+/** Closer together on a laptop, where a wide table would otherwise lose its last column. */
+const CELL = 'px-2 first:ps-3 last:pe-3 2xl:px-3';
 export function DataTable<T>({
   rows,
   columns: all,
@@ -759,7 +763,7 @@ export function DataTable<T>({
         </div>
       )}
       <div className="overflow-hidden rounded-xl border border-line bg-white print:overflow-visible">
-        <div className="overflow-x-auto">
+        <div className="x-scroll">
           <table className="w-full text-sm">
             <thead className="bg-canvas/70 text-2xs font-medium text-ink-3">
               <tr>
@@ -768,7 +772,8 @@ export function DataTable<T>({
                     key={c.key}
                     style={{ width: c.width }}
                     className={cn(
-                      'whitespace-nowrap px-3 py-2 font-medium',
+                      'whitespace-nowrap py-2 font-medium',
+                      CELL,
                       c.align === 'end' ? 'text-left' : c.align === 'center' ? 'text-center' : 'text-right',
                       c.hideSm && 'hidden lg:table-cell',
                     )}
@@ -788,7 +793,7 @@ export function DataTable<T>({
                             <ArrowDown className="no-print h-3 w-3" />
                           )
                         ) : (
-                          <ArrowUpDown className="no-print h-3 w-3 opacity-40" />
+                          <ArrowUpDown className="no-print h-3 w-3 opacity-40 max-2xl:hidden" />
                         )}
                       </button>
                     ) : (
@@ -813,7 +818,8 @@ export function DataTable<T>({
                     <td
                       key={c.key}
                       className={cn(
-                        'whitespace-nowrap px-3',
+                        c.wrap ? 'min-w-28' : 'whitespace-nowrap',
+                        CELL,
                         dense ? 'py-1.5' : 'py-2.5',
                         c.align === 'end' ? 'text-left tabular-nums' : c.align === 'center' ? 'text-center' : 'text-right',
                         c.hideSm && 'hidden lg:table-cell',

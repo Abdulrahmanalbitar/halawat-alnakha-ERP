@@ -138,7 +138,7 @@ export function PackingList({ s, count = false, onClose }: { s: Shipment; count?
             </div>
           </Box>
         </div>
-        <div className="mt-3 overflow-x-auto">
+        <div className="x-scroll mt-3">
           <table className="w-full border-collapse text-xs">
             <thead className="bg-canvas text-2xs">
               <tr>

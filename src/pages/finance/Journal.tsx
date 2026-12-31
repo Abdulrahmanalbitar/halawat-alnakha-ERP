@@ -150,7 +150,7 @@ function ManualEntry({ onClose }: { onClose: (id?: string) => void }) {
           <Input value={memo} onChange={e => setMemo(e.target.value)} placeholder="شرح القيد" />
         </Field>
       </div>
-      <div className="mt-4 overflow-x-auto">
+      <div className="x-scroll mt-4">
         <div className="min-w-[620px] space-y-2">
           <div className="grid grid-cols-[minmax(0,1fr)_120px_120px_150px_32px] gap-2 text-2xs text-ink-3">
             <span>الحساب</span>
@@ -286,7 +286,12 @@ export default function Journal() {
             header: 'المصدر',
             cell: j => <Badge tone={SOURCE[j.source.kind].tone}>{SOURCE[j.source.kind].label}</Badge>,
           },
-          { key: 'm', header: 'البيان', cell: j => <span className="block max-w-[380px] truncate text-xs">{j.memo}</span> },
+          {
+            key: 'm',
+            header: 'البيان',
+            wrap: true,
+            cell: j => <span className="line-clamp-2 max-w-[380px] text-xs">{j.memo}</span>,
+          },
           {
             key: 'a',
             header: 'الحسابات',
