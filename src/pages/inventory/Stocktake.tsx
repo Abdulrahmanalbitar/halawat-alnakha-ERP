@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Plus, ScanBarcode } from 'lucide-react';
-import type { Stocktake } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import type { Batch, Stocktake } from '../../data/types';
+import { UNREAD, useAct, useDB, useMay, useStore } from '../../data/store';
 import {
   Badge,
   Button,
@@ -10,6 +10,7 @@ import {
   cn,
   DataTable,
   Empty,
+  Input,
   Modal,
   NumberInput,
   PageHeader,
@@ -19,7 +20,8 @@ import {
 import { ExpiryCell, ProductCell } from '../../components/common';
 import { batchMap, expiryInfo, productMap } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
-import { money, num } from '../../lib/format';
+import { money, num, signed } from '../../lib/format';
+import { normalizeDigits } from '../../lib/num';
 import { arBatches, arCartons } from '../../lib/ar';
 
 export default function StocktakePage() {
@@ -31,7 +33,13 @@ export default function StocktakePage() {
     st = counts.find(s => s.id === pick) ?? counts.find(s => s.status !== 'posted') ?? counts[counts.length - 1],
     goods = db.batches.some(b => b.qty > 0),
     add = (
-      <Button variant="primary" icon={<Plus className="h-4 w-4" />} disabled={!goods} onClick={() => setStart(true)}>
+      <Button
+        op="stockStart"
+        variant="primary"
+        icon={<Plus className="h-4 w-4" />}
+        disabled={!goods}
+        onClick={() => setStart(true)}
+      >
         جرد جديد
       </Button>
     );
@@ -86,8 +94,8 @@ export default function StocktakePage() {
       {start && (
         <StartModal
           onClose={() => setStart(false)}
-          onStart={zone => {
-            const r = act('stockStart', { zone });
+          onStart={async zone => {
+            const r = await act('stockStart', { zone });
             if (!r.ok) return;
             setStart(false);
             setId(r.ref!);
@@ -125,9 +133,131 @@ function StartModal({ onClose, onStart }: { onClose: () => void; onStart: (zone:
   );
 }
 
+type Line = Stocktake['lines'][number];
+/** The cartons of one batch. They are recorded when the box is left or Enter is pressed, not with every digit. */
+function Count({
+  st,
+  line,
+  onEnter,
+  ...rest
+}: {
+  st: Stocktake;
+  line: Line;
+  onEnter: (box: HTMLInputElement) => void;
+  autoFocus?: boolean;
+}) {
+  const act = useAct(),
+    was = line.counted ?? '',
+    [n, setN] = useState<number | ''>(was);
+  useEffect(() => setN(was), [was]);
+  const odd = (box: HTMLInputElement) => box.hasAttribute(UNREAD);
+  return (
+    <NumberInput
+      whole
+      {...rest}
+      data-count
+      aria-label="العدد الفعلي"
+      className="!h-8"
+      placeholder="—"
+      value={n}
+      onValue={setN}
+      onBlur={e =>
+        !odd(e.currentTarget) &&
+        n !== was &&
+        void act('stockCount', { id: st.id, batchId: line.batchId, counted: n === '' ? undefined : n })
+      }
+      onKeyDown={e => e.key === 'Enter' && !odd(e.currentTarget) && onEnter(e.currentTarget)}
+    />
+  );
+}
+/** From one shelf to the next without touching the mouse. */
+const nextCount = (box: HTMLInputElement) => {
+  const all = [...document.querySelectorAll<HTMLInputElement>('table input[data-count]')],
+    next = all[all.indexOf(box) + 1];
+  if (next) next.focus();
+  else box.blur();
+};
+
+/** Cartons that wait beside the door for an order. They still belong to the batch, so they are counted with it. */
+const Aside = ({ b }: { b: Batch }) =>
+  !!b.held && <span className="text-plum-700"> · منها {arCartons(b.held)} مجهّزة لطلب، عدّها معها</span>;
+
+/** A barcode reader types the code and presses Enter. The batch comes up, its cartons are typed, and Enter goes back for the next code. */
+function Scan({ st }: { st: Stocktake }) {
+  const db = useDB(),
+    bm = batchMap(db),
+    pm = productMap(db),
+    box = useRef<HTMLInputElement>(null),
+    [code, setCode] = useState(''),
+    [found, setFound] = useState<string[]>([]),
+    [at, setAt] = useState('');
+  const line = st.lines.find(l => l.batchId === at);
+  const look = () => {
+    const c = normalizeDigits(code).trim().toLowerCase();
+    if (!c) return;
+    const hits = st.lines
+      .filter(l => {
+        const b = bm.get(l.batchId)!;
+        return [b.lot, b.id, b.productId, pm.get(b.productId)!.barcode].some(x => x.toLowerCase() === c);
+      })
+      .sort((x, y) => bm.get(x.batchId)!.expiryDate.localeCompare(bm.get(y.batchId)!.expiryDate));
+    setFound(hits.map(l => l.batchId));
+    // The batches of an item one after the other
+    setAt((hits.find(l => l.counted === undefined) ?? hits[0])?.batchId ?? '');
+    if (!hits.length) useStore.getState().toast(`لا يوجد ${code.trim()} في هذا الجرد`, 'bad');
+    box.current?.select();
+  };
+  const done = () => {
+    setAt('');
+    setCode('');
+    box.current?.focus();
+  };
+  return (
+    <div className="mb-4 rounded-xl border border-line bg-white p-3">
+      <div className="flex items-center gap-2">
+        <ScanBarcode className="h-5 w-5 shrink-0 text-ink-3" />
+        <Input
+          ref={box}
+          aria-label="باركود الصنف أو رقم الدفعة"
+          placeholder="امسح باركود الصنف أو رقم الدفعة"
+          value={code}
+          onChange={e => setCode(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && look()}
+        />
+        <Button onClick={look} disabled={!code.trim()}>
+          بحث
+        </Button>
+      </div>
+      {line && (
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_110px] items-center gap-3">
+          <ProductCell p={pm.get(bm.get(at)!.productId)!} sub={<span className="num">{bm.get(at)!.lot}</span>} />
+          <Count key={at} autoFocus st={st} line={line} onEnter={done} />
+          <div className="col-span-2 text-xs text-ink-2">
+            الموقع <b className="num">{bm.get(at)!.location}</b> · تنتهي {fmtDate(bm.get(at)!.expiryDate)}
+            <Aside b={bm.get(at)!} />
+          </div>
+          {found.length > 1 && (
+            <div className="col-span-2 flex flex-wrap items-center gap-1.5 text-2xs text-ink-3">
+              دفعات أخرى من نفس الصنف:
+              {found
+                .filter(id => id !== at)
+                .map(id => (
+                  <Button key={id} size="sm" onClick={() => setAt(id)}>
+                    <span className="num">{bm.get(id)!.lot}</span> · {fmtDate(bm.get(id)!.expiryDate)}
+                  </Button>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The counting sheet: what the system expects on each shelf against what was counted. */
 function Sheet({ st }: { st: Stocktake }) {
   const db = useDB(),
+    may = useMay(),
     act = useAct(),
     bm = batchMap(db),
     pm = productMap(db),
@@ -135,7 +265,8 @@ function Sheet({ st }: { st: Stocktake }) {
   const done = st.lines.filter(l => l.counted !== undefined),
     diffs = done.filter(l => l.counted !== l.system),
     val = diffs.reduce((s, l) => s + (l.counted! - l.system) * bm.get(l.batchId)!.unitCost, 0),
-    editable = st.status !== 'posted';
+    editable = st.status !== 'posted',
+    counts = editable && may('stockCount');
   return (
     <>
       <Card>
@@ -146,8 +277,11 @@ function Sheet({ st }: { st: Stocktake }) {
           actions={
             editable && (
               <>
-                <Button onClick={() => setDrop(true)}>إلغاء الجرد</Button>
+                <Button op="stockCancel" onClick={() => setDrop(true)}>
+                  إلغاء الجرد
+                </Button>
                 <Button
+                  op="stockPost"
                   variant="primary"
                   disabled={done.length < st.lines.length}
                   onClick={() => act('stockPost', { id: st.id })}
@@ -165,6 +299,7 @@ function Sheet({ st }: { st: Stocktake }) {
           </div>
           <Stat label="دفعات فيها فرق" value={diffs.length} />
           <Stat
+            op="cost"
             label="قيمة الفرق"
             value={
               <span className={val < 0 ? 'text-bad' : ''} dir="ltr">
@@ -173,11 +308,9 @@ function Sheet({ st }: { st: Stocktake }) {
             }
             unit="ر.س"
           />
-          <div className="flex items-center gap-2 text-xs text-ink-3">
-            <ScanBarcode className="h-5 w-5" />
-            يعمل مع قارئ الباركود: امسح الدفعة ثم اكتب العدد
-          </div>
+          <Stat label="باقٍ للعد" value={num(st.lines.length - done.length)} />
         </div>
+        {counts && <Scan st={st} />}
         <DataTable
           rows={st.lines}
           rowKey={l => l.batchId}
@@ -190,7 +323,12 @@ function Sheet({ st }: { st: Stocktake }) {
               cell: l => (
                 <ProductCell
                   p={pm.get(bm.get(l.batchId)!.productId)!}
-                  sub={<span className="num">{bm.get(l.batchId)!.lot}</span>}
+                  sub={
+                    <>
+                      <span className="num">{bm.get(l.batchId)!.lot}</span>
+                      {editable && <Aside b={bm.get(l.batchId)!} />}
+                    </>
+                  }
                 />
               ),
             },
@@ -206,16 +344,7 @@ function Sheet({ st }: { st: Stocktake }) {
               header: 'العدد الفعلي',
               width: 130,
               cell: l =>
-                editable ? (
-                  <NumberInput
-                    className="!h-8"
-                    value={l.counted ?? ''}
-                    placeholder="—"
-                    onValue={n => n !== '' && n >= 0 && act('stockCount', { id: st.id, batchId: l.batchId, counted: n })}
-                  />
-                ) : (
-                  num(l.counted ?? 0)
-                ),
+                counts ? <Count st={st} line={l} onEnter={nextCount} /> : l.counted === undefined ? '—' : num(l.counted),
             },
             {
               key: 'd',
@@ -227,16 +356,12 @@ function Sheet({ st }: { st: Stocktake }) {
                 ) : l.counted === l.system ? (
                   <Badge tone="ok">مطابق</Badge>
                 ) : (
-                  <Badge tone="bad">
-                    <span dir="ltr">
-                      {l.counted - l.system > 0 ? '+' : ''}
-                      {l.counted - l.system}
-                    </span>
-                  </Badge>
+                  <Badge tone="bad">{signed(l.counted - l.system)}</Badge>
                 ),
             },
             {
               key: 'v',
+              op: 'cost',
               header: 'قيمة الفرق',
               align: 'end',
               cell: l =>
@@ -263,7 +388,7 @@ function Sheet({ st }: { st: Stocktake }) {
           footer={
             <>
               <Button onClick={() => setDrop(false)}>رجوع</Button>
-              <Button variant="danger" onClick={() => act('stockCancel', { id: st.id }).ok && setDrop(false)}>
+              <Button variant="danger" onClick={async () => (await act('stockCancel', { id: st.id })).ok && setDrop(false)}>
                 إلغاء الجرد
               </Button>
             </>

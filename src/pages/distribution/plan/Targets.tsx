@@ -40,6 +40,7 @@ export function Targets() {
           sub="تُطبق على كل المناديب وعلى التقارير"
           actions={
             <Button
+              op="planRules"
               size="sm"
               className="no-print"
               icon={<SlidersHorizontal className="h-3.5 w-3.5" />}
@@ -52,8 +53,13 @@ export function Targets() {
         <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-3 xl:grid-cols-6">
           {(
             [
-              ['الهدف العام شهرياً', `${money0(p.goal)} ر.س`],
-              ['مجموع أهداف المناديب', `${money0(total)} ر.س`],
+              // A rep sees neither the company's goal nor the targets of the others
+              ...(Number.isNaN(p.goal)
+                ? []
+                : [
+                    ['الهدف العام شهرياً', `${money0(p.goal)} ر.س`],
+                    ['مجموع أهداف المناديب', `${money0(total)} ر.س`],
+                  ]),
               ['أيام العمل في الشهر', num(p.workDays)],
               ['العمولة على', BASE[p.commissionBase]],
               ['يوم المراجعة', dayName(addDays(SUNDAY, p.reviewDay))],
@@ -107,7 +113,12 @@ export function Targets() {
                 ])
               }
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEdit(blankRep(db.reps.length))}>
+            <Button
+              op="repSave"
+              variant="primary"
+              icon={<Plus className="h-4 w-4" />}
+              onClick={() => setEdit(blankRep(db.reps.length))}
+            >
               مندوب
             </Button>
           </>
@@ -146,7 +157,7 @@ export function Targets() {
             header: '',
             className: 'no-print',
             cell: r => (
-              <Button size="sm" icon={<Pencil className="h-3 w-3" />} onClick={() => setEdit(r)}>
+              <Button op="repSave" size="sm" icon={<Pencil className="h-3 w-3" />} onClick={() => setEdit(r)}>
                 تعديل
               </Button>
             ),
@@ -202,9 +213,9 @@ function RepModal({ rep, onClose }: { rep: Rep; onClose: () => void }) {
           <Button
             variant="primary"
             disabled={!r.name.trim() || !r.target}
-            onClick={() => {
+            onClick={async () => {
               const name = r.name.trim();
-              if (act('repSave', { rep: { ...r, name, avatar: rep.id ? r.avatar : monogram(name) } }).ok) onClose();
+              if ((await act('repSave', { rep: { ...r, name, avatar: rep.id ? r.avatar : monogram(name) } })).ok) onClose();
             }}
           >
             حفظ
@@ -229,16 +240,16 @@ function RepModal({ rep, onClose }: { rep: Rep; onClose: () => void }) {
           <NumberInput value={r.target || ''} onValue={v => set({ target: n(v) })} />
         </Field>
         <Field label="زيارات في الأسبوع">
-          <NumberInput value={r.weeklyVisits || ''} onValue={v => set({ weeklyVisits: n(v) })} />
+          <NumberInput whole most={1000} value={r.weeklyVisits || ''} onValue={v => set({ weeklyVisits: n(v) })} />
         </Field>
         <Field label="حسابات جديدة في الشهر">
-          <NumberInput value={r.newAccounts || ''} onValue={v => set({ newAccounts: n(v) })} />
+          <NumberInput whole most={1000} value={r.newAccounts || ''} onValue={v => set({ newAccounts: n(v) })} />
         </Field>
         <Field
           label="نسبة العمولة %"
           hint={r.target ? `${money0((r.target * r.commissionPct) / 100)} ر.س عند تحقيق الهدف` : undefined}
         >
-          <NumberInput value={r.commissionPct || ''} onValue={v => set({ commissionPct: n(v) })} />
+          <NumberInput most={100} value={r.commissionPct || ''} onValue={v => set({ commissionPct: n(v) })} />
         </Field>
       </div>
     </Modal>
@@ -263,7 +274,7 @@ function RulesModal({ onClose }: { onClose: () => void }) {
           <Button
             variant="primary"
             disabled={!p.workDays || p.medium >= p.fast}
-            onClick={() => act('planRules', { patch: p }).ok && onClose()}
+            onClick={async () => (await act('planRules', { patch: p })).ok && onClose()}
           >
             حفظ
           </Button>
@@ -275,7 +286,7 @@ function RulesModal({ onClose }: { onClose: () => void }) {
           <NumberInput value={p.goal || ''} onValue={v => set({ goal: n(v) })} />
         </Field>
         <Field label="أيام العمل في الشهر" hint="الهدف اليومي = الشهري ÷ هذا العدد">
-          <NumberInput value={p.workDays || ''} onValue={v => set({ workDays: n(v) })} />
+          <NumberInput whole most={31} value={p.workDays || ''} onValue={v => set({ workDays: n(v) })} />
         </Field>
         <Field label="تُحسب العمولة على">
           <Select value={p.commissionBase} onChange={e => set({ commissionBase: e.target.value as SalesPlan['commissionBase'] })}>
@@ -296,14 +307,14 @@ function RulesModal({ onClose }: { onClose: () => void }) {
           </Select>
         </Field>
         <Field label="تذكير العميل قبل الاستحقاق (أيام)">
-          <NumberInput value={p.remindDays || ''} onValue={v => set({ remindDays: n(v) })} />
+          <NumberInput whole most={365} value={p.remindDays || ''} onValue={v => set({ remindDays: n(v) })} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="سريع الدوران من %">
-            <NumberInput value={Math.round(p.fast * 100)} onValue={v => set({ fast: n(v) / 100 })} />
+            <NumberInput most={100} value={Math.round(p.fast * 100)} onValue={v => set({ fast: n(v) / 100 })} />
           </Field>
           <Field label="متوسط من %">
-            <NumberInput value={Math.round(p.medium * 100)} onValue={v => set({ medium: n(v) / 100 })} />
+            <NumberInput most={100} value={Math.round(p.medium * 100)} onValue={v => set({ medium: n(v) / 100 })} />
           </Field>
         </div>
       </div>

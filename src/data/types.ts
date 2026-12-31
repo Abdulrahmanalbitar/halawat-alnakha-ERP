@@ -108,6 +108,8 @@ export interface Batch {
   warehouseId: string;
   location: string;
   status: BatchStatus;
+  /** Cartons of `qty` that stand aside for orders that are ready. They are still in the warehouse and still ours, but not for sale. */
+  held?: number;
 }
 export interface Warehouse {
   id: string;
@@ -305,6 +307,13 @@ export interface Customer {
   termsDays: number;
   vatNo?: string;
   crNo?: string;
+  /** The rest of his national address, for a tax invoice in his name: the district and the city stand above. */
+  street?: string;
+  building?: string;
+  plot?: string;
+  postal?: string;
+  /** A company without a tax number. The law gives it a full tax invoice all the same, with its commercial registration on it. */
+  fullInvoice?: boolean;
   phone: string;
   contact: string;
   priceList: 'wholesale' | 'retail' | 'key';
@@ -317,6 +326,10 @@ export interface Customer {
   accountantPhone?: string;
   papers?: CreditPaper[];
   note?: string;
+  /** Someone stood at his door and saved the place. Without it the place on the map is only the middle of his district. */
+  pinned?: boolean;
+  /** Only the name of somebody else's customer, for a rep who has old papers of his. It is never in the books themselves. */
+  guest?: boolean;
 }
 /** A customer's own shop or showroom: the place a rep visits and where our goods are displayed. */
 export type ShelfState = 'good' | 'refill' | 'missing' | 'setup';
@@ -354,6 +367,8 @@ export interface Lead {
   closedAt?: string;
   lostReason?: string;
   customerId?: string;
+  /** As with a customer: only the name of a lead that somebody else has by now. */
+  guest?: boolean;
 }
 export interface InvoiceLine {
   productId: string;
@@ -365,14 +380,22 @@ export interface InvoiceLine {
   promoId?: string;
 }
 export interface ZatcaInfo {
-  /** `off`: issued before the system was connected to ZATCA, so nothing was sent. */
-  status: 'cleared' | 'reported' | 'pending' | 'rejected' | 'off';
+  /**
+   * `off`: a copy for the office, issued before the system was connected to ZATCA, so nothing was sent. `issued`: a tax invoice of
+   * this system from the time in which the company did not have to send them yet.
+   */
+  status: 'cleared' | 'reported' | 'pending' | 'rejected' | 'issued' | 'off';
+  /** What the demo shows of the chain. For a company the server keeps them, together with the sealed file. */
   uuid: string;
   icv: number;
   pih: string;
   hash: string;
   error?: string;
   submittedAt?: string;
+  /** When it was issued, such as 2027-01-14T10:30: a corrected one is issued on another day than the sale. */
+  issued?: string;
+  /** How often it was refused and written again. */
+  again?: number;
 }
 export interface Invoice {
   id: string;
@@ -396,6 +419,8 @@ export interface Invoice {
   jeId?: string;
   returnedOf?: string;
   note?: string;
+  /** The order that these goods were prepared for. */
+  orderId?: string;
   /** An invoice from before the system: only what is still owed on it, with no items, no tax and no sale. */
   opening?: boolean;
 }
@@ -414,6 +439,8 @@ export interface CreditNote {
   restock: boolean;
   zatca: ZatcaInfo;
   jeId?: string;
+  /** The number of the invoice in the program that the company issued it with before this one. */
+  of?: string;
 }
 
 export type PayMethod = 'cash' | 'mada' | 'transfer' | 'cheque';
@@ -452,6 +479,8 @@ export interface Voucher {
   createdBy: string;
   createdAt: string;
   cancelReason?: string;
+  /** The rep who took this money from the customer. Cash stays with him until he hands it over. */
+  repId?: string;
 }
 
 export interface Bill {
@@ -561,6 +590,12 @@ export interface VanStock {
   batchId: string;
   qty: number;
 }
+/** A place that a phone told, and how exact it is, in metres. */
+export interface Spot {
+  lat: number;
+  lon: number;
+  m: number;
+}
 export type VisitKind = 'visit' | 'call' | 'whatsapp' | 'meeting';
 export type VisitGoal = 'order' | 'collect' | 'display' | 'newItems' | 'activate' | 'open' | 'issue';
 /** One contact with a customer or a lead: planned first, then closed with what came out of it. */
@@ -581,10 +616,16 @@ export interface Visit {
   /** What has to happen next, and when. A later contact with the same party closes it. */
   action?: string;
   nextDate?: string;
+  /** The order that was written down there. Its invoice comes when the goods leave. */
+  orderId?: string;
   invoiceId?: string;
   amount?: number;
   note?: string;
+  /** When its result was written down. */
   checkIn?: string;
+  /** When the rep came in, and where he was then. His phone tells the place only when he presses the button and agrees. */
+  arrived?: string;
+  spot?: Spot;
 }
 
 export interface Employee {
@@ -677,22 +718,62 @@ export interface Promotion {
   replies: { customerId: string; reply: OfferReply; date: string }[];
 }
 export type OfferReply = 'ordered' | 'interested' | 'later' | 'no';
+export interface OrderLine {
+  productId: string;
+  /** Cartons that leave the warehouse, the free ones of an offer included. */
+  qty: number;
+  /** For one carton, before VAT. */
+  price: number;
+  /** As agreed on the day. An offer that ends later does not take it back. */
+  discPct?: number;
+  promoId?: string;
+}
 export interface Quote {
   id: string;
   date: string;
+  /** Empty when the quote is for a lead. */
   customerId: string;
-  lines: { productId: string; qty: number; price: number }[];
+  leadId?: string;
+  repId?: string;
+  lines: OrderLine[];
   validTo: string;
-  status: 'draft' | 'sent' | 'accepted' | 'expired';
+  status: 'draft' | 'sent' | 'accepted' | 'expired' | 'refused';
+  note?: string;
+  /** Why it came to nothing. */
+  reason?: string;
+  /** The order that came out of it. */
+  orderId?: string;
+}
+/** Cartons that were taken off the shelves for an order. */
+export interface Picked {
+  productId: string;
+  batchId: string;
+  qty: number;
+}
+export type OrderStatus = 'new' | 'picking' | 'ready' | 'delivered' | 'cancelled';
+/** What happened to an order, when and by whom. `back` is the way from the warehouse to the seller, `edit` a change of his. */
+export interface OrderStep {
+  what: OrderStatus | 'edit' | 'back';
+  at: string;
+  by: string;
+  note?: string;
 }
 export interface SalesOrder {
   id: string;
   date: string;
   customerId: string;
   repId: string;
-  lines: { productId: string; qty: number; price: number }[];
+  lines: OrderLine[];
   deliveryDate: string;
-  status: 'new' | 'picking' | 'ready' | 'delivered';
+  status: OrderStatus;
+  /** For the people who prepare and deliver it. */
+  note?: string;
+  quoteId?: string;
+  /** The order this is the rest of: what was missing on the day the first part left. */
+  restOf?: string;
+  picks?: Picked[];
+  invoiceId?: string;
+  steps?: OrderStep[];
 }
 export interface StockMove {
   id: string;
@@ -739,6 +820,20 @@ export interface AuditEntry {
   detail: string;
   ip?: string;
 }
+/** Something that others did with a customer or a paper of a rep, for the bell of his app. */
+export interface News {
+  /** Of the entry in the activity log. */
+  id: string;
+  time: string;
+  by: string;
+  kind: 'quote' | 'order' | 'sale' | 'money' | 'visit' | 'customer' | 'offer' | 'price' | 'mine';
+  tone: 'ok' | 'info' | 'warn' | 'bad';
+  /** The customer, or what else it is about. */
+  title: string;
+  text: string;
+  /** The page of the app where he sees it. */
+  to: string;
+}
 export interface User {
   id: string;
   name: string;
@@ -763,6 +858,12 @@ export interface Company {
   crNo: string;
   address: string;
   city: string;
+  /** The rest of the national address, which every tax invoice has to carry. */
+  street?: string;
+  building?: string;
+  plot?: string;
+  district?: string;
+  postal?: string;
   phone: string;
   email: string;
   baseCurrency: 'SAR';
@@ -773,11 +874,23 @@ export interface Company {
   invoiceNote?: string;
 }
 
+/**
+ * How the papers of a sale stand with the tax authority. `phase1`: tax invoices of this system that are not sent, for a company
+ * whose turn to send them has not come. `linked`: every one of them goes to the authority.
+ */
+export interface ZatcaLink {
+  stage: 'phase1' | 'linked';
+  since: string;
+}
+
 export interface DB {
   /** `demo` is the sample company; `company` starts empty and is filled from the owner's own files. */
   mode: 'demo' | 'company';
-  me: { name: string; title: string; avatar: string };
+  /** Who is at this screen. Without a role it is the manager: the books are on his own device. `rep` is his card, when he is a rep. */
+  me: { name: string; title: string; avatar: string; role?: string; rep?: string };
   company: Company;
+  /** Without it the papers of a company are copies for the office, and its tax invoices come from another program. */
+  zatca?: ZatcaLink;
   accounts: Account[];
   journal: JournalEntry[];
   products: Product[];
@@ -821,4 +934,14 @@ export interface DB {
   started?: string;
   seq: Record<string, number>;
   accountIndex?: Set<string>;
+  /** What was taken out before these books were given to someone: lists by their name, and kinds of figures. */
+  hidden?: string[];
+  /**
+   * For a rep, who gets only his own customers: what the others wait for, without a name, so that he does not promise the same goods
+   * twice; and what is on its way to the warehouse, without what it costs.
+   */
+  others?: { id: string; deliveryDate: string; minShelfPct: number; lines: Pick<OrderLine, 'productId' | 'qty'>[] }[];
+  road?: { id: string; eta: string; lots: { productId: string; expiryDate: string; cartons: number }[] }[];
+  /** For a rep: what happened to his customers and papers without him. He does not get the activity log itself. */
+  news?: News[];
 }

@@ -65,6 +65,8 @@ export interface Perf {
   samples: number;
   newCustomers: number;
 }
+/** Whether a visit or a call ended with a sale: goods on the spot, or an order that is delivered later. */
+export const tookOrder = (v: Pick<Visit, 'invoiceId' | 'orderId'>) => !!(v.invoiceId || v.orderId);
 const noPerf = (): Perf => ({ sales: 0, collected: 0, invoices: 0, contacts: 0, orders: 0, samples: 0, newCustomers: 0 });
 /** Everything a rep did between two dates, read from the invoices, receipts, visits and customer files. */
 export function computePerf(db: DB, from: string, to: string) {
@@ -95,7 +97,7 @@ export function computePerf(db: DB, from: string, to: string) {
     const x = m.get(v.repId);
     if (!x || v.status !== 'done' || !within(v.date)) continue;
     x.contacts++;
-    if (v.invoiceId) x.orders++;
+    if (tookOrder(v)) x.orders++;
     if (v.samples) x.samples++;
   }
   for (const c of db.customers) {
@@ -255,6 +257,8 @@ export const monthCurve = (db: DB, month: string, repId?: string) =>
 export interface WeekRow extends Perf {
   r: Rep;
   target: number;
+  /** Fewer in a week that the month cuts short. */
+  visitTarget: number;
   pct: number;
   diff: number;
   rating: Rating;
@@ -274,6 +278,7 @@ export const weekRows = (db: DB, w: PlanWeek): WeekRow[] =>
         ...x,
         r,
         target,
+        visitTarget: Math.round((r.weeklyVisits * w.days) / 6),
         pct: target ? x.sales / target : 0,
         diff: r2(x.sales - target),
         rating: rate(x.sales, dayTarget(db, r) * gone),
@@ -322,11 +327,12 @@ export const lastContacts = (db: DB) =>
     }
     return m;
   });
-export type VisitState = 'done' | 'follow' | 'followLate' | 'planned' | 'late' | 'off';
+export type VisitState = 'done' | 'follow' | 'followLate' | 'here' | 'planned' | 'late' | 'off';
 export const VISIT_STATE: Record<VisitState, { label: string; tone: Tone }> = {
   done: { label: 'مكتملة', tone: 'ok' },
   follow: { label: 'قيد المتابعة', tone: 'info' },
   followLate: { label: 'متابعة متأخرة', tone: 'bad' },
+  here: { label: 'عند العميل الآن', tone: 'info' },
   planned: { label: 'مجدولة', tone: 'neutral' },
   late: { label: 'متأخرة', tone: 'bad' },
   off: { label: 'لم تتم', tone: 'neutral' },
@@ -334,7 +340,7 @@ export const VISIT_STATE: Record<VisitState, { label: string; tone: Tone }> = {
 /** A follow-up stays open until the same customer or lead is contacted again. */
 export function visitState(db: DB, v: Visit): VisitState {
   if (v.status === 'skipped') return 'off';
-  if (v.status !== 'done') return v.date < TODAY ? 'late' : 'planned';
+  if (v.status !== 'done') return v.date < TODAY ? 'late' : v.arrived ? 'here' : 'planned';
   if (!v.nextDate || lastContacts(db).get(partyOf(v)) !== v) return 'done';
   return v.nextDate < TODAY ? 'followLate' : 'follow';
 }
@@ -415,7 +421,7 @@ export const STAGE: Record<LeadStage, string> = {
   lost: 'لم يكتمل',
 };
 export const OPEN_STAGES: LeadStage[] = ['contact', 'samples', 'quote', 'account'];
-export const isOpenLead = (l: Lead) => l.stage !== 'won' && l.stage !== 'lost';
+export const isOpenLead = (l: Lead) => l.stage !== 'won' && l.stage !== 'lost' && !l.guest;
 export const leadStats = (db: DB) =>
   memo(db, 'leadstats', () => {
     const open = db.leads.filter(isOpenLead),

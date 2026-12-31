@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   BadgePercent,
   Trash2,
@@ -13,7 +12,8 @@ import {
   Printer,
 } from 'lucide-react';
 import type { Batch } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { freeOf } from '../../data/engine';
+import { useAct, useDB, useMay } from '../../data/store';
 import {
   Badge,
   Button,
@@ -27,13 +27,15 @@ import {
   Section,
   Select,
   Tabs,
+  PageLink,
 } from '../../components/ui';
 import { BATCH_STATUS, Barcode, daysText, ProductCell, QR } from '../../components/common';
 import { Logo } from '../../components/brand';
+import { BatchHolds } from '../../components/orders/History';
 import { BUCKET_TONE, customerMap, expiryInfo, madeOn, productMap, velocity } from '../../lib/selectors';
 import { TODAY, addDays, fmtDate, fmtHijri } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
-import { arCartons, arCustomers, arDays, arInvoices } from '../../lib/ar';
+import { arCartons, arCustomers, arDays, arInvoices, cartonWord } from '../../lib/ar';
 import { batchOrigin, batchSupplier } from '../../lib/stock';
 import { leftoverAtExpiry, paceKnown, whoReceived } from './shared';
 import { printPage } from '../../lib/export';
@@ -53,7 +55,7 @@ export function PromoModal({ batch, onClose }: { batch: Batch; onClose: () => vo
       open
       onClose={onClose}
       title={`عرض تصريف: ${p.name}`}
-      sub={`الدفعة ${batch.lot} · ${num(batch.qty)} كرتونة · ${daysText(e.days)}`}
+      sub={`الدفعة ${batch.lot} · ${arCartons(batch.qty)} · ${daysText(e.days)}`}
       width={520}
       footer={
         <>
@@ -61,8 +63,8 @@ export function PromoModal({ batch, onClose }: { batch: Batch; onClose: () => vo
           <Button
             variant="primary"
             disabled={!disc || !days}
-            onClick={() => {
-              const r = act('promoAdd', {
+            onClick={async () => {
+              const r = await act('promoAdd', {
                 id: `PR-${String(20 + db.promotions.length).padStart(3, '0')}`,
                 name: `تصريف ${p.name} - ${batch.lot}`,
                 productIds: [p.id],
@@ -84,10 +86,10 @@ export function PromoModal({ batch, onClose }: { batch: Batch; onClose: () => vo
     >
       <div className="grid grid-cols-2 gap-3">
         <Field label="نسبة الخصم %">
-          <NumberInput value={disc} onValue={setDisc} />
+          <NumberInput most={100} value={disc} onValue={setDisc} />
         </Field>
         <Field label="مدة العرض (أيام)">
-          <NumberInput value={days} onValue={setDays} />
+          <NumberInput whole value={days} onValue={setDays} />
         </Field>
         <Field label="الفئة المستهدفة" className="col-span-2">
           <Select value={target} onChange={x => setTarget(x.target.value)}>
@@ -99,16 +101,26 @@ export function PromoModal({ batch, onClose }: { batch: Batch; onClose: () => vo
       </div>
       <div className="mt-4 rounded-xl bg-canvas px-3 py-1.5">
         <KV k="السعر بعد الخصم" v={`${money(price)} ر.س`} />
-        <KV k="التكلفة الواصلة للكرتونة" v={`${money(batch.unitCost)} ر.س`} />
-        <KV k="الهامش بعد الخصم" v={<span className={margin < 0 ? 'text-bad' : 'text-ok'}>{(margin * 100).toFixed(1)}%</span>} />
-        <KV k="الخسارة لو أُتلفت الدفعة" v={<span className="text-bad">{money0(batch.qty * batch.unitCost)} ر.س</span>} />
+        <KV op="cost" k="التكلفة الواصلة للكرتونة" v={`${money(batch.unitCost)} ر.س`} />
+        <KV
+          op="cost"
+          k="الهامش بعد الخصم"
+          v={<span className={margin < 0 ? 'text-bad' : 'text-ok'}>{(margin * 100).toFixed(1)}%</span>}
+        />
+        <KV
+          op="cost"
+          k="الخسارة لو أُتلفت الدفعة"
+          v={<span className="text-bad">{money0(batch.qty * batch.unitCost)} ر.س</span>}
+        />
       </div>
     </Modal>
   );
 }
 export function DisposeModal({ batch, onClose }: { batch: Batch; onClose: () => void }) {
-  const act = useAct();
-  const [qty, setQty] = useState<number | ''>(batch.qty);
+  const act = useAct(),
+    may = useMay(),
+    free = freeOf(batch);
+  const [qty, setQty] = useState<number | ''>(free);
   const [reason, setReason] = useState('انتهاء الصلاحية - محضر إتلاف');
   const value = Number(qty || 0) * batch.unitCost;
   return (
@@ -124,9 +136,9 @@ export function DisposeModal({ batch, onClose }: { batch: Batch; onClose: () => 
           <Button
             variant="danger"
             icon={<Trash2 className="h-4 w-4" />}
-            disabled={!qty || Number(qty) > batch.qty || Number(qty) <= 0}
-            onClick={() => {
-              const r = act('dispose', { batchId: batch.id, qty: Number(qty), reason });
+            disabled={!qty || Number(qty) > free || Number(qty) <= 0}
+            onClick={async () => {
+              const r = await act('dispose', { batchId: batch.id, qty: Number(qty), reason });
               if (r.ok) onClose();
             }}
           >
@@ -136,34 +148,39 @@ export function DisposeModal({ batch, onClose }: { batch: Batch; onClose: () => 
       }
     >
       <div className="grid grid-cols-2 gap-3">
-        <Field
-          label="الكمية (كرتونة)"
-          hint={`المتوفر ${num(batch.qty)}`}
-          error={Number(qty) > batch.qty ? 'أكبر من المتوفر' : undefined}
-        >
-          <NumberInput value={qty} onValue={setQty} />
+        <Field label="الكمية (كرتونة)" hint={`المتوفر ${num(free)}`} error={Number(qty) > free ? 'أكبر من المتوفر' : undefined}>
+          <NumberInput whole value={qty} onValue={setQty} />
         </Field>
         <Field label="السبب">
           <Input value={reason} onChange={e => setReason(e.target.value)} />
         </Field>
       </div>
-      <div className="mt-4 text-2xs font-semibold text-ink-3">القيد الذي سيترحّل</div>
-      <table className="mt-1 w-full text-sm">
-        <tbody>
-          <tr className="border-t border-line">
-            <td className="py-1.5">
-              من حـ/ تالف وإتلاف بضاعة منتهية <span className="num text-2xs text-ink-4">5102</span>
-            </td>
-            <td className="text-left tabular-nums">{money(value)}</td>
-          </tr>
-          <tr className="border-t border-line">
-            <td className="py-1.5 ps-5">
-              إلى حـ/ مخزون البضاعة <span className="num text-2xs text-ink-4">1301</span>
-            </td>
-            <td className="text-left tabular-nums">{money(value)}</td>
-          </tr>
-        </tbody>
-      </table>
+      {!!batch.held && (
+        <div className="mt-3 rounded-xl bg-warn-bg px-3 py-2 text-xs leading-5 text-warn">
+          محجوز من الدفعة {arCartons(batch.held)} لطلب جاهز. إذا كانت ستُتلف أيضاً فأرجع الطلب للتعديل أولاً.
+        </div>
+      )}
+      {may('cost') && (
+        <>
+          <div className="mt-4 text-2xs font-semibold text-ink-3">القيد الذي سيترحّل</div>
+          <table className="mt-1 w-full text-sm">
+            <tbody>
+              <tr className="border-t border-line">
+                <td className="py-1.5">
+                  من حـ/ تالف وإتلاف بضاعة منتهية <span className="num text-2xs text-ink-4">5102</span>
+                </td>
+                <td className="text-left tabular-nums">{money(value)}</td>
+              </tr>
+              <tr className="border-t border-line">
+                <td className="py-1.5 ps-5">
+                  إلى حـ/ مخزون البضاعة <span className="num text-2xs text-ink-4">1301</span>
+                </td>
+                <td className="text-left tabular-nums">{money(value)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </>
+      )}
     </Modal>
   );
 }
@@ -191,8 +208,9 @@ function DatesModal({ batch, onClose }: { batch: Batch; onClose: () => void }) {
           <Button
             variant="primary"
             disabled={!exp || bad || same || !reason.trim() || made > TODAY}
-            onClick={() =>
-              act('batchDates', { id: batch.id, expiryDate: exp, productionDate: made || undefined, reason }).ok && onClose()
+            onClick={async () =>
+              (await act('batchDates', { id: batch.id, expiryDate: exp, productionDate: made || undefined, reason })).ok &&
+              onClose()
             }
           >
             حفظ التصحيح
@@ -289,8 +307,8 @@ export function BatchDrawer({
   initialTab?: 'info' | 'trace';
 }) {
   const db = useDB(),
-    act = useAct(),
-    nav = useNavigate();
+    may = useMay(),
+    act = useAct();
   const [tab, setTab] = useState<'info' | 'trace'>(initialTab);
   const [m, setM] = useState<'' | 'promo' | 'dispose' | 'label' | 'dates'>('');
   const p = productMap(db).get(batch.productId)!,
@@ -322,6 +340,7 @@ export function BatchDrawer({
           <div className="flex-1" />
           {batch.status === 'available' && batch.qty > 0 && (
             <Button
+              op="batchStatus"
               size="sm"
               icon={<PauseCircle className="h-3.5 w-3.5" />}
               onClick={() => act('batchStatus', { id: batch.id, status: 'hold' })}
@@ -331,6 +350,7 @@ export function BatchDrawer({
           )}
           {(batch.status === 'hold' || batch.status === 'quarantine') && (
             <Button
+              op="batchStatus"
               size="sm"
               variant="soft"
               icon={<CheckCircle2 className="h-3.5 w-3.5" />}
@@ -341,6 +361,7 @@ export function BatchDrawer({
           )}
           {batch.status !== 'recalled' && soldQty > 0 && (
             <Button
+              op="batchStatus"
               size="sm"
               icon={<Siren className="h-3.5 w-3.5" />}
               onClick={() => {
@@ -352,12 +373,24 @@ export function BatchDrawer({
             </Button>
           )}
           {batch.qty > 0 && (
-            <Button size="sm" variant="danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setM('dispose')}>
+            <Button
+              op="dispose"
+              size="sm"
+              variant="danger"
+              icon={<Trash2 className="h-3.5 w-3.5" />}
+              onClick={() => setM('dispose')}
+            >
               إتلاف
             </Button>
           )}
           {batch.status === 'available' && e.days > 0 && batch.qty > 0 && (
-            <Button size="sm" variant="primary" icon={<BadgePercent className="h-3.5 w-3.5" />} onClick={() => setM('promo')}>
+            <Button
+              op="promoAdd"
+              size="sm"
+              variant="primary"
+              icon={<BadgePercent className="h-3.5 w-3.5" />}
+              onClick={() => setM('promo')}
+            >
               عرض تصريف
             </Button>
           )}
@@ -387,14 +420,19 @@ export function BatchDrawer({
         <Progress className="mt-3 !bg-white/70" value={e.consumed} tone={BUCKET_TONE[e.bucket] as 'bad'} height={8} />
         <div className="mt-1.5 flex justify-between text-2xs text-ink-3">
           <span>
-            الإنتاج {madeOn(batch)} ·{' '}
-            <button
-              type="button"
-              className="font-medium underline underline-offset-2 hover:text-ink"
-              onClick={() => setM('dates')}
-            >
-              تصحيح التواريخ
-            </button>
+            الإنتاج {madeOn(batch)}
+            {may('batchDates') && (
+              <>
+                {' · '}
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-2 hover:text-ink"
+                  onClick={() => setM('dates')}
+                >
+                  تصحيح التواريخ
+                </button>
+              </>
+            )}
           </span>
           <span>
             مضى {Math.round(e.consumed * 100)}% من {arDays(e.shelfDays)}
@@ -413,11 +451,11 @@ export function BatchDrawer({
       />
       {tab === 'info' ? (
         <div className="mt-3">
-          <div className="grid grid-cols-3 gap-2 text-center">
+          <div className={`grid gap-2 text-center ${may('cost') ? 'grid-cols-3' : 'grid-cols-2'}`}>
             {[
-              ['المتبقي', num(batch.qty), 'كرتونة'],
-              ['المستلم', num(batch.qtyReceived), 'كرتونة'],
-              ['القيمة', money0(batch.qty * batch.unitCost), 'ر.س'],
+              ['المتبقي', num(batch.qty), cartonWord(batch.qty)],
+              ['المستلم', num(batch.qtyReceived), cartonWord(batch.qtyReceived)],
+              ...(may('cost') ? [['القيمة', money0(batch.qty * batch.unitCost), 'ر.س']] : []),
             ].map(([a, b, c]) => (
               <div key={a} className="rounded-xl bg-canvas py-2.5">
                 <div className="text-2xs text-ink-3">{a}</div>
@@ -426,6 +464,11 @@ export function BatchDrawer({
               </div>
             ))}
           </div>
+          {!!batch.held && (
+            <div className="mt-3">
+              <BatchHolds b={batch} />
+            </div>
+          )}
           <Section title="توقع التصريف">
             <div className="rounded-xl border border-line p-3 text-sm leading-6">
               {batch.qty === 0 ? (
@@ -436,8 +479,15 @@ export function BatchDrawer({
                 'يبدأ التوقع بعد أسبوعين من المبيعات، عندما تُعرف سرعة بيع الصنف.'
               ) : left > 0 ? (
                 <>
-                  بمعدل البيع الحالي ({v.toFixed(1)} كرتونة يومياً) سيبقى <b className="text-bad">{num(left)} كرتونة</b> عند تاريخ
-                  الانتهاء بقيمة <b>{money0(left * batch.unitCost)} ر.س</b>. فعّل عرض تصريف أو حمّلها أولاً على سيارات المناديب.
+                  بمعدل البيع الحالي ({v.toFixed(1)} كرتونة يومياً) سيبقى <b className="text-bad">{arCartons(left)}</b> عند تاريخ
+                  الانتهاء
+                  {may('cost') && (
+                    <>
+                      {' '}
+                      بقيمة <b>{money0(left * batch.unitCost)} ر.س</b>
+                    </>
+                  )}
+                  . فعّل عرض تصريف أو حمّلها أولاً على سيارات المناديب.
                 </>
               ) : (
                 <>بمعدل البيع الحالي ({v.toFixed(1)} كرتونة يومياً) ستُباع الدفعة كاملة قبل تاريخ الانتهاء.</>
@@ -448,7 +498,7 @@ export function BatchDrawer({
             <div className="divide-y divide-line">
               <KV k="رقم الصنف" v={<span className="num">{p.id}</span>} />
               <KV k="تاريخ الاستلام" v={fmtDate(batch.receivedDate)} />
-              <KV k="التكلفة الواصلة للكرتونة" v={`${money(batch.unitCost)} ر.س`} />
+              <KV op="cost" k="التكلفة الواصلة للكرتونة" v={`${money(batch.unitCost)} ر.س`} />
               <KV k="سعر الجملة" v={`${money(p.priceWholesale)} ر.س`} />
               <KV k="ظروف التخزين" v={p.storage} />
               <KV k="تسجيل الغذاء والدواء" v={<span className="num">{p.sfdaReg || '—'}</span>} />
@@ -477,22 +527,17 @@ export function BatchDrawer({
               {
                 i: <WhIcon className="h-3.5 w-3.5" />,
                 t: `المستودع الرئيسي، الموقع ${batch.location}`,
-                s: `استلام ${fmtDate(batch.receivedDate)} · ${num(batch.qtyReceived)} كرتونة`,
+                s: `استلام ${fmtDate(batch.receivedDate)} · ${arCartons(batch.qtyReceived)}`,
                 go: '/inventory/warehouse',
               },
             ].map(x => (
-              <button
-                key={x.t}
-                disabled={!x.go}
-                onClick={() => x.go && nav(x.go)}
-                className="group relative block w-full text-right"
-              >
+              <PageLink key={x.t} to={x.go} className="relative block w-full text-right" look="group">
                 <span className="absolute -start-9 flex h-7 w-7 items-center justify-center rounded-full bg-plum-50 text-plum-800">
                   {x.i}
                 </span>
-                <div className="text-sm font-semibold group-enabled:hover:underline">{x.t}</div>
+                <div className="text-sm font-semibold group-hover:underline">{x.t}</div>
                 <div className="text-xs text-ink-3">{x.s}</div>
-              </button>
+              </PageLink>
             ))}
             <div className="relative">
               <span className="absolute -start-9 flex h-7 w-7 items-center justify-center rounded-full bg-plum-800 text-white">
@@ -512,10 +557,11 @@ export function BatchDrawer({
             {got.map(g => {
               const c = customerMap(db).get(g.customerId)!;
               return (
-                <button
+                <PageLink
                   key={g.customerId}
-                  onClick={() => nav(`/customers/${c.id}`)}
-                  className="flex w-full items-center justify-between py-2 text-right text-sm hover:bg-canvas/60"
+                  to={`/customers/${c.id}`}
+                  className="flex w-full items-center justify-between py-2 text-right text-sm"
+                  look="hover:bg-canvas/60"
                 >
                   <span>
                     <span className="font-medium">{c.name}</span>
@@ -524,7 +570,7 @@ export function BatchDrawer({
                     </span>
                   </span>
                   <b className="tabular-nums">{num(g.qty)}</b>
-                </button>
+                </PageLink>
               );
             })}
             {!got.length && <div className="py-6 text-center text-xs text-ink-3">لم يُبع شيء من هذه الدفعة بعد</div>}

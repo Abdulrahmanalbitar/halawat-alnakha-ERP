@@ -10,6 +10,7 @@ const group = 'المبيعات',
 export const SALES_REPORTS: Report[] = [
   {
     id: 'prod',
+    op: 'money',
     group,
     empty,
     title: 'المبيعات والربحية حسب الصنف',
@@ -24,6 +25,7 @@ export const SALES_REPORTS: Report[] = [
   },
   {
     id: 'cat',
+    op: 'money',
     group,
     empty,
     title: 'المبيعات حسب الفئة',
@@ -38,6 +40,7 @@ export const SALES_REPORTS: Report[] = [
   },
   {
     id: 'cust',
+    op: 'money',
     group,
     empty,
     title: 'المبيعات والربحية حسب العميل',
@@ -52,6 +55,7 @@ export const SALES_REPORTS: Report[] = [
   },
   {
     id: 'rep',
+    op: 'money',
     group,
     empty,
     title: 'المبيعات والربحية حسب المندوب',
@@ -66,6 +70,7 @@ export const SALES_REPORTS: Report[] = [
   },
   {
     id: 'city',
+    op: 'money',
     group,
     empty,
     title: 'المبيعات حسب المدينة',
@@ -80,6 +85,7 @@ export const SALES_REPORTS: Report[] = [
   },
   {
     id: 'dist',
+    op: 'money',
     group,
     empty,
     title: 'المبيعات حسب الحي',
@@ -97,6 +103,7 @@ export const SALES_REPORTS: Report[] = [
   },
   {
     id: 'type',
+    op: 'money',
     group,
     empty,
     title: 'المبيعات حسب نوع العميل',
@@ -111,6 +118,7 @@ export const SALES_REPORTS: Report[] = [
   },
   {
     id: 'month',
+    op: 'money',
     group,
     empty: 'تظهر الأشهر بعد ترحيل أول فاتورة',
     title: 'المبيعات الشهرية',
@@ -126,6 +134,7 @@ export const SALES_REPORTS: Report[] = [
   },
   {
     id: 'offer',
+    op: 'money',
     group,
     empty: 'تظهر النتائج بعد إضافة عرض وبيع أصنافه في فواتير',
     title: 'نتائج العروض',

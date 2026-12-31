@@ -11,7 +11,7 @@ export type AskClaude = (
   options: { cache: false; signal: AbortSignal; onText: (u: { text: string }) => void },
 ) => Promise<{ text: string; truncated: boolean }>;
 interface Downloads {
-  save(file: { filename: string; data: string }): Promise<unknown>;
+  save(file: { filename: string; data: string | Blob }): Promise<unknown>;
 }
 interface PreviewHost {
   use(name: string): Promise<unknown>;
@@ -30,6 +30,17 @@ const service = <T>(name: string): Promise<T | null> =>
 /** True inside the preview window, where the browser ignores `window.print()` and `<a download>`. */
 export const inPreview = inBrowser && !!host && window.self !== window.top;
 
+/**
+ * The address of a page of the system for another device, such as a phone. A file and a preview have none. This computer's own name
+ * is no address either, so there it is the one that the server knows, `at`.
+ */
+export function appLink(path: string, at?: string) {
+  if (!inBrowser || !/^https?:$/.test(location.protocol) || window.self !== window.top) return;
+  const here = !/^(localhost|127\.|\[::1)/.test(location.hostname),
+    from = here ? location.origin + location.pathname : at && `${at}/`;
+  return from ? `${from}#${path}` : undefined;
+}
+
 /** Claude itself, on the viewer's own account. `null` outside the preview window: there the server will provide it. */
 export const claudeService = () => service<AskClaude>('sample');
 
@@ -37,7 +48,7 @@ export const claudeService = () => service<AskClaude>('sample');
 const downloads = service<Downloads>('downloads');
 
 export type SaveOutcome = 'saved' | 'declined' | 'blocked';
-export async function saveFile(filename: string, data: string, type: string): Promise<SaveOutcome> {
+export async function saveFile(filename: string, data: string | Blob, type: string): Promise<SaveOutcome> {
   const d = await downloads;
   if (d) {
     try {
@@ -57,6 +68,19 @@ export async function saveFile(filename: string, data: string, type: string): Pr
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   return 'saved';
+}
+
+/** A phone, where a file goes on to WhatsApp or the mail and not into a folder. */
+export const sendsFiles = (file: File) =>
+  inBrowser && !inPreview && matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [file] });
+/** Opens the phone's own list of where a file can go. A phone opens it only right after a touch, else it answers `late`. */
+export async function sendFile(file: File): Promise<'sent' | 'closed' | 'late'> {
+  try {
+    await navigator.share({ files: [file], title: file.name });
+    return 'sent';
+  } catch (e) {
+    return (e as DOMException).name === 'AbortError' ? 'closed' : 'late';
+  }
 }
 
 /** Puts a text on the clipboard. The older way still works in windows that block the new one. */

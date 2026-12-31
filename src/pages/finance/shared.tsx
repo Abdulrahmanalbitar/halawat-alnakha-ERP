@@ -49,17 +49,19 @@ export const sourceLink = (kind: string, ref?: string) =>
     ? null
     : ref.startsWith('INV')
       ? `/sales/invoices/${ref}`
-      : /^(RV|PV)/.test(ref)
-        ? `/finance/vouchers/${ref}`
-        : ref.startsWith('SH-')
-          ? `/shipments/${ref}`
-          : kind === 'payroll'
-            ? '/hr/payroll'
-            : kind === 'commission'
-              ? '/distribution/plan?tab=commission'
-              : ref.startsWith('BL')
-                ? '/finance/payables'
-                : null;
+      : ref.startsWith('CN')
+        ? `/sales/returns/${ref}`
+        : /^(RV|PV)/.test(ref)
+          ? `/finance/vouchers/${ref}`
+          : ref.startsWith('SH-')
+            ? `/shipments/${ref}`
+            : kind === 'payroll'
+              ? '/hr/payroll'
+              : kind === 'commission'
+                ? '/distribution/plan?tab=commission'
+                : ref.startsWith('BL')
+                  ? '/finance/payables'
+                  : null;
 
 export function JLines({ db, lines, compact }: { db: DB; lines: JLine[]; compact?: boolean }) {
   const am = accountMap(db),

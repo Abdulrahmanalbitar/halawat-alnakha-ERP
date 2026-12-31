@@ -1,8 +1,8 @@
 import { arDays } from '../../lib/ar';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, CheckCircle2, Timer, Wand2 } from 'lucide-react';
-import type { Account, DB, PartyType, PayMethod } from '../../data/types';
+import type { DB, PartyType, PayMethod } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import { ACC, autoAllocate, voucherLines, type VoucherInput } from '../../data/engine';
 import {
@@ -20,12 +20,11 @@ import {
   Select,
 } from '../../components/ui';
 import { accountMap, balances, billsOut, custBalances, outstanding, repCash, suppBalances } from '../../lib/selectors';
-import { TODAY, addDays, daysFromToday, fmtDate, fmtDateShort, fmtHijri } from '../../lib/dates';
+import { TODAY, addDays, daysFromToday, fmtDate, fmtDateShort, fmtHijri, timeNow } from '../../lib/dates';
 import { money, money0 } from '../../lib/format';
-import { bankAccounts, openingCash } from '../../lib/accounts';
+import { bankAccounts, isOtherIncome, openingCash } from '../../lib/accounts';
 import { r2 } from '../../lib/num';
 import { tafqit } from '../../lib/tafqit';
-import { hhmm } from '../sales/shared';
 import { customerItems, JLines, METHOD, PARTY, PartyPicker, type PickItem } from './shared';
 
 const KINDS: Record<'receipt' | 'payment', PartyType[]> = {
@@ -39,9 +38,6 @@ const defAccount = (db: DB, m: PayMethod, k: string): string => {
   const banks = bankAccounts(db).map(a => a.code);
   return m !== 'cheque' || k !== 'payment' ? (banks.find(b => b === ACC.bankRajhi) ?? banks[0]) : banks[0];
 };
-/** What money can come in for besides sales: other income, the owners, and accounts that were added to those groups. */
-const NOT_OTHER = new Set<string>([ACC.sales, ACC.salesRet, ACC.salesDisc, ACC.retained]);
-const otherIncome = (a: Account) => (a.parent === '4' || a.parent === '3') && !NOT_OTHER.has(a.code);
 function Clock() {
   const [s, setS] = useState(0);
   useEffect(() => {
@@ -58,20 +54,29 @@ function Clock() {
   );
 }
 
+/** Another address is another voucher, also when the page is open already, as from the menu «إنشاء». */
 export default function VoucherEditor() {
+  const { search } = useLocation();
+  return <Editor key={search} />;
+}
+function Editor() {
   const db = useDB(),
     act = useAct(),
     nav = useNavigate(),
     [sp] = useSearchParams();
   const [kind, setKind] = useState<'receipt' | 'payment'>(sp.get('kind') === 'payment' ? 'payment' : 'receipt');
-  const [pt, setPt] = useState<PartyType>(sp.get('kind') === 'payment' ? 'supplier' : 'customer');
+  // The bell sends whoever takes the cash of a rep here, and then all that he holds is filled in
+  const rep0 = kind === 'receipt' ? db.reps.find(r => r.id === sp.get('party'))?.id : undefined;
+  const [pt, setPt] = useState<PartyType>(sp.get('kind') === 'payment' ? 'supplier' : rep0 ? 'rep' : 'customer');
   const [pid, setPid] = useState(sp.get('party') ?? ''),
     [payee, setPayee] = useState('');
   const out = outstanding(db),
     bo = billsOut(db);
   const doc0 = sp.get('doc'),
     docOut = doc0 ? (out.get(doc0) ?? bo.get(doc0) ?? 0) : 0;
-  const [amt, setAmt] = useState<number | ''>(docOut > 0 ? docOut : Number(sp.get('amt')) || '');
+  const [amt, setAmt] = useState<number | ''>(
+    docOut > 0 ? docOut : Number(sp.get('amt')) || (rep0 ? Math.max(0, repCash(db).get(rep0) ?? 0) : 0) || '',
+  );
   const [cur, setCur] = useState<'SAR' | 'USD'>(sp.get('cur') === 'USD' ? 'USD' : 'SAR'),
     [rate, setRate] = useState<number | ''>(db.company.usdRate);
   const [method, setMethod] = useState<PayMethod>(kind === 'receipt' && !sp.get('ref') ? 'cash' : 'transfer'),
@@ -164,7 +169,7 @@ export default function VoucherEditor() {
   const inp: VoucherInput = {
     kind,
     date: TODAY,
-    time: hhmm(),
+    time: timeNow(),
     partyType: pt,
     partyId: needAcc ? expAcc : pid,
     partyName: pn,
@@ -197,9 +202,9 @@ export default function VoucherEditor() {
     setChq({ ...chq, no: '' });
     setN(n + 1);
   };
-  const save = (again: boolean) => {
+  const save = async (again: boolean) => {
     if (!ok) return;
-    const r = act('voucher', inp);
+    const r = await act('voucher', inp);
     if (!r.ok) return;
     if (again) {
       setLast(r.ref!);
@@ -244,7 +249,9 @@ export default function VoucherEditor() {
         : pt === 'rep'
           ? (repCash(db).get(pid) ?? 0)
           : 0;
-  const R = kind === 'receipt';
+  const R = kind === 'receipt',
+    /** The name of an account with its balance is long, so it takes four of the six columns, or half beside a cash remark. */
+    wide = { third: 'md:col-span-2', half: 'md:col-span-3', most: 'md:col-span-4', all: 'md:col-span-6' };
   return (
     <div>
       <PageHeader
@@ -333,7 +340,7 @@ export default function VoucherEditor() {
                 <Field label="الحساب">
                   <Select className="!h-11" value={expAcc} onChange={e => setExpAcc(e.target.value)}>
                     {db.accounts
-                      .filter(a => !a.isGroup && (R ? otherIncome(a) : a.parent === '52'))
+                      .filter(a => !a.isGroup && (R ? isOtherIncome(a) : a.parent === '52'))
                       .map(a => (
                         <option key={a.code} value={a.code}>
                           {a.code} - {a.name}
@@ -452,9 +459,9 @@ export default function VoucherEditor() {
                   </button>
                 ))}
             </div>
-            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-6">
               {!(method === 'cheque' && R) && (
-                <Field label={R ? 'إلى حساب' : 'من حساب'}>
+                <Field label={R ? 'إلى حساب' : 'من حساب'} className={method === 'cash' ? wide.half : wide.most}>
                   <Select value={acc} onChange={e => setAcc(e.target.value)}>
                     {(method === 'cash' ? [ACC.cash] : method === 'mada' ? [ACC.mada] : bankAccounts(db).map(a => a.code)).map(
                       a => (
@@ -468,11 +475,11 @@ export default function VoucherEditor() {
               )}
               {method === 'cheque' ? (
                 <>
-                  <Field label="رقم الشيك" error={ok || chq.no || !sar ? undefined : 'مطلوب'}>
+                  <Field label="رقم الشيك" className={wide.third} error={ok || chq.no || !sar ? undefined : 'مطلوب'}>
                     <Input dir="ltr" value={chq.no} onChange={e => setChq({ ...chq, no: e.target.value })} />
                   </Field>
                   {R && (
-                    <Field label="البنك">
+                    <Field label="البنك" className={wide.third}>
                       <Select value={chq.bank} onChange={e => setChq({ ...chq, bank: e.target.value })}>
                         {['البنك الأهلي السعودي', 'مصرف الراجحي', 'بنك الرياض', 'البنك العربي الوطني', 'مصرف الإنماء'].map(b => (
                           <option key={b}>{b}</option>
@@ -480,18 +487,18 @@ export default function VoucherEditor() {
                       </Select>
                     </Field>
                   )}
-                  <Field label="تاريخ الاستحقاق">
+                  <Field label="تاريخ الاستحقاق" className={wide.third}>
                     <Input type="date" value={chq.due} onChange={e => setChq({ ...chq, due: e.target.value })} />
                   </Field>
                 </>
               ) : (
                 method !== 'cash' && (
-                  <Field label="رقم العملية">
+                  <Field label="رقم العملية" className={wide.third}>
                     <Input dir="ltr" value={ref} onChange={e => setRef(e.target.value)} placeholder="اختياري" />
                   </Field>
                 )
               )}
-              <Field label="البيان" className={method === 'cash' ? 'md:col-span-2' : ''}>
+              <Field label="البيان" className={method === 'cash' ? wide.half : method === 'cheque' && !R ? wide.most : wide.all}>
                 <Input value={memo} onChange={e => setMemo(e.target.value)} placeholder={autoMemo || 'وذلك عن...'} />
               </Field>
             </div>

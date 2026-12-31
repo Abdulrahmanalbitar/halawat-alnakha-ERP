@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftRight, CalendarClock, CircleCheck, CopyPlus, PackageCheck, Printer, Receipt, Trash2 } from 'lucide-react';
 import type { Shipment } from '../../data/types';
 import { landedCost } from '../../data/engine';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import {
   Badge,
   Button,
@@ -14,6 +14,7 @@ import {
   IconButton,
   Input,
   KV,
+  NotThere,
   NumberInput,
   PageHeader,
   Select,
@@ -22,12 +23,12 @@ import {
 } from '../../components/ui';
 import { ProductCell, daysText } from '../../components/common';
 import { arCartons, arItems } from '../../lib/ar';
-import { daysFromToday } from '../../lib/dates';
+import { daysFromToday, rightNow } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
 import { r2, sumBy } from '../../lib/num';
 import { productMap, supplierMap } from '../../lib/selectors';
 import { claimBills, countForm, countProblem, expiryFrom, lostOf, splitCount, toCount, type CountLine } from '../../lib/shipForm';
-import { COSTS, isLoading, rightNow, usualCosts } from '../../lib/shipments';
+import { COSTS, isLoading, usualCosts } from '../../lib/shipments';
 import { CostDialog } from './CostDialog';
 import { PackingList } from './PackingList';
 import { When } from './When';
@@ -40,7 +41,7 @@ export default function ShipmentReceive() {
     nav = useNavigate(),
     s = db.shipments.find(x => x.id === id),
     back = (label: string) => <Button onClick={() => nav(`/shipments/${id}`)}>{label}</Button>;
-  if (!s) return <Empty title="الشحنة غير موجودة" />;
+  if (!s) return <NotThere title="الشحنة غير موجودة" sub="قد تكون حُذفت قبل انطلاقها" list="كل الشحنات" to="/shipments/list" />;
   if (isLoading(s))
     return <Empty title="الشحنة لم تنطلق بعد" sub="سجّل انطلاق الشاحنة أولاً، ثم استلمها عند وصولها" action={back('ملف الشحنة')} />;
   if (s.status === 'delivered')
@@ -51,6 +52,7 @@ export default function ShipmentReceive() {
 function Count({ s }: { s: Shipment }) {
   const db = useDB(),
     act = useAct(),
+    may = useMay(),
     nav = useNavigate(),
     pm = productMap(db),
     [at, setAt] = useState(rightNow),
@@ -74,9 +76,16 @@ function Count({ s }: { s: Shipment }) {
     missing = usualCosts(s),
     set = (key: string, x: Partial<CountLine>) => setLines(lines.map(l => (l.key === key ? { ...l, ...x } : l))),
     ok = at <= rightNow() && lines.every(l => !countProblem(l, date));
-  const save = () => {
-    const count = toCount(db, s, lines, claim ? { billId, amount: r2(claim) } : undefined, note),
-      r = act('receiveShipment', { id: s.id, date, time: at.slice(11), count });
+  const save = async () => {
+    // What the goods cost is worked out from the shipment when this is recorded, for the counter may not see it
+    const r = await act('receiveShipment', {
+      id: s.id,
+      date,
+      time: at.slice(11),
+      form: lines,
+      claim: claim ? { billId, amount: r2(claim) } : undefined,
+      note,
+    });
     if (r.ok) nav(`/shipments/${s.id}`, { replace: true });
   };
   return (
@@ -146,12 +155,16 @@ function Count({ s }: { s: Shipment }) {
               <KV k="يدخل المستودع" v={<span className="text-ok">{arCartons(good)}</span>} />
               {more > 0 && <KV k="زيادة عن الفاتورة" v={arCartons(more)} />}
               {lost > 0 && <KV k="ناقص أو تالف" v={<span className="text-bad">{arCartons(lost)}</span>} />}
-              <KV k="قيمته بالتكلفة الواصلة" v={`${money0(value)} ر.س`} />
-              {lost > 0 && <KV k="خسارة النقص والتلف" v={<span className="text-bad">{money(plain.loss)} ر.س</span>} />}
+              <KV op="cost" k="قيمته بالتكلفة الواصلة" v={`${money0(value)} ر.س`} />
+              {lost > 0 && <KV op="cost" k="خسارة النقص والتلف" v={<span className="text-bad">{money(plain.loss)} ر.س</span>} />}
             </div>
             {lost > 0 && (
               <div className="mt-3 space-y-2.5 rounded-xl bg-canvas p-3">
-                {bills.length ? (
+                {!may('cost') ? (
+                  <p className="text-xs leading-5 text-ink-2">
+                    النقص والتلف يُسجَّلان في محضر الاستلام، والمحاسبة تتابع التعويض مع المورد أو الناقل.
+                  </p>
+                ) : bills.length ? (
                   <>
                     <Field label="من يتحمل الخسارة؟" hint={billId ? undefined : 'تُسجَّل في مصروف بضاعة تالفة ومفقودة'}>
                       <Select
@@ -199,23 +212,31 @@ function Count({ s }: { s: Shipment }) {
               <p className="mt-2 text-center text-2xs text-warn">بقي {arItems(undated)} بدون تاريخ انتهاء</p>
             )}
           </Card>
-          {missing.length > 0 && (
+          {missing.length > 0 && may('cost') && (
             <Card className="!border-gold-400/50">
               <div className="text-sm font-semibold">لم تُسجَّل {missing.map(k => COSTS[k].label).join('، ولا ')}</div>
               <p className="mt-1 text-xs leading-5 text-ink-3">
                 تكلفة الكرتونة ستظهر أقل من الحقيقية. سجّلها الآن، أو أضفها بعد الاستلام فتتوزع على البضاعة وحدها.
               </p>
-              <Button className="mt-2.5" size="sm" icon={<Receipt className="h-3.5 w-3.5" />} onClick={() => setDialog('cost')}>
+              <Button
+                op="shipmentCost"
+                className="mt-2.5"
+                size="sm"
+                icon={<Receipt className="h-3.5 w-3.5" />}
+                onClick={() => setDialog('cost')}
+              >
                 تسجيل مصروف
               </Button>
             </Card>
           )}
-          <Card>
-            <CardHeader title="تكلفة الكرتونة الواصلة" sub="بعد توزيع المصاريف المسجلة" />
-            {landedCost(db, s).rows.map(r => (
-              <KV key={r.productId} k={pm.get(r.productId)!.name} v={money(r.unitCost)} />
-            ))}
-          </Card>
+          {may('cost') && (
+            <Card>
+              <CardHeader title="تكلفة الكرتونة الواصلة" sub="بعد توزيع المصاريف المسجلة" />
+              {landedCost(db, s).rows.map(r => (
+                <KV key={r.productId} k={pm.get(r.productId)!.name} v={money(r.unitCost)} />
+              ))}
+            </Card>
+          )}
         </div>
       </div>
       {dialog === 'cost' && <CostDialog s={s} onClose={() => setDialog(null)} />}
@@ -307,7 +328,7 @@ function Row({
       )}
       <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-[110px_160px_160px_minmax(0,1fr)] md:items-start">
         <Field label="وصل سليماً">
-          <NumberInput value={l.good} onValue={v => set({ good: v === '' ? '' : Math.max(0, Math.round(v)) })} />
+          <NumberInput whole value={l.good} onValue={good => set({ good })} />
         </Field>
         <Field label="تاريخ الانتهاء" error={no || undefined} hint={l.expiryDate ? daysText(left) : undefined}>
           <Input

@@ -1,18 +1,11 @@
+import { MARK, WAVE } from './mark';
 import type { ProductIcon as PI } from '../../data/types';
 
 export function LogoMark({ size = 32, dark = false }: { size?: number; dark?: boolean }) {
-  const stroke = dark ? '#F9F6EF' : '#3F1337';
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
-      <path
-        d="M32 7c1.8 0 3.4 1 4.3 2.6l19.2 33.3c1.9 3.3-.5 7.6-4.3 7.6H12.8c-3.8 0-6.2-4.3-4.3-7.6L27.7 9.6C28.6 8 30.2 7 32 7z"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="3.6"
-        strokeLinejoin="round"
-      />
-      <path d="M32 19c5 6.9 7.9 11.3 7.9 15.2a7.9 7.9 0 0 1-15.8 0c0-3.9 2.9-8.3 7.9-15.2z" fill={stroke} />
-      <path d="M23.5 41.5c4.6 3 12 3.2 17.9-1.6" stroke="#C4A2D5" strokeWidth="3.2" fill="none" strokeLinecap="round" />
+    <svg width={size} height={size} viewBox="13.5 -35 1050 1050" aria-hidden>
+      <path d={MARK} fill={dark ? '#F9F6EF' : '#3F1337'} />
+      <path d={WAVE} fill="#C4A2D5" />
     </svg>
   );
 }

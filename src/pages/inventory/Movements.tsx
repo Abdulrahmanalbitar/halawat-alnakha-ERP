@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useDB } from '../../data/store';
 import { Badge, Card, DataTable, PageHeader, Segmented, Select, Stat, type Tone } from '../../components/ui';
 import { CsvButton, ProductCell } from '../../components/common';
 import { batchMap, customerMap, memo, productMap, supplierMap } from '../../lib/selectors';
 import { batchOrigin } from '../../lib/stock';
 import { TODAY, addDays, fmtDate } from '../../lib/dates';
-import { num } from '../../lib/format';
+import { num, signed } from '../../lib/format';
 import type { DB } from '../../data/types';
 
 interface Mv {
@@ -74,7 +73,7 @@ const allMoves = (db: DB) =>
             qty: l.qty,
             ref: c.id,
             who: cm.get(c.customerId)?.name ?? '',
-            to: '/sales/returns',
+            to: `/sales/returns/${c.id}`,
           }),
         );
     for (const m of db.moves)
@@ -93,8 +92,7 @@ const allMoves = (db: DB) =>
 export default function Movements() {
   const db = useDB(),
     pm = productMap(db),
-    bm = batchMap(db),
-    nav = useNavigate();
+    bm = batchMap(db);
   const [kind, setKind] = useState('all');
   const [pid, setPid] = useState('');
   const [days, setDays] = useState<'7' | '30' | '120'>('30');
@@ -131,7 +129,7 @@ export default function Movements() {
         rows={rows}
         empty="لا توجد حركة في هذه الفترة"
         rowKey={m => m.id}
-        onRow={m => m.to && nav(m.to)}
+        rowTo={m => m.to}
         pageSize={15}
         search={m => `${pm.get(m.productId)!.name} ${bm.get(m.batchId)?.lot} ${m.ref} ${m.who}`}
         searchPlaceholder="صنف أو دفعة أو مستند..."
@@ -182,12 +180,7 @@ export default function Movements() {
             key: 'q',
             header: 'الكمية',
             align: 'end',
-            cell: m => (
-              <b dir="ltr" className={m.qty > 0 ? 'text-ok' : 'text-ink'}>
-                {m.qty > 0 ? '+' : ''}
-                {num(m.qty)}
-              </b>
-            ),
+            cell: m => <b className={m.qty > 0 ? 'text-ok' : 'text-ink'}>{signed(m.qty)}</b>,
             sort: m => m.qty,
           },
         ]}

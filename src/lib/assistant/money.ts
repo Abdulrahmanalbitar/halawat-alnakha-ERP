@@ -1,6 +1,7 @@
-import { arCount, arCustomers, arDays } from '../ar';
+import { arCount, arOwing, arDays } from '../ar';
 import { openingCash } from '../accounts';
 import { TODAY, addDays, diffDays, fmtDate, fmtMonth, monthKey, addMonths, monthEnd, monthStart, relDays } from '../dates';
+import { sendsPapers, unanswered } from '../einvoice/paper';
 import { compact, money, money0, num, pct } from '../format';
 import { sumBy } from '../num';
 import {
@@ -45,7 +46,7 @@ const overdue: Rule = ({ db, has }) => {
     links = [{ label: 'التحصيل والتذكير', to: '/customers/collection?tab=late' }];
   if (!l.length) return { text: 'لا يوجد عملاء متأخرون بالدفع.', links };
   return {
-    text: `${arCustomers(l.length)} عليهم مبالغ متأخرة مجموعها ${money0(sumBy(l, x => x[1].v))} ر.س. هؤلاء أكبرهم:`,
+    text: `${arOwing(l.length)} مبالغ متأخرة مجموعها ${money0(sumBy(l, x => x[1].v))} ر.س${l.length > 8 ? '. هؤلاء أكبرهم' : ''}:`,
     table: {
       head: ['العميل', 'المتأخر', 'أقدم تأخير'],
       rows: l.slice(0, 8).map(([k, x]) => [customerMap(db).get(k)!.name, money0(x.v), arDays(x.d)]),
@@ -59,7 +60,7 @@ const cash: Rule = ({ db, has }) => {
   if (!c.total && db.mode === 'company' && !openingCash(db).size)
     return {
       text: 'لم تُدخل أرصدة الصندوق والبنوك بعد. اكتب الموجود يوم بدء العمل، وبعدها يتحرك الرصيد مع كل سند وفاتورة.',
-      links: [{ label: 'إدخال الأرصدة', to: '/finance/banks?open=1', primary: true }],
+      links: [{ label: 'إدخال الأرصدة', to: '/finance/banks?open=1', primary: true, op: 'openBalances' }],
     };
   return {
     text: `السيولة الآن ${money0(c.total)} ر.س.`,
@@ -120,8 +121,10 @@ const vat: Rule = ({ db, has }) => {
   if (!has('ضريب', 'زاتكا', 'فاتوره مرفوض')) return;
   const q = quarter(TODAY),
     { due } = vatReturn(db, q),
-    bad = db.invoices.filter(i => i.zatca.status === 'rejected' || i.zatca.status === 'pending'),
-    linked = db.mode === 'demo';
+    linked = sendsPapers(db),
+    bad = [...db.invoices, ...db.creditNotes].filter(
+      d => d.zatca.status === 'rejected' || (d.zatca.status === 'pending' && (!db.zatca || unanswered(d.zatca))),
+    );
   return {
     text:
       `ضريبة ${q.label} حتى اليوم ${due < 0 ? `رصيد لك بقيمة ${money(-due)} ر.س` : `${money(due)} ر.س مستحقة`}، وآخر موعد لتقديم الإقرار ${fmtDate(q.due)}.` +
@@ -129,7 +132,9 @@ const vat: Rule = ({ db, has }) => {
         ? bad.length
           ? ` وعندك ${arCount(bad.length, ['فاتورة واحدة تحتاج', 'فاتورتان تحتاجان', 'فواتير تحتاج', 'فاتورة تحتاج'])} متابعة مع زاتكا:`
           : ' وكل الفواتير مقبولة في زاتكا.'
-        : ' النظام لم يُربط بزاتكا بعد، فالفواتير هنا نسخ داخلية ولا تُرسل إلى الهيئة.'),
+        : db.zatca
+          ? ' الفواتير تصدر من هنا ضريبية برمز QR، ولم تُربط بزاتكا بعد.'
+          : ' النظام لم يُربط بزاتكا بعد، فالفواتير هنا نسخ داخلية ولا تُرسل إلى الهيئة.'),
     table:
       linked && bad.length
         ? {

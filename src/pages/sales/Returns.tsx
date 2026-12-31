@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useDB } from '../../data/store';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Modal, PageHeader, SearchInput, Stat } from '../../components/ui';
@@ -7,12 +6,12 @@ import { HBars } from '../../components/charts';
 import { customerMap, productMap } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
-import { ZATCA } from './shared';
+import { sendsPapers } from '../../lib/einvoice/paper';
+import { zatcaOf } from './shared';
 import { ReturnModal } from './ReturnModal';
 
 export default function Returns() {
   const db = useDB(),
-    nav = useNavigate(),
     cm = customerMap(db),
     pm = productMap(db);
   const [pick, setPick] = useState(false),
@@ -21,7 +20,7 @@ export default function Returns() {
   const rows = db.creditNotes.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   const total = rows.reduce((s, r) => s + r.net, 0),
     sales = db.invoices.reduce((s, i) => s + i.net, 0),
-    linked = db.mode === 'demo';
+    linked = sendsPapers(db);
   const reasons = useMemo(() => {
     const m = new Map<string, number>();
     for (const r of db.creditNotes) m.set(r.reason, (m.get(r.reason) ?? 0) + r.net);
@@ -48,6 +47,7 @@ export default function Returns() {
         }
         actions={
           <Button
+            op="creditNote"
             variant="primary"
             icon={<Plus className="h-4 w-4" />}
             disabled={!db.invoices.some(i => !i.opening)}
@@ -75,13 +75,13 @@ export default function Returns() {
       <DataTable
         rows={rows}
         rowKey={r => r.id}
-        onRow={r => nav(`/sales/invoices/${r.invoiceId}`)}
+        rowTo={r => `/sales/returns/${r.id}`}
         search={r => `${r.id} ${r.invoiceId} ${cm.get(r.customerId)?.name}`}
         empty={<Empty title="لا توجد مرتجعات" sub="سجّل المرتجع من هنا أو من صفحة الفاتورة نفسها" />}
         columns={[
           { key: 'id', header: 'الإشعار', cell: r => <span className="num font-semibold">{r.id}</span> },
           { key: 'd', header: 'التاريخ', cell: r => fmtDate(r.date), sort: r => r.date },
-          { key: 'i', header: 'الفاتورة', cell: r => <span className="num text-xs">{r.invoiceId}</span> },
+          { key: 'i', header: 'الفاتورة', cell: r => <span className="num text-xs">{r.of ?? r.invoiceId}</span> },
           { key: 'c', header: 'العميل', cell: r => cm.get(r.customerId)?.name },
           {
             key: 'l',
@@ -101,8 +101,8 @@ export default function Returns() {
             key: 'z',
             header: 'زاتكا',
             cell: r => (
-              <Badge tone={ZATCA[r.zatca.status].tone} dot>
-                {ZATCA[r.zatca.status].label}
+              <Badge tone={zatcaOf(r).tone} dot>
+                {zatcaOf(r).label}
               </Badge>
             ),
           },

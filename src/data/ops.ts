@@ -14,20 +14,27 @@ import {
   partyBalances,
   type VoucherInput,
 } from './engine';
-import { BATCH_ACTION, CUSTOMER_ACTION, LEAVE_ACTION, MODULE_LABEL, ORDER_ACTION, PERM_LABEL, PO_ACTION } from './labels';
+import { BATCH_ACTION, CUSTOMER_ACTION, LEAVE_ACTION, MODULE_LABEL, PERM_LABEL, PO_ACTION } from './labels';
+import { FIELD_OPS } from './fieldOps';
+import { ORDER_OPS } from './orderOps';
 import { SALES_OPS } from './salesOps';
 import { SHIP_OPS } from './shipOps';
 import { COMPANY_OPS } from './companyOps';
+import { TAX_OPS } from './taxOps';
 import { ADMIN_OPS } from './adminOps';
 import { TODAY, addDays, fmtMonth } from '../lib/dates';
 import { r2, sumBy, pad } from '../lib/num';
-import { bestOrder } from '../lib/route';
+import { voided } from '../lib/einvoice/paper';
+import { bestOrder, type GeoPt } from '../lib/route';
 
 /** One thing the user did. The log of these is all the app stores; everything else is rebuilt from it. */
 export interface Op {
   t: string;
   at: string;
   p: any;
+  /** Who did it, and from which address. The server writes both; books that stay on one device have one person. */
+  by?: { id: string; name: string };
+  ip?: string;
 }
 export interface OpResult {
   ref?: string;
@@ -39,7 +46,7 @@ export interface OpResult {
  */
 export const toLog = (p: unknown) => JSON.parse(JSON.stringify(p ?? {}, (_, v) => (v === undefined ? null : v)));
 /** A copy, so that the log keeps what was entered whatever happens to the record later. */
-const fromLog = (x: any): any =>
+export const fromLog = (x: any): any =>
   x === null
     ? undefined
     : Array.isArray(x)
@@ -62,13 +69,13 @@ function audit(db: DB, action: string, entity: string, ref: string, detail: stri
 }
 
 /** Re-sequences the visits a rep has left today by the shortest route from where he is now. */
-function optimiseRoute(db: DB, repId: string, today: string) {
+function optimiseRoute(db: DB, repId: string, today: string, from?: GeoPt) {
   const rep = db.reps.find(r => r.id === repId)!;
   const open = db.visits.filter(
     v => v.repId === repId && v.date === today && v.customerId && (v.status === 'next' || v.status === 'planned'),
   );
   const best = bestOrder(
-    rep,
+    from ?? rep,
     open.map(v => {
       const c = db.customers.find(x => x.id === v.customerId)!;
       return { lat: c.lat, lon: c.lon, v };
@@ -82,11 +89,22 @@ function optimiseRoute(db: DB, repId: string, today: string) {
   ];
 }
 
-/**
- * Runs one operation on the data and writes it to the audit log. The demo's dates move with the calendar, so its operations always
- * happen today; a company's operations keep the day they were entered.
- */
+/** Runs one operation on the data and writes it to the audit log, in the name of the person who did it. */
 export function applyOp(db: DB, op: Op): OpResult {
+  if (!op.by) return run(db, op);
+  const { me } = db,
+    lines = db.audit.length;
+  db.me = { name: op.by.name, title: '', avatar: '' };
+  try {
+    const r = run(db, op);
+    for (let i = db.audit.length - lines - 1; i >= 0; i--) db.audit[i].ip = op.ip;
+    return r;
+  } finally {
+    db.me = me;
+  }
+}
+/** The demo's dates move with the calendar, so its operations always happen today; a company's keep the day they were entered. */
+function run(db: DB, op: Op): OpResult {
   const p = fromLog(op.p),
     today = db.mode === 'company' ? op.at.slice(0, 10) : TODAY,
     time = op.at.slice(11, 16);
@@ -128,9 +146,12 @@ export function applyOp(db: DB, op: Op): OpResult {
       audit(db, 'تحصيل شيك', 'شيك', p.id, 'إيداع في البنك', op.at);
       return { message: 'تم تحصيل الشيك' };
     case 'creditNote': {
-      const cn = postCreditNote(db, { ...p, user: db.me.name });
+      const cn = postCreditNote(db, { ...p, user: db.me.name, time });
       audit(db, 'إشعار دائن', 'مرتجع', cn.id, p.reason, op.at);
-      return { ref: cn.id, message: `تم إصدار الإشعار الدائن ${cn.id}` };
+      return {
+        ref: cn.id,
+        message: voided(db, cn) ? `أُلغيت الفاتورة ${cn.invoiceId}` : `تم إصدار الإشعار الدائن ${cn.id}`,
+      };
     }
     case 'dispose': {
       const v = disposeBatch(db, p.batchId, p.qty, p.reason, p.date ?? today);
@@ -194,47 +215,6 @@ export function applyOp(db: DB, op: Op): OpResult {
       Object.assign(pr, { priceKey: p.priceKey, priceWholesale: p.priceWholesale, priceRetail: p.priceRetail });
       audit(db, 'تعديل أسعار', 'صنف', pr.id, `جملة ${p.priceWholesale} تجزئة ${p.priceRetail}`, op.at);
       return { message: `تم تحديث أسعار ${pr.name}` };
-    }
-    case 'orderStatus': {
-      const o = db.orders.find(x => x.id === p.id)!;
-      o.status = p.status;
-      audit(db, 'تحديث طلب بيع', 'طلب', o.id, ORDER_ACTION[p.status] ?? p.status, op.at);
-      return { message: 'تم تحديث الطلب' };
-    }
-    case 'orderInvoice': {
-      const o = db.orders.find(x => x.id === p.id)!;
-      const c = db.customers.find(x => x.id === o.customerId)!;
-      const inv = postInvoice(db, {
-        date: today,
-        time: p.time,
-        customerId: o.customerId,
-        repId: o.repId,
-        channel: 'warehouse',
-        payment: c.creditLimit > 0 && c.status === 'active' ? 'credit' : 'cash',
-        items: o.lines,
-        user: db.me.name,
-        note: `من الطلب ${o.id}`,
-      });
-      o.status = 'delivered';
-      audit(db, 'تحويل طلب لفاتورة', 'فاتورة', inv.id, o.id, op.at);
-      return { ref: inv.id, message: `تم إصدار الفاتورة ${inv.id} من الطلب` };
-    }
-    case 'quoteToOrder': {
-      const q = db.quotes.find(x => x.id === p.id)!;
-      const c = db.customers.find(x => x.id === q.customerId)!;
-      q.status = 'accepted';
-      const id = `SO-${today.slice(0, 4)}-${pad(Math.max(0, ...db.orders.map(o => Number(o.id.slice(-4)))) + 1, 4)}`;
-      db.orders.unshift({
-        id,
-        date: today,
-        customerId: q.customerId,
-        repId: c.repId || (db.reps[0]?.id ?? ''),
-        lines: q.lines,
-        deliveryDate: addDays(today, 1),
-        status: 'new',
-      });
-      audit(db, 'تحويل عرض لطلب', 'طلب', id, q.id, op.at);
-      return { ref: id, message: `تم إنشاء الطلب ${id}` };
     }
     case 'poStatus': {
       const po = db.pos.find(x => x.id === p.id)!;
@@ -383,9 +363,9 @@ export function applyOp(db: DB, op: Op): OpResult {
       return { message: `تم تحديث صلاحيات ${r.name}` };
     }
     case 'optimiseRoute': {
-      optimiseRoute(db, p.repId, today);
+      optimiseRoute(db, p.repId, today, p.from);
       audit(db, 'تحسين مسار', 'مندوب', p.repId, 'إعادة ترتيب الزيارات المتبقية', op.at);
-      return { message: 'تم ترتيب المسار وإرساله لتطبيق المندوب' };
+      return { message: 'تم ترتيب الزيارات حسب الطريق' };
     }
     case 'leave': {
       const l = db.leaves.find(x => x.id === p.id)!;
@@ -486,9 +466,16 @@ export function applyOp(db: DB, op: Op): OpResult {
       return { message: p.status === 'approved' ? 'تم اعتماد الاقتراح وتنفيذه' : 'تم تجاهل الاقتراح' };
     }
     default: {
-      const run = SALES_OPS[op.t] ?? ADMIN_OPS[op.t] ?? SHIP_OPS[op.t] ?? COMPANY_OPS[op.t];
-      if (!run) throw new Error(`عملية غير معروفة ${op.t}`);
-      const r = run(db, p, { today, time });
+      const more =
+        SALES_OPS[op.t] ??
+        FIELD_OPS[op.t] ??
+        ORDER_OPS[op.t] ??
+        TAX_OPS[op.t] ??
+        ADMIN_OPS[op.t] ??
+        SHIP_OPS[op.t] ??
+        COMPANY_OPS[op.t];
+      if (!more) throw new Error(`عملية غير معروفة ${op.t}`);
+      const r = more(db, p, { today, time });
       if (r.log) audit(db, ...r.log, op.at);
       return r;
     }

@@ -1,18 +1,19 @@
 import { useNavigate } from 'react-router-dom';
 import { CalendarClock, CalendarPlus, PackagePlus } from 'lucide-react';
-import { useDB } from '../../data/store';
-import { Badge, Button, Card, CardHeader, Empty, Progress, cn } from '../../components/ui';
+import { useDB, useMay } from '../../data/store';
+import { Badge, Button, Card, CardHeader, Empty, Progress, cn, PageLink } from '../../components/ui';
 import { ProductIcon } from '../../components/brand';
 import { BUCKET_LABEL, BUCKET_TONE, expiryRows } from '../../lib/selectors';
-import { arDays, arItems, batchWord } from '../../lib/ar';
+import { arCartons, arDays, arItems, batchWord } from '../../lib/ar';
 import { fmtDate } from '../../lib/dates';
-import { money0, num } from '../../lib/format';
+import { money0 } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 
 const BUCKETS = ['expired', 'd30', 'd60', 'd90'] as const;
 export function ExpiryCard() {
   const db = useDB(),
     nav = useNavigate(),
+    may = useMay(),
     rows = expiryRows(db),
     pending = db.pendingStock?.length ?? 0;
   return (
@@ -22,7 +23,7 @@ export function ExpiryCard() {
         title="تواريخ الصلاحية"
         sub="كل دفعة موجودة بالمستودع مرتبة حسب الأقرب انتهاءً"
         actions={
-          <Button size="sm" variant="soft" onClick={() => nav('/inventory/expiry')}>
+          <Button op="inventory.view" size="sm" variant="soft" onClick={() => nav('/inventory/expiry')}>
             مركز الصلاحيات
           </Button>
         }
@@ -31,10 +32,10 @@ export function ExpiryCard() {
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-warn-bg px-3.5 py-3">
           <CalendarPlus className="h-5 w-5 shrink-0 text-warn" />
           <div className="min-w-0 flex-1 text-sm">
-            <b className="font-semibold">{arItems(pending)}</b> بكمية {num(sumBy(db.pendingStock!, x => x.qty))} كرتونة تنتظر
-            تاريخ الصلاحية
+            <b className="font-semibold">{arItems(pending)}</b> بكمية {arCartons(sumBy(db.pendingStock!, x => x.qty))} تنتظر تاريخ
+            الصلاحية
           </div>
-          <Button size="sm" variant="dark" onClick={() => nav('/inventory/receive')}>
+          <Button op="stockOpening" size="sm" variant="dark" onClick={() => nav('/inventory/receive')}>
             كتابة التواريخ
           </Button>
         </div>
@@ -44,7 +45,12 @@ export function ExpiryCard() {
           <>
             <Empty title="لا توجد بضاعة في المستودع" sub="تدخل كل كمية مع تاريخ انتهائها، ويرتبها النظام حسب الأقرب" />
             <div className="-mt-4 flex justify-center pb-4">
-              <Button variant="primary" icon={<PackagePlus className="h-4 w-4" />} onClick={() => nav('/inventory/receive')}>
+              <Button
+                op="stockOpening"
+                variant="primary"
+                icon={<PackagePlus className="h-4 w-4" />}
+                onClick={() => nav('/inventory/receive')}
+              >
                 استلام بضاعة
               </Button>
             </div>
@@ -68,7 +74,8 @@ export function ExpiryCard() {
                     {list.length} <span className="text-xs font-normal text-ink-3">{batchWord(list.length)}</span>
                   </div>
                   <div className="text-2xs text-ink-3 tabular-nums">
-                    {num(sumBy(list, x => x.b.qty))} كرتونة · {money0(sumBy(list, x => x.b.qty * x.b.unitCost))} ر.س
+                    {arCartons(sumBy(list, x => x.b.qty))}
+                    {may('cost') && ` · ${money0(sumBy(list, x => x.b.qty * x.b.unitCost))} ر.س`}
                   </div>
                 </div>
               );
@@ -76,10 +83,11 @@ export function ExpiryCard() {
           </div>
           <div className="divide-y divide-line">
             {rows.slice(0, 6).map(r => (
-              <button
+              <PageLink
                 key={r.b.id}
-                onClick={() => nav('/inventory/expiry')}
-                className="flex w-full items-center gap-3 py-2 text-right hover:bg-canvas/60"
+                to="/inventory/expiry"
+                className="flex w-full items-center gap-3 py-2 text-right"
+                look="hover:bg-canvas/60"
               >
                 <ProductIcon icon={r.p.icon} color={r.p.color} color2={r.p.color2} size={34} />
                 <div className="min-w-0 flex-1">
@@ -92,14 +100,14 @@ export function ExpiryCard() {
                   <Progress value={r.consumed} tone={BUCKET_TONE[r.bucket] as 'bad'} />
                   <div className="mt-1 text-[9.5px] text-ink-4">مضى {Math.round(r.consumed * 100)}% من العمر</div>
                 </div>
-                <div className="w-16 shrink-0 text-left text-xs tabular-nums max-sm:hidden">{num(r.b.qty)} كرتونة</div>
+                <div className="w-16 shrink-0 text-left text-xs tabular-nums max-sm:hidden">{arCartons(r.b.qty)}</div>
                 <div className="w-28 shrink-0 text-left">
                   <div className="text-xs font-semibold">{fmtDate(r.b.expiryDate)}</div>
                   <Badge tone={BUCKET_TONE[r.bucket]}>
                     {r.days <= 0 ? `منتهية منذ ${arDays(-r.days)}` : `باقي ${arDays(r.days)}`}
                   </Badge>
                 </div>
-              </button>
+              </PageLink>
             ))}
           </div>
         </>

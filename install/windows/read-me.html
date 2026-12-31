@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>حلاوة النكهة: تجربة النظام على كمبيوترك</title>
+    <style>
+      body {
+        margin: 0;
+        background: #f5f4f7;
+        color: #1e1a21;
+        font:
+          16px/1.8 'Segoe UI',
+          Tahoma,
+          sans-serif;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 40px 24px 56px;
+      }
+      h1 {
+        margin: 0 0 4px;
+        color: #3f1337;
+        font-size: 28px;
+        line-height: 1.4;
+      }
+      h2 {
+        margin: 32px 0 8px;
+        font-size: 19px;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      ol {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: step;
+      }
+      ol li {
+        position: relative;
+        margin-bottom: 10px;
+        padding: 14px 64px 14px 18px;
+        border: 1px solid #ece9ef;
+        border-radius: 14px;
+        background: #fff;
+        counter-increment: step;
+      }
+      ol li::before {
+        content: counter(step);
+        position: absolute;
+        inset-inline-start: 16px;
+        top: 14px;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: #3f1337;
+        color: #fff;
+        font-weight: 600;
+        line-height: 30px;
+        text-align: center;
+      }
+      code {
+        padding: 2px 8px;
+        border-radius: 6px;
+        background: #f7f1f6;
+        color: #3f1337;
+        font:
+          14px Consolas,
+          monospace;
+        unicode-bidi: isolate;
+      }
+      small {
+        display: block;
+        color: #4d4652;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>تجربة النظام على كمبيوترك</h1>
+      <p>هذا هو النظام مع سيرفره: دخول بكلمة سر، ودور لكل موظف، وبيانات واحدة على الكمبيوتر والجوال.</p>
+
+      <h2>أول مرة</h2>
+      <ol>
+        <li>فك ضغط المجلد كله في مكان على جهازك، ثم افتح المجلد.</li>
+        <li>
+          اضغط مرتين على «تشغيل النظام». تظهر نافذة سوداء. اتركها مفتوحة طول العمل.
+          <small>إذا أظهر Windows رسالة أن الملف غير معروف: «مزيد من المعلومات» ثم «تشغيل على أي حال».</small>
+        </li>
+        <li>
+          إذا سأل Windows عن السماح لبرنامج Node.js بالشبكة، علّم الخيارين واضغط «السماح».
+          <small>هذا حتى يصل جوالك إلى الكمبيوتر.</small>
+        </li>
+        <li>يفتح المتصفح لوحده على صفحة الإعداد. اكتب اسمك واسم الدخول وكلمة سر من ثلاث كلمات.</li>
+        <li>ابدأ بملفات إكسل، أو بدفاتر فارغة.</li>
+      </ol>
+
+      <h2>من الجوال</h2>
+      <ol>
+        <li>الجوال والكمبيوتر على نفس شبكة الواي فاي.</li>
+        <li>من الإعدادات ثم «المستخدمون» أضف شخصاً، المحاسب مثلاً. يعطيك النظام رابطاً وكلمة سر مؤقتة.</li>
+        <li>افتح الرابط من الجوال وادخل بها. ما يسجله أي واحد منكما يظهر عند الثاني فوراً.</li>
+      </ol>
+
+      <h2>لتعرف</h2>
+      <p>إغلاق النافذة السوداء يوقف النظام، وفتح «تشغيل النظام» يعيده كما كان.</p>
+      <p>كل ما تدخله محفوظ في مجلد <code>data</code> الذي يظهر بجانب هذا الملف. لا ترسله لأحد.</p>
+      <p>عند وصول نسخة أحدث، استبدل مجلد <code>program</code> فقط واترك <code>data</code> مكانه.</p>
+      <p>
+        هذه نسخة للتجربة. عند بدء العمل الفعلي ينتقل النظام إلى سيرفر داخل السعودية، لأن لائحة ضريبة القيمة المضافة تطلب ذلك،
+        وتنتقل بياناتك معه.
+      </p>
+    </main>
+  </body>
+</html>

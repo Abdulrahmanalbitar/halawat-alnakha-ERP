@@ -236,7 +236,7 @@ function Reply({ a }: { a: Answer }) {
         </div>
       )}
       {a.table && a.table.rows.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-line">
+        <div className="x-scroll rounded-xl border border-line">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-canvas text-ink-3">

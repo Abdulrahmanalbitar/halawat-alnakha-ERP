@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { useDB } from '../data/store';
-import { Segmented, Stat } from '../components/ui';
+import { useDB, useMay } from '../data/store';
+import { Segmented, Stat, cn } from '../components/ui';
+import { sees } from '../lib/access';
 import { cashPosition, collectionsBetween, expiryRows, salesBetween, stockByProduct } from '../lib/selectors';
+import { isLoading } from '../lib/shipments';
+import { lowStock } from '../lib/stock';
 import { D, TODAY, dayName, fmtDate } from '../lib/dates';
-import { arInvoices, batchWord } from '../lib/ar';
-import { compact, num, pct } from '../lib/format';
+import { arCartons, arInvoices, arItemsAlone, batchWord, cartonWord, itemWord, truckWord } from '../lib/ar';
+import { compact, num, pct, signed } from '../lib/format';
 import { sumBy } from '../lib/num';
 import { Attention } from './dashboard/Attention';
 import { ExpiryCard } from './dashboard/ExpiryCard';
@@ -19,6 +22,7 @@ const SPAN = { today: 0, week: 6, month: 29 };
 
 export default function Dashboard() {
   const db = useDB(),
+    may = useMay(),
     own = db.mode === 'company';
   const [period, setPeriod] = useState<keyof typeof SPAN>('month'),
     [shipId, setShipId] = useState('SH-2026-031');
@@ -30,7 +34,13 @@ export default function Dashboard() {
     stock = [...stockByProduct(db).values()],
     exp = expiryRows(db),
     expired = exp.filter(x => x.bucket === 'expired').length,
-    soon = exp.filter(x => x.bucket !== 'expired' && x.bucket !== 'ok');
+    soon = exp.filter(x => x.bucket !== 'expired' && x.bucket !== 'ok'),
+    cartons = sumBy(stock, x => x.qty),
+    low = lowStock(db).length,
+    road = db.shipments.filter(s => s.status !== 'delivered' && !isLoading(s));
+  const goods = sees(db, 'batches'),
+    trucks = sees(db, 'shipments'),
+    selling = may('money');
   // Below the two-column width the page is one stream, and the truck comes before the figures.
   return (
     <div className="max-xl:flex max-xl:flex-col max-xl:gap-4">
@@ -58,45 +68,81 @@ export default function Dashboard() {
 
       {own && <Setup className="mb-5 max-xl:-order-3 max-xl:mb-0" />}
 
-      <div className="mb-5 grid grid-cols-2 gap-x-6 gap-y-5 border-y border-line-2 py-4 max-xl:-order-1 max-xl:mb-0 md:grid-cols-3 xl:grid-cols-6">
+      <div
+        className={cn(
+          'mb-5 grid grid-cols-2 gap-x-6 gap-y-5 border-y border-line-2 py-4 empty:hidden max-xl:-order-1 max-xl:mb-0',
+          selling ? 'md:grid-cols-3 xl:grid-cols-6' : 'md:grid-cols-4',
+        )}
+      >
         <Stat
+          op="money"
           label="صافي المبيعات"
           value={compact(cur.net)}
           unit="ر.س"
-          delta={prev.net ? `${delta >= 0 ? '+' : ''}${pct(delta)}` : undefined}
+          delta={prev.net ? signed(delta, pct) : undefined}
           deltaTone={delta >= 0 ? 'ok' : 'bad'}
           hint={cur.count ? arInvoices(cur.count) : 'لا فواتير في الفترة'}
         />
         <Stat
+          op="money"
           label="التحصيلات"
           value={compact(collectionsBetween(db, D(-span), TODAY))}
           unit="ر.س"
           hint="نقد ومدى وتحويل وشيكات"
         />
-        <Stat label="هامش الربح" value={cur.net ? pct(cur.margin) : '—'} hint="بعد التكلفة الواصلة" />
-        <Stat label="النقد والبنوك" value={compact(cash.total)} unit="ر.س" hint={`${cash.rows.length} حسابات`} />
+        <Stat op={['cost', 'money']} label="هامش الربح" value={cur.net ? pct(cur.margin) : '—'} hint="بعد التكلفة الواصلة" />
         <Stat
-          label="قيمة المخزون"
-          value={compact(sumBy(stock, x => x.value))}
+          op="finance.view"
+          label="النقد والبنوك"
+          value={compact(cash.total)}
           unit="ر.س"
-          hint={`${num(sumBy(stock, x => x.qty))} كرتونة`}
+          hint={`${cash.rows.length} حسابات`}
         />
-        <Stat
-          label="تنتهي خلال 90 يوماً"
-          value={soon.length}
-          unit={batchWord(soon.length)}
-          delta={expired ? `${expired} منتهية` : undefined}
-          deltaTone="bad"
-          hint={`بقيمة ${compact(sumBy(soon, x => x.b.qty * x.b.unitCost))} ر.س`}
-        />
+        {goods && (
+          <>
+            {may('cost') ? (
+              <Stat label="قيمة المخزون" value={compact(sumBy(stock, x => x.value))} unit="ر.س" hint={arCartons(cartons)} />
+            ) : (
+              <Stat
+                label="المخزون"
+                value={num(cartons)}
+                unit={cartonWord(cartons)}
+                hint={arItemsAlone(stock.filter(x => x.qty > 0).length)}
+              />
+            )}
+            <Stat
+              label="تنتهي خلال 90 يوماً"
+              value={soon.length}
+              unit={batchWord(soon.length)}
+              delta={expired ? `${expired} منتهية` : undefined}
+              deltaTone="bad"
+              hint={
+                may('cost')
+                  ? `بقيمة ${compact(sumBy(soon, x => x.b.qty * x.b.unitCost))} ر.س`
+                  : arCartons(sumBy(soon, x => x.b.qty))
+              }
+            />
+          </>
+        )}
+        {goods && !may('finance.view') && (
+          <Stat label="وصلت حد التنبيه" value={low} unit={itemWord(low)} hint="أو تنفد خلال أسبوعين" />
+        )}
+        {trucks && !may(['cost', 'money']) && (
+          <Stat
+            label="في الطريق إلينا"
+            value={road.length}
+            unit={truckWord(road.length)}
+            hint={road.length ? road.map(x => x.id).join('، ') : 'لا شحنة على الطريق الآن'}
+          />
+        )}
       </div>
 
       <div className="max-xl:contents xl:grid xl:grid-cols-[minmax(0,1.75fr)_minmax(330px,1fr)] xl:gap-4">
         <div className="max-xl:contents xl:space-y-4">
-          <TruckCard shipId={shipId} onShip={setShipId} className="max-xl:-order-2" />
-          <PlanCard />
-          <ExpiryCard />
-          {db.invoices.length > 0 ? (
+          {trucks && <TruckCard shipId={shipId} onShip={setShipId} className="max-xl:-order-2" />}
+          {may(['distribution.view', 'money']) && <PlanCard />}
+          {goods && <ExpiryCard />}
+          {selling && db.invoices.length > 0 ? (
             <>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <DailySales />
@@ -110,9 +156,9 @@ export default function Dashboard() {
         </div>
         <div className="space-y-4">
           {own ? <Attention /> : <Brief />}
-          <CashCard />
-          <AgingCard />
-          <LowStockCard />
+          {may('finance.view') && <CashCard />}
+          {selling && <AgingCard />}
+          {goods && <LowStockCard />}
           <DocsCard />
         </div>
       </div>

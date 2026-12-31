@@ -1,16 +1,39 @@
-// ZATCA (FATOORA) helpers: TLV QR payload, VAT number validation, and a demo invoice hash chain.
-// Phase 2 needs the real cryptographic stamp from the taxpayer's CSID; the demo values below only show the flow.
+// ZATCA (FATOORA) helpers: tax numbers, the code on the paper, and a demo invoice hash chain.
+// The real seal and the real chain are made on the company's server (server/zatca); the demo values below only show the flow.
 export const isValidVatNo = (v: string) => /^3\d{13}3$/.test(v);
-
-function tlv(tag: number, value: string) {
-  const bytes = new TextEncoder().encode(value);
-  return [tag, bytes.length, ...bytes];
+/**
+ * Whether a tax number of the right form was probably mistyped: its tenth digit follows from the nine before it. The authority does
+ * not publish how, and the numbers that companies print on their papers show it, so this is a hint and never a reason to refuse one.
+ */
+export function maybeMistyped(vatNo: string) {
+  if (!isValidVatNo(vatNo) || vatNo.startsWith('39999999')) return false; // the authority's own examples
+  const total = [3, 5, 7, 13, 17, 19, 23, 29, 31].reduce((s, weight, i) => s + weight * Number(vatNo[i]), 0);
+  return Number(vatNo[9]) !== ((11 - (total % 11)) % 11) % 10;
 }
-/** Simplified-invoice QR (tags 1-5) encoded as base64 TLV, as the FATOORA spec requires. */
-export function zatcaQr(seller: string, vatNo: string, isoTime: string, total: number, vat: number) {
-  const arr = [...tlv(1, seller), ...tlv(2, vatNo), ...tlv(3, isoTime), ...tlv(4, total.toFixed(2)), ...tlv(5, vat.toFixed(2))];
+export const MISTYPED = 'راجع الرقم، فقد يكون فيه خطأ في الكتابة';
+/** Whether the law gives this customer a full tax invoice: one that the authority approves before he gets it. */
+export const kindFor = (c: { vatNo?: string; fullInvoice?: boolean }) =>
+  c.vatNo || c.fullInvoice ? ('standard' as const) : ('simplified' as const);
+
+/**
+ * The code on the paper: each value with its number and its length in one byte, all of it in base64. The first five say who sold, when
+ * and for how much. `seal` holds the four that follow them in phase 2.
+ */
+export function zatcaQr(
+  seller: string,
+  vatNo: string,
+  isoTime: string,
+  total: number,
+  vat: number,
+  seal: (string | Uint8Array)[] = [],
+) {
   let bin = '';
-  for (const b of arr) bin += String.fromCharCode(b);
+  for (const [i, x] of [seller, vatNo, isoTime, total.toFixed(2), vat.toFixed(2), ...seal].entries()) {
+    let bytes = typeof x === 'string' ? new TextEncoder().encode(x) : x;
+    // Longer than the length can say: a very long name loses its end, and no letter of it is cut in two
+    for (let s = String(x); bytes.length > 255; s = s.slice(0, -1)) bytes = new TextEncoder().encode(s.slice(0, -1));
+    bin += String.fromCharCode(i + 1, bytes.length, ...bytes);
+  }
   return btoa(bin);
 }
 /** Small deterministic 256-bit style hash for the demo PIH chain (NOT cryptographic). */

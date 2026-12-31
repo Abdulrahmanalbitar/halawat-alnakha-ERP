@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { useDB } from '../../data/store';
+import { companyPlace } from '../../lib/einvoice/paper';
 import { LogoMark } from '../brand';
 
 /** The heading of an official paper: who the company is on one side, what the paper is on the other. Details not filled in yet are left out. */
 export function PaperHead({ title, en }: { title: ReactNode; en: string }) {
   const co = useDB().company,
-    place = [co.address, co.city].filter(Boolean).join('، '),
+    place = companyPlace(co),
     ids = [
       ['الرقم الضريبي', co.vatNo],
       ['السجل التجاري', co.crNo],

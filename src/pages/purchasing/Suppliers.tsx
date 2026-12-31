@@ -19,6 +19,7 @@ import {
   Section,
   Segmented,
   Stat,
+  PageLink,
 } from '../../components/ui';
 import { ProductCell } from '../../components/common';
 import { billsOut, suppBalances } from '../../lib/selectors';
@@ -64,7 +65,7 @@ export default function Suppliers() {
                 { value: 'other', label: 'الناقلون والخدمات' },
               ]}
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm('new')}>
+            <Button op="supplierSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm('new')}>
               مورد
             </Button>
           </>
@@ -143,10 +144,12 @@ export default function Suppliers() {
                 <div className="text-2xs text-ink-3">الرصيد المستحق</div>
                 <div className="font-semibold tabular-nums">{money0(bal.get(x.id) ?? 0)} ر.س</div>
               </div>
-              <div className="text-left">
-                <div className="text-2xs text-ink-3">زمن التوريد</div>
-                <div className="text-sm">{arDays(x.leadDays)}</div>
-              </div>
+              {x.leadDays > 0 && (
+                <div className="text-left">
+                  <div className="text-2xs text-ink-3">زمن التوريد</div>
+                  <div className="text-sm">{arDays(x.leadDays)}</div>
+                </div>
+              )}
             </div>
           </button>
         ))}
@@ -160,10 +163,11 @@ export default function Suppliers() {
           sub={[SUP_KIND[s.kind], [s.city, s.country].filter(Boolean).join('، ')].filter(Boolean).join(' · ')}
           footer={
             <>
-              <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setForm(s)}>
+              <Button op="supplierSave" icon={<Pencil className="h-4 w-4" />} onClick={() => setForm(s)}>
                 تعديل
               </Button>
               <Button
+                op="voucher"
                 variant="primary"
                 icon={<Wallet className="h-4 w-4" />}
                 onClick={() => nav(`/finance/vouchers/new?kind=payment&party=${s.id}`)}
@@ -201,13 +205,14 @@ export default function Suppliers() {
                 {db.products
                   .filter(p => p.supplierId === s.id)
                   .map(p => (
-                    <button
+                    <PageLink
                       key={p.id}
-                      onClick={() => nav(`/inventory/products/${p.id}`)}
-                      className="rounded-xl border border-line p-2 text-right hover:bg-canvas/60"
+                      to={`/inventory/products/${p.id}`}
+                      className="rounded-xl border border-line p-2 text-right"
+                      look="hover:bg-canvas/60"
                     >
                       <ProductCell p={p} size={28} sub={p.costUsd ? `${money(p.costUsd)} دولار` : undefined} />
-                    </button>
+                    </PageLink>
                   ))}
               </div>
             </Section>

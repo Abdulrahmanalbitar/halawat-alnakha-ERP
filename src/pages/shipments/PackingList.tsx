@@ -6,6 +6,7 @@ import { Button, Modal, Segmented, Select } from '../../components/ui';
 import { PaperHead } from '../../components/print/PaperHead';
 import { SignLines } from '../../components/print/PrintSheet';
 import { fmtDateNum } from '../../lib/dates';
+import { companyPlace } from '../../lib/einvoice/paper';
 import { printPage } from '../../lib/export';
 import { money0, num } from '../../lib/format';
 import { sumBy } from '../../lib/num';
@@ -109,7 +110,7 @@ export function PackingList({ s, count = false, onClose }: { s: Shipment; count?
           </Box>
           <Box ar="المستورد" en="Consignee">
             <b>{co.name}</b>
-            <div className="text-xs text-ink-3">{[co.address, co.city].filter(Boolean).join('، ')}</div>
+            <div className="text-xs text-ink-3">{companyPlace(co)}</div>
             <div className="flex flex-wrap gap-x-3 text-xs text-ink-3">
               {co.crNo && (
                 <span>
@@ -138,7 +139,7 @@ export function PackingList({ s, count = false, onClose }: { s: Shipment; count?
             </div>
           </Box>
         </div>
-        <div className="mt-3 overflow-x-auto">
+        <div className="x-scroll mt-3">
           <table className="w-full border-collapse text-xs">
             <thead className="bg-canvas text-2xs">
               <tr>

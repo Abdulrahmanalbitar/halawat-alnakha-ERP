@@ -1,13 +1,15 @@
 import { arDays } from '../../lib/ar';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, FileSpreadsheet, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, FileCode2, FileSpreadsheet, XCircle } from 'lucide-react';
+import { SERVER } from '../../data/remote';
 import { useDB } from '../../data/store';
-import { ACC } from '../../data/engine';
-import { Badge, Button, Card, CardHeader, cn, PageHeader, Segmented, Stat } from '../../components/ui';
+import { ACC, isTaxPaper } from '../../data/engine';
+import { Badge, Button, Card, CardHeader, cn, LinkButton, PageHeader, Segmented, Stat } from '../../components/ui';
 import { CsvButton, PrintButton } from '../../components/common';
 import { Logo } from '../../components/brand';
 import { TODAY, addDays, daysFromToday, fmtDate } from '../../lib/dates';
+import { sendsPapers, type TaxDoc } from '../../lib/einvoice/paper';
 import { compact, money, num } from '../../lib/format';
 import { isValidVatNo } from '../../lib/zatca';
 import { quarter, vatReturn } from '../../lib/vat';
@@ -39,8 +41,14 @@ export default function Vat() {
     [k, setK] = useState(cur.key),
     q = k === cur.key ? cur : prev;
   const r = vatReturn(db, q);
-  const linked = db.mode === 'demo',
-    docs = db.invoices.filter(i => !i.opening && i.date >= q.from && i.date <= q.to);
+  const demo = db.mode === 'demo',
+    linked = sendsPapers(db),
+    within = (d: TaxDoc) => d.date >= q.from && d.date <= q.to,
+    docs = db.invoices.filter(i => !i.opening && within(i)),
+    // What the authority has not accepted yet, returns included
+    open = [...docs, ...db.creditNotes.filter(within)].filter(d => d.zatca.status === 'pending' || d.zatca.status === 'rejected'),
+    sealed =
+      !!SERVER && [...docs, ...db.creditNotes.filter(within)].some(d => isTaxPaper(d.zatca) && d.zatca.status !== 'issued');
   const okOut = Math.abs(r.out - r.glOut) < 0.05,
     days = daysFromToday(q.due),
     filed = db.journal.some(j => j.source.ref === 'VAT' && j.date > q.to);
@@ -127,10 +135,7 @@ export default function Vat() {
               hint={filed ? 'تم' : days >= 0 ? `باقي ${arDays(days)}` : 'انتهى'}
             />
             {linked ? (
-              <Stat
-                label="حالات زاتكا المعلقة"
-                value={docs.filter(i => i.zatca.status === 'pending' || i.zatca.status === 'rejected').length}
-              />
+              <Stat label="حالات زاتكا المعلقة" value={num(open.length)} />
             ) : (
               <Stat label="فواتير الفترة" value={num(docs.length)} />
             )}
@@ -142,10 +147,15 @@ export default function Vat() {
                 ['الفواتير تطابق حساب ضريبة المخرجات', okOut] as const,
                 ...(linked
                   ? [
-                      ['كل الفواتير مقبولة في زاتكا', !docs.some(i => i.zatca.status === 'rejected')] as const,
-                      ['بيانات الجمارك مرفقة', true] as const,
+                      [
+                        'كل الفواتير مقبولة في زاتكا',
+                        demo ? !docs.some(i => i.zatca.status === 'rejected') : !open.length,
+                      ] as const,
                     ]
-                  : [['الرقم الضريبي للشركة مسجل', isValidVatNo(db.company.vatNo)] as const]),
+                  : []),
+                demo
+                  ? (['بيانات الجمارك مرفقة', true] as const)
+                  : (['الرقم الضريبي للشركة مسجل', isValidVatNo(db.company.vatNo)] as const),
               ].map(([t, ok]) => (
                 <div key={t} className="flex items-center gap-2">
                   {ok ? <CheckCircle2 className="h-4 w-4 text-ok" /> : <XCircle className="h-4 w-4 text-bad" />}
@@ -166,6 +176,27 @@ export default function Vat() {
               </Button>
             </div>
           </Card>
+          {sealed && (
+            <Card>
+              <CardHeader
+                icon={<FileCode2 className="h-4 w-4" />}
+                title="ملفات الفواتير الإلكترونية"
+                sub="بصيغة XML كما أُرسلت إلى زاتكا"
+              />
+              <p className="text-xs leading-6 text-ink-3">
+                يحفظها السيرفر كلها. نزّل نسخة من فواتير الفترة إذا طلبها المراجع أو المحاسب القانوني.
+              </p>
+              <LinkButton
+                size="sm"
+                className="mt-3"
+                icon={<Download className="h-3.5 w-3.5" />}
+                href={`/api/einvoice/archive?from=${q.from}&to=${q.to}`}
+                download
+              >
+                تنزيل ملفات الفترة
+              </LinkButton>
+            </Card>
+          )}
         </div>
       </div>
     </div>

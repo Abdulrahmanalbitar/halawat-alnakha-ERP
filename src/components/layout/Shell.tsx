@@ -6,55 +6,71 @@ import {
   Plus,
   ChevronDown,
   Sparkles,
-  CircleCheck,
-  CircleAlert,
-  Info,
   Command,
   Menu,
   PanelRightClose,
   PanelRightOpen,
+  KeyRound,
+  LogOut,
+  MonitorDown,
   X,
 } from 'lucide-react';
-import { NAV, ALL_PAGES } from './nav';
+import { NAV, ALL_PAGES, entryOf, navFor } from './nav';
 import { Logo, LogoMark } from '../brand';
-import { cn, Avatar, Badge } from '../ui';
-import { backupDue, useStore, useDB } from '../../data/store';
-import { TODAY, fmtDate, fmtHijri, dayName, iso } from '../../lib/dates';
-import { expiryRows } from '../../lib/selectors';
+import { MyShell } from '../my/Frame';
+import { cn, Avatar, Badge, type Tone } from '../ui';
+import { SERVER, useSession } from '../../data/remote';
+import { backupDue, useMay, useStore, useDB } from '../../data/store';
+import { mayOpen, roleOf } from '../../lib/access';
+import { TODAY, fmtDate, fmtHijri, dayName } from '../../lib/dates';
+import { install, useWay } from '../../lib/install';
+import { read, write } from '../../lib/local';
+import { partyOf, waiting } from '../../lib/salesOrders';
+import { TRIAL } from '../../lib/salesPaper';
+import { customerMap, expiryRows } from '../../lib/selectors';
+import { OWN_ONLY } from '../../lib/own';
 import { alerts } from '../../lib/alerts';
 import { ErrorBoundary } from './ErrorBoundary';
+import { Cut, Guard, NewDay, Saving, Seat, Toasts, leave, useMedia } from './notices';
 
-const LARGE = '(min-width: 1024px)';
-/** True from the `lg` breakpoint up, where the sidebar is a fixed column instead of a drawer. */
-function useLarge() {
-  const [large, setLarge] = useState(() => window.matchMedia(LARGE).matches);
-  useEffect(() => {
-    const m = window.matchMedia(LARGE);
-    const h = () => setLarge(m.matches);
-    m.addEventListener('change', h);
-    return () => m.removeEventListener('change', h);
-  }, []);
-  return large;
+/** From this width up the menu is a column beside the page, and below it a drawer. A small screen needs the room of an open column. */
+const LARGE = '(min-width: 1024px)',
+  SMALL = '(max-width: 1279px)',
+  MENU = 'hn-erp-menu';
+/** How far the system is joined to a service outside. */
+const JOINED = {
+  sim: ['محاكاة', 'bg-info'],
+  linked: ['مربوط', 'bg-ok'],
+  phase1: ['بدون إرسال', 'bg-info'],
+  plan: ['مخطط', 'bg-ink-4'],
+} as const;
+/** How many things wait on a page. */
+interface Waits {
+  n: number;
+  look: string;
 }
+const Count = ({ of: w }: { of?: Waits }) =>
+  !!w?.n && <span className={cn('rounded-full px-1.5 text-2xs font-medium tabular-nums', w.look)}>{w.n}</span>;
 
 function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open: boolean; onClose: () => void }) {
-  const loc = useLocation();
-  const activeGroup = NAV.find(
-    g =>
-      g.items?.some(i => loc.pathname === i.to || (i.to !== '/' && loc.pathname.startsWith(i.to + '/'))) ||
-      (g.to && (g.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(g.to))),
-  )?.key;
+  const here = entryOf(useLocation().pathname),
+    activeGroup = NAV.find(g => (g.items ?? [g]).some(i => i.to === here))?.key;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   useEffect(() => {
     if (activeGroup) setOpen(o => ({ ...o, [activeGroup]: true }));
   }, [activeGroup]);
-  const db = useDB();
-  const pending = db.suggestions.filter(s => s.status === 'pending').length;
-  const expiring = expiryRows(db).filter(r => r.days <= 30).length;
+  const db = useDB(),
+    role = roleOf(db),
+    installs = useWay() === 'offer';
+  const pending = db.suggestions.filter(s => s.status === 'pending').length,
+    waits: Record<string, Waits | undefined> = {
+      '/inventory/expiry': { n: expiryRows(db).filter(r => r.days <= 30).length, look: 'bg-bad text-white' },
+      '/inventory/picking': { n: waiting(db).length, look: 'bg-plum-100 text-plum-800' },
+    };
   return (
     <aside
       className={cn(
-        'no-print flex shrink-0 flex-col border-l border-line bg-white',
+        'no-print flex shrink-0 flex-col border-l border-line bg-white pb-[env(safe-area-inset-bottom)]',
         'max-lg:fixed max-lg:inset-y-0 max-lg:start-0 max-lg:z-50 max-lg:w-[280px] max-lg:shadow-pop max-lg:transition-[transform,visibility] max-lg:duration-200',
         !shown && 'max-lg:invisible max-lg:translate-x-full',
         'lg:sticky lg:top-0 lg:h-screen lg:transition-all',
@@ -68,9 +84,11 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
         </button>
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 py-3 text-sm">
-        {NAV.map(g => {
+        {navFor(role).map(g => {
           const Icon = g.icon;
-          const isActive = activeGroup === g.key;
+          const isActive = activeGroup === g.key,
+            // A closed group shows the most pressing count of its pages, an open one shows each beside its page
+            count = g.items?.map(i => waits[i.to]).find(w => w?.n);
           if (!g.items)
             return (
               <NavLink
@@ -108,9 +126,7 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
                 {!collapsed && (
                   <>
                     <span className="flex-1 truncate text-right">{g.label}</span>
-                    {g.key === 'inv' && expiring > 0 && (
-                      <span className="rounded-full bg-bad px-1.5 text-2xs text-white">{expiring}</span>
-                    )}
+                    {!open[g.key] && <Count of={count} />}
                     <ChevronDown className={cn('h-3.5 w-3.5 text-ink-4 transition-transform', open[g.key] && 'rotate-180')} />
                   </>
                 )}
@@ -122,14 +138,13 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
                       key={i.to}
                       to={i.to}
                       end
-                      className={({ isActive: a }) =>
-                        cn(
-                          'my-0.5 block rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors',
-                          a ? 'bg-plum-50 font-semibold text-plum-800' : 'text-ink-3 hover:bg-canvas hover:text-ink',
-                        )
-                      }
+                      className={cn(
+                        'my-0.5 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors',
+                        i.to === here ? 'bg-plum-50 font-semibold text-plum-800' : 'text-ink-3 hover:bg-canvas hover:text-ink',
+                      )}
                     >
                       {i.label}
+                      <Count of={waits[i.to]} />
                     </NavLink>
                   ))}
                 </div>
@@ -142,17 +157,19 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
         <div className="border-t border-line p-3">
           <div className="mb-2.5 rounded-xl bg-canvas p-2.5 text-2xs">
             <div className="mb-1.5 font-semibold text-ink-2">حالة الربط</div>
-            {[
-              ['زاتكا - فاتورة', db.mode === 'demo'],
-              ['تتبع الشاحنات GPS', db.mode === 'demo'],
-              ['فسح والغذاء والدواء', false],
-              ['حماية الأجور', false],
-            ].map(([n, sim]) => (
-              <div key={String(n)} className="flex items-center justify-between py-0.5 text-ink-3">
+            {(
+              [
+                ['زاتكا - فاتورة', db.mode === 'demo' ? 'sim' : (db.zatca?.stage ?? 'plan')],
+                ['تتبع الشاحنات GPS', db.mode === 'demo' ? 'sim' : 'plan'],
+                ['فسح والغذاء والدواء', 'plan'],
+                ['حماية الأجور', 'plan'],
+              ] as const
+            ).map(([n, how]) => (
+              <div key={n} className="flex items-center justify-between py-0.5 text-ink-3">
                 <span>{n}</span>
                 <span className="flex items-center gap-1.5">
-                  {sim ? 'محاكاة' : 'مخطط'}
-                  <span className={cn('h-1.5 w-1.5 rounded-full', sim ? 'bg-info' : 'bg-ink-4')} />
+                  {JOINED[how][0]}
+                  <span className={cn('h-1.5 w-1.5 rounded-full', JOINED[how][1])} />
                 </span>
               </div>
             ))}
@@ -163,6 +180,36 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
               <div className="truncate text-sm font-semibold">{db.me.name}</div>
               <div className="text-2xs text-ink-3">{db.me.title}</div>
             </div>
+            {installs && (
+              <button
+                onClick={install}
+                aria-label="ثبّت النظام على هذا الجهاز"
+                title="ثبّت النظام على هذا الجهاز مثل أي برنامج"
+                className="rounded-lg p-2 text-ink-3 hover:bg-canvas hover:text-ink"
+              >
+                <MonitorDown className="h-4 w-4" />
+              </button>
+            )}
+            {SERVER && (
+              <>
+                <NavLink
+                  to="/account"
+                  aria-label="حسابي: كلمة السر والأجهزة"
+                  title="حسابي: كلمة السر والأجهزة"
+                  className="rounded-lg p-2 text-ink-3 hover:bg-canvas hover:text-ink"
+                >
+                  <KeyRound className="h-4 w-4" />
+                </NavLink>
+                <button
+                  onClick={leave}
+                  aria-label="خروج"
+                  title="خروج"
+                  className="rounded-lg p-2 text-ink-3 hover:bg-canvas hover:text-bad"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -199,7 +246,8 @@ function Notifications({ onClose }: { onClose: () => void }) {
 }
 
 function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const db = useDB();
+  const db = useDB(),
+    role = roleOf(db);
   const nav = useNavigate();
   const [q, setQ] = useState('');
   useEffect(() => {
@@ -207,12 +255,12 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
   }, [open]);
   const results = useMemo(() => {
     const s = q.trim();
-    const pages = ALL_PAGES.filter(p => !s || p.label.includes(s) || p.group.includes(s))
+    const pages = ALL_PAGES.filter(p => mayOpen(role, p.to) && (!s || p.label.includes(s) || p.group.includes(s)))
       .slice(0, 6)
       .map(p => ({ label: p.label, sub: p.group || 'صفحة', to: p.to }));
     if (!s) return pages;
     const cust = db.customers
-      .filter(c => c.name.includes(s) || c.id.includes(s.toUpperCase()))
+      .filter(c => !c.guest && (c.name.includes(s) || c.id.includes(s.toUpperCase())))
       .slice(0, 5)
       .map(c => ({ label: c.name, sub: `عميل ${c.id}`, to: `/customers/${c.id}` }));
     const prod = db.products
@@ -223,6 +271,23 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
       .filter(i => i.id.includes(s.toUpperCase()))
       .slice(-4)
       .map(i => ({ label: i.id, sub: 'فاتورة', to: `/sales/invoices/${i.id}` }));
+    const back = db.creditNotes
+      .filter(n => n.id.includes(s.toUpperCase()))
+      .slice(-3)
+      .map(n => ({ label: n.id, sub: 'إشعار دائن', to: `/sales/returns/${n.id}` }));
+    const orders = db.orders
+      .filter(o => o.id.includes(s.toUpperCase()))
+      .slice(0, 4)
+      .map(o => ({
+        label: o.id,
+        sub: `طلب ${customerMap(db).get(o.customerId)?.name ?? ''}`,
+        // The warehouse has its own page of the order, without its prices
+        to: mayOpen(role, '/sales/orders') ? `/sales/orders/${o.id}` : `/inventory/picking/${o.id}`,
+      }));
+    const quotes = db.quotes
+      .filter(x => x.id.includes(s.toUpperCase()))
+      .slice(0, 4)
+      .map(x => ({ label: x.id, sub: `عرض سعر ${partyOf(db, x)?.name ?? ''}`, to: `/sales/quotes/${x.id}` }));
     const sh = db.shipments
       .filter(x => x.id.includes(s.toUpperCase()))
       .map(x => ({ label: x.id, sub: 'شحنة', to: `/shipments/${x.id}` }));
@@ -230,8 +295,10 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
       .filter(b => b.lot.includes(s.toUpperCase()))
       .slice(0, 4)
       .map(b => ({ label: b.lot, sub: 'دفعة', to: `/inventory/batches?lot=${b.lot}` }));
-    return [...pages, ...sh, ...cust, ...prod, ...inv, ...lots].slice(0, 14);
-  }, [q, db]);
+    return [...pages, ...sh, ...cust, ...prod, ...orders, ...quotes, ...inv, ...back, ...lots]
+      .filter(r => mayOpen(role, r.to))
+      .slice(0, 14);
+  }, [q, db, role]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[12vh]">
@@ -250,7 +317,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
               }
               if (e.key === 'Escape') onClose();
             }}
-            placeholder="ابحث عن عميل، صنف، فاتورة، شحنة، دفعة أو صفحة..."
+            placeholder="ابحث عن عميل، صنف، طلب، فاتورة، شحنة، دفعة أو صفحة..."
             className="h-12 flex-1 bg-transparent text-sm outline-none"
           />
         </div>
@@ -275,62 +342,64 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
   );
 }
 
-function Toasts() {
-  const toasts = useStore(s => s.toasts);
-  return (
-    <div className="no-print fixed bottom-5 start-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2">
-      {toasts.map(t => (
-        <div
-          key={t.id}
-          className="flex items-center gap-2 rounded-full bg-ink px-4 py-2 text-sm text-white shadow-pop animate-fadeUp"
-        >
-          {t.kind === 'ok' ? (
-            <CircleCheck className="h-4 w-4 text-green-300" />
-          ) : t.kind === 'bad' ? (
-            <CircleAlert className="h-4 w-4 text-red-300" />
-          ) : (
-            <Info className="h-4 w-4 text-lilac-200" />
-          )}
-          {t.text}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** Entries carry the day the page was opened, so a page left open overnight asks to be refreshed. */
-function NewDay() {
-  const [old, setOld] = useState(false);
-  useEffect(() => {
-    const check = () => setOld(iso(new Date()) !== TODAY),
-      t = setInterval(check, 60000);
-    document.addEventListener('visibilitychange', check);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener('visibilitychange', check);
-    };
-  }, []);
-  if (!old) return null;
-  return (
-    <div className="no-print flex flex-wrap items-center justify-center gap-3 bg-warn-bg px-3 py-2 text-xs font-medium text-warn">
-      بدأ يوم جديد. حدّث الصفحة حتى تُسجل العمليات بتاريخ اليوم.
-      <button className="rounded-full bg-warn px-3 py-1 text-white" onClick={() => location.reload()}>
-        تحديث
-      </button>
-    </div>
-  );
-}
-
 const DEMO = 'نسخة عرض · بيانات تجريبية',
   OWN = 'بيانات الشركة · على هذا الجهاز فقط',
-  COPY = 'بيانات الشركة · خذ نسخة احتياطية';
+  COPY = 'بيانات الشركة · خذ نسخة احتياطية',
+  LINKED = 'متصل بسيرفر الشركة',
+  AWAY = 'خذ نسخة احتياطية على جهازك',
+  NEWER = 'نسخة جديدة من النظام جاهزة',
+  NO_ZATCA = 'الربط مع زاتكا متوقف',
+  ZATCA_ENDS = 'شهادة زاتكا تنتهي قريباً',
+  UNLINKED = 'لا يوجد اتصال بالسيرفر';
+/** What can be started from anywhere, with the operation it leads to. */
+const CREATE: [label: string, to: string, op: string][] = [
+  ['سند قبض', '/finance/vouchers/new?kind=receipt', 'voucher'],
+  ['سند صرف', '/finance/vouchers/new?kind=payment', 'voucher'],
+  ['طلب عميل', '/sales/orders?new=order', 'orderSave'],
+  ['عرض سعر', '/sales/orders?new=quote', 'quoteSave'],
+  ['فاتورة مبيعات', '/sales/invoices?new=1', 'sales.create'],
+  ['بيع سريع (نقطة البيع)', '/sales/pos', 'pos.create'],
+  ['شحنة من المصنع', '/shipments/new', 'shipmentSave'],
+  ['استلام بضاعة', '/inventory/receive', 'stockOpening'],
+  ['زيارة أو متابعة', '/distribution/visits?new=1', 'visitAdd'],
+  ['عميل جديد', '/customers?new=1', 'customerAdd'],
+  ['أمر شراء', '/purchasing/orders?new=1', 'poAdd'],
+  ['قيد يومية', '/finance/journal?new=1', 'journal'],
+];
+
+/** A rep on the road has his phone in one hand, so he gets a frame that is made for it. The others get the menu and the wide pages. */
 export function Shell({ children }: { children: ReactNode }) {
+  const db = useDB(),
+    large = useMedia(LARGE),
+    { pathname } = useLocation(),
+    onRoad = roleOf(db)?.id === OWN_ONLY && (!large || /^\/my(\/|$)/.test(pathname));
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.mode = db.mode;
+    // Printed papers say which data they come from. The ones of the company's own server are what they say they are
+    root.style.setProperty('--paper-note', SERVER ? 'none' : `"${TRIAL[db.mode]}"`);
+  }, [db.mode]);
+  return (
+    <>
+      {onRoad ? <MyShell large={large}>{children}</MyShell> : <Office>{children}</Office>}
+      <Saving />
+    </>
+  );
+}
+function Office({ children }: { children: ReactNode }) {
   const [cmd, setCmd] = useState(false);
   const [bell, setBell] = useState(false);
   const [create, setCreate] = useState(false);
-  const [folded, setFolded] = useState(false);
+  const [column, setColumn] = useState(() => read(MENU)); // what this person chose here before
   const [menu, setMenu] = useState(false);
-  const collapsed = useLarge() && folded;
+  const large = useMedia(LARGE),
+    small = useMedia(SMALL),
+    collapsed = large && (column ? column === 'folded' : small);
+  const fold = () => {
+    const next = collapsed ? 'open' : 'folded';
+    write(MENU, next);
+    setColumn(next);
+  };
   const nav = useNavigate();
   const loc = useLocation();
   useEffect(() => {
@@ -353,12 +422,31 @@ export function Shell({ children }: { children: ReactNode }) {
   const db = useDB(),
     pending = db.suggestions.filter(s => s.status === 'pending').length,
     own = db.mode === 'company',
-    due = useStore(backupDue),
-    state = due ? COPY : own ? OWN : DEMO,
+    { linked, copyDue, newer, zatca } = useSession(),
+    may = useMay(),
+    role = roleOf(db),
+    start = CREATE.filter(([, to, op]) => may(op) && mayOpen(role, to)),
+    alone = useStore(backupDue),
+    // What the chip in the header says, and where it leads. What cannot wait comes first
+    [state, tone, tab]: [string, Tone, string] = SERVER
+      ? !linked
+        ? [UNLINKED, 'warn', 'data']
+        : zatca === 'link'
+          ? [NO_ZATCA, 'bad', 'zatca']
+          : copyDue
+            ? [AWAY, 'warn', 'data']
+            : zatca
+              ? [ZATCA_ENDS, 'warn', 'zatca']
+              : newer
+                ? [NEWER, 'ok', 'security']
+                : [LINKED, 'ok', 'data']
+      : alone
+        ? [COPY, 'warn', 'data']
+        : own
+          ? [OWN, 'ok', 'data']
+          : [DEMO, 'info', 'data'],
+    toData = () => mayOpen(role, '/settings') && nav(`/settings?tab=${tab}`),
     urgent = alerts(db).some(a => a.tone === 'bad' || a.tone === 'warn');
-  useEffect(() => {
-    document.documentElement.dataset.mode = db.mode; // printed papers say which data they come from
-  }, [db.mode]);
   return (
     <div className="flex min-h-screen bg-canvas print:block print:bg-white">
       <Sidebar collapsed={collapsed} open={menu} onClose={() => setMenu(false)} />
@@ -377,9 +465,10 @@ export function Shell({ children }: { children: ReactNode }) {
             <LogoMark size={30} />
           </button>
           <button
-            onClick={() => setFolded(c => !c)}
+            onClick={fold}
             className="rounded-lg p-1.5 text-ink-3 hover:bg-canvas max-lg:hidden"
-            aria-label="طي القائمة"
+            aria-label={collapsed ? 'فتح القائمة' : 'طي القائمة'}
+            title={collapsed ? 'فتح القائمة' : 'طي القائمة'}
           >
             {collapsed ? <PanelRightOpen className="h-4 w-4" /> : <PanelRightClose className="h-4 w-4" />}
           </button>
@@ -403,19 +492,21 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
             <div className="text-2xs text-ink-3">{fmtHijri(TODAY)}</div>
           </div>
-          <button className="hidden lg:block" onClick={() => nav('/settings?tab=data')} title="البيانات المفتوحة الآن">
-            <Badge tone={due ? 'warn' : own ? 'ok' : 'info'} dot>
+          <button className="hidden lg:block" onClick={toData} title="البيانات المفتوحة الآن">
+            <Badge tone={tone} dot>
               {state}
             </Badge>
           </button>
-          <button
-            onClick={() => nav('/assistant')}
-            className="flex h-9 items-center gap-1.5 rounded-full bg-ai-bg px-3 text-sm font-medium text-ai hover:bg-ai/15"
-          >
-            <Sparkles className="h-4 w-4" />
-            <span className="max-sm:sr-only">اسأل المساعد</span>
-            {pending > 0 && <span className="rounded-full bg-ai px-1.5 text-2xs text-white">{pending}</span>}
-          </button>
+          {mayOpen(role, '/assistant') && (
+            <button
+              onClick={() => nav('/assistant')}
+              className="flex h-9 items-center gap-1.5 rounded-full bg-ai-bg px-3 text-sm font-medium text-ai hover:bg-ai/15"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span className="max-sm:sr-only">اسأل المساعد</span>
+              {pending > 0 && <span className="rounded-full bg-ai px-1.5 text-2xs text-white">{pending}</span>}
+            </button>
+          )}
           <div className="relative">
             <button
               onClick={() => setBell(b => !b)}
@@ -427,7 +518,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
             {bell && <Notifications onClose={() => setBell(false)} />}
           </div>
-          <div className="relative">
+          <div className={cn('relative', !start.length && 'hidden')}>
             <button
               onClick={() => setCreate(c => !c)}
               className="flex h-9 items-center gap-1.5 rounded-full bg-plum-800 px-3.5 text-sm font-medium text-white hover:bg-plum-700"
@@ -437,18 +528,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
             {create && (
               <div className="absolute end-0 top-11 z-30 w-56 rounded-2xl border border-line bg-white p-1.5 shadow-pop animate-fadeUp">
-                {[
-                  ['سند قبض', '/finance/vouchers/new?kind=receipt'],
-                  ['سند صرف', '/finance/vouchers/new?kind=payment'],
-                  ['فاتورة مبيعات', '/sales/invoices?new=1'],
-                  ['بيع سريع (نقطة البيع)', '/sales/pos'],
-                  ['شحنة من المصنع', '/shipments/new'],
-                  ['استلام بضاعة', '/inventory/receive'],
-                  ['زيارة أو متابعة', '/distribution/visits?new=1'],
-                  ['عميل جديد', '/customers?new=1'],
-                  ['أمر شراء', '/purchasing/orders?new=1'],
-                  ['قيد يومية', '/finance/journal?new=1'],
-                ].map(([l, to]) => (
+                {start.map(([l, to]) => (
                   <button
                     key={to}
                     onClick={() => {
@@ -465,17 +545,24 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <button
-          onClick={() => nav('/settings?tab=data')}
+          onClick={toData}
           className={cn(
             'no-print px-3 py-1 text-center text-2xs font-medium lg:hidden',
-            due ? 'bg-warn-bg text-warn' : own ? 'bg-ok-bg text-ok' : 'bg-info-bg text-info',
+            { bad: 'bg-bad-bg text-bad', warn: 'bg-warn-bg text-warn', ok: 'bg-ok-bg text-ok' }[tone as string] ??
+              'bg-info-bg text-info',
+            // The lost connection has its own line, and a good one needs none
+            (state === LINKED || state === UNLINKED) && 'hidden',
           )}
         >
           {state}
         </button>
+        <Seat />
         <NewDay />
+        <Cut />
         <main className="min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-5">
-          <ErrorBoundary key={`${db.mode}${loc.pathname}`}>{children}</ErrorBoundary>
+          <ErrorBoundary key={`${db.mode}${loc.pathname}`}>
+            <Guard path={loc.pathname}>{children}</Guard>
+          </ErrorBoundary>
         </main>
       </div>
       <CommandPalette open={cmd} onClose={() => setCmd(false)} />

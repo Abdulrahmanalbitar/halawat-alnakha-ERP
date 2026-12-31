@@ -21,11 +21,26 @@ export interface Report {
   group: Group;
   title: string;
   sub: string;
+  /** What it takes to open it: a permission, or the figures it is about. */
+  op: string;
   /** Asks for a from and to date; the others show the present state. */
   period?: boolean;
   /** What fills this report, shown while it has no rows. */
   empty: string;
   run: (db: DB, from: string, to: string) => Out;
+}
+/** What this person may see of it: a column with hidden figures is left out, and so is what was worked out from them. */
+export function seen(out: Out): Out {
+  const shown = out.cols.map((_, i) => !out.rows.some(r => Number.isNaN(r[i])));
+  if (shown.every(Boolean)) return out;
+  const { chart } = out;
+  return {
+    ...out,
+    cols: out.cols.filter((_, i) => shown[i]),
+    rows: out.rows.map(r => r.filter((_, i) => shown[i])),
+    chart: chart && shown[chart.col] ? { ...chart, col: shown.slice(0, chart.col).filter(Boolean).length } : undefined,
+    kpis: out.kpis?.filter(k => !k.v.includes('—')),
+  };
 }
 export const col = (h: string, k: Kind = 'text'): Col => ({ h, k });
 export const sar = (l: string, v: number) => ({ l, v: compact(v), u: 'ر.س' });

@@ -21,7 +21,7 @@ const undated: Rule = ({ db, has }) => {
     links: [{ label: 'كتابة التواريخ', to: '/inventory/receive', primary: true }],
   };
 };
-const expiry: Rule = ({ db, has }) => {
+const expiry: Rule = ({ db, has, may }) => {
   if (!has('صلاحي', 'تنتهي', 'ينتهي', 'منتهي', 'انتهاء')) return;
   const l = expiryRows(db).filter(x => x.days <= 90),
     pending = db.pendingStock?.length ?? 0,
@@ -32,7 +32,7 @@ const expiry: Rule = ({ db, has }) => {
     ];
   if (!l.length) return { text: `لا توجد دفعات منتهية أو تنتهي خلال 90 يوماً.${more}`, links };
   return {
-    text: `${arBatches(l.length)} منتهية أو تنتهي خلال 90 يوماً بقيمة ${money0(sumBy(l, x => x.b.qty * x.b.unitCost))} ر.س.${more}`,
+    text: `${arBatches(l.length)} منتهية أو تنتهي خلال 90 يوماً${may('cost') ? ` بقيمة ${money0(sumBy(l, x => x.b.qty * x.b.unitCost))} ر.س` : ''}.${more}`,
     table: {
       head: ['الصنف', 'الدفعة', 'الانتهاء', 'الكمية'],
       rows: l.slice(0, 8).map(x => [x.p.name, x.b.lot, `${fmtDate(x.b.expiryDate)} (${relDays(x.days)})`, x.b.qty]),
@@ -40,26 +40,26 @@ const expiry: Rule = ({ db, has }) => {
     links,
   };
 };
-const slow: Rule = ({ db, has, word }) => {
+const slow: Rule = ({ db, has, word, may }) => {
   const fast = has('سريع');
   if (!fast && !has('راكد', 'بطي', 'دوران', 'ما يتحرك', 'ما عم يتحرك', 'ما عم ينباع', 'مكدس')) return;
   if (fast && !word('سريع', 'سريعه') && !has('دوران')) return;
   const l = turnover(db, 30)
     .filter(x => x.balance > 0 || x.sold > 0)
     .filter(x => (fast ? x.cls === 'fast' : x.cls === 'slow' || x.cls === 'idle'))
-    .sort((a, b) => (fast ? b.sold - a.sold : b.value - a.value));
+    .sort((a, b) => (fast ? b.sold - a.sold : may('cost') ? b.value - a.value : b.balance - a.balance));
   const links = [{ label: 'الدوران وحد التنبيه', to: '/inventory/turnover' }];
   if (!l.length)
     return { text: fast ? 'لا يوجد صنف سريع الدوران في آخر 30 يوماً.' : 'لا توجد أصناف راكدة أو بطيئة في آخر 30 يوماً.', links };
   return {
     text: fast
       ? `${arCount(l.length, ['صنف واحد سريع', 'صنفان سريعا', 'أصناف سريعة', 'صنفاً سريع'])} الدوران، بيع منها نصف الكمية المتاحة أو أكثر خلال 30 يوماً:`
-      : `${arItems(l.length)} بين راكد وبطيء، قيمتها في المستودع ${money0(sumBy(l, x => x.value))} ر.س. الأعلى قيمة أولاً:`,
+      : `${arItems(l.length)} بين راكد وبطيء، ${may('cost') ? `قيمتها في المستودع ${money0(sumBy(l, x => x.value))} ر.س. الأعلى قيمة أولاً` : `رصيدها ${arCartons(sumBy(l, x => x.balance))}. الأكثر كمية أولاً`}:`,
     table: {
       head: ['الصنف', 'التصنيف', 'مباع 30 يوماً', 'الرصيد', 'نسبة الدوران'],
       rows: l.slice(0, 8).map(x => [x.p.name, MOVE_CLASS[x.cls].label, num(x.sold), num(x.balance), pct(x.rate, 0)]),
     },
-    links: fast ? links : [...links, { label: 'إضافة عرض عليها', to: '/sales/promotions', primary: true }],
+    links: fast ? links : [...links, { label: 'إضافة عرض عليها', to: '/sales/promotions', primary: true, op: 'promoAdd' }],
   };
 };
 const low: Rule = ({ db, has }) => {
@@ -67,7 +67,7 @@ const low: Rule = ({ db, has }) => {
   const l = lowStock(db),
     links = [
       { label: 'الدوران وحد التنبيه', to: '/inventory/turnover' },
-      { label: 'أمر شراء جديد', to: '/purchasing/orders?new=1', primary: true },
+      { label: 'أمر شراء جديد', to: '/purchasing/orders?new=1', primary: true, op: 'poAdd' },
     ];
   if (!l.length) return { text: 'لا يوجد صنف وصل حد التنبيه، ولا صنف يكفي أقل من أسبوعين.', links: links.slice(0, 1) };
   return {
@@ -86,9 +86,8 @@ const low: Rule = ({ db, has }) => {
     links,
   };
 };
-const offers: Rule = ({ db, has, word }) => {
+const offers: Rule = ({ db, has, word, may }) => {
   if (!word('عرض', 'عروض', 'بونص') && !has('مجاني')) return;
-  if (has('عرض سعر', 'عروض الاسعار', 'عرض اسعار')) return;
   const done = offerResults(db),
     l = db.promotions.filter(p => isRunning(p)),
     links = [{ label: 'العروض والأسعار', to: '/sales/promotions' }];
@@ -102,14 +101,14 @@ const offers: Rule = ({ db, has, word }) => {
         offerLabel(p),
         fmtDate(p.to),
         num(done.get(p.id)?.cartons ?? 0),
-        money0(done.get(p.id)?.net ?? 0),
+        may('money') ? money0(done.get(p.id)?.net ?? 0) : '—',
       ]),
     },
     links,
   };
 };
 /** «كم عندنا سكاكر؟»: the stock of a category, or of everything. */
-const total: Rule = ({ db, q, has }) => {
+const total: Rule = ({ db, q, has, may }) => {
   const words = wordsOf(q).map(stem),
     cats = [...new Set(db.products.map(p => p.category))].filter(Boolean),
     cat = cats.find(c => q.includes(norm(c))) ?? cats.find(c => words.includes(stem(wordsOf(norm(c))[0])));
@@ -128,7 +127,7 @@ const total: Rule = ({ db, q, has }) => {
     more = pending ? ` وهناك ${arItems(pending)} بدون تاريخ صلاحية لم تدخل المخزون بعد.` : '';
   if (!l.length) return { text: `لا يوجد رصيد${cat ? ` من ${cat}` : ' في المستودع'} الآن.${more}`, links };
   return {
-    text: `${cat ? `${cat}: عندنا` : 'في المستودع'} ${arCartons(sumBy(l, r => r.x.qty))} من ${arCount(l.length, ['صنف واحد', 'صنفين', 'أصناف', 'صنفاً'])}، قيمتها بالتكلفة ${compact(sumBy(l, r => r.x.value))} ر.س.${more}`,
+    text: `${cat ? `${cat}: عندنا` : 'في المستودع'} ${arCartons(sumBy(l, r => r.x.qty))} من ${arCount(l.length, ['صنف واحد', 'صنفين', 'أصناف', 'صنفاً'])}${may('cost') ? `، قيمتها بالتكلفة ${compact(sumBy(l, r => r.x.value))} ر.س` : ''}.${more}`,
     table: {
       head: ['الصنف', 'الرصيد', 'المتاح للبيع', 'أقرب انتهاء'],
       rows: l.slice(0, 8).map(({ p, x }) => {

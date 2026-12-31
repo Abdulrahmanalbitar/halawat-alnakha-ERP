@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { Target } from 'lucide-react';
 import { useDB } from '../../data/store';
-import { Avatar, Badge, Button, Card, CardHeader, Progress } from '../../components/ui';
+import { Avatar, Badge, Button, Card, CardHeader, Progress, PageLink } from '../../components/ui';
 import { RATING, followUps, monthPlan } from '../../lib/plan';
 import { paceTone } from '../distribution/plan/Overview';
 import { TODAY, fmtDateShort, fmtMonth, monthKey } from '../../lib/dates';
@@ -26,7 +26,7 @@ export function PlanCard({ className }: { className?: string }) {
           p.begin > p.from ? `بدأ العمل على النظام في ${fmtDateShort(p.begin)}` : `مضى ${num(p.gone)} من ${num(p.days)} يوم عمل`
         }
         actions={
-          <Button size="sm" variant="soft" onClick={() => nav('/distribution/plan')}>
+          <Button op="distribution.view" size="sm" variant="soft" onClick={() => nav('/distribution/plan')}>
             خطة المبيعات
           </Button>
         }
@@ -73,10 +73,11 @@ export function PlanCard({ className }: { className?: string }) {
             .sort((a, b) => b.pct - a.pct)
             .slice(0, 5)
             .map(x => (
-              <button
+              <PageLink
                 key={x.r.id}
-                onClick={() => nav('/distribution/plan')}
-                className="flex w-full items-center gap-2.5 py-2 text-right first:pt-0 last:pb-0 hover:bg-canvas/60"
+                to="/distribution/plan"
+                className="flex w-full items-center gap-2.5 py-2 text-right first:pt-0 last:pb-0"
+                look="hover:bg-canvas/60"
               >
                 <Avatar text={x.r.avatar} color={x.r.color} size={30} />
                 <div className="min-w-0 flex-1">
@@ -91,7 +92,7 @@ export function PlanCard({ className }: { className?: string }) {
                 <Badge tone={RATING[x.rating].tone} className="w-[76px] justify-center">
                   {RATING[x.rating].label}
                 </Badge>
-              </button>
+              </PageLink>
             ))}
         </div>
       </div>

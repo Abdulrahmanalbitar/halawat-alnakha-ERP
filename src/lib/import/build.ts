@@ -26,7 +26,8 @@ import { normalizeDigits, pad, r2 } from '../num';
 import { LOOKS, blankProduct, guessIcon } from '../products';
 import { blankRep, monogram } from '../reps';
 import { isValidVatNo } from '../zatca';
-import { at, day, numb, plain, text, typedOver, type FileScan, type Kind, type Row, type Table } from './tables';
+import { plain } from '../words';
+import { at, day, numb, text, typedOver, type FileScan, type Kind, type Row, type Table } from './tables';
 
 /** Something the owner of the files has to correct, complete or know about. */
 export interface Issue {

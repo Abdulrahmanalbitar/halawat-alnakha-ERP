@@ -18,10 +18,12 @@ import type {
   CommissionRun,
   Product,
   Customer,
+  ZatcaInfo,
+  ZatcaLink,
 } from './types';
 import { r2, sumBy, pad } from '../lib/num';
 import { addDays, yearOf, TODAY, diffDays, fmtDate, fmtMonth } from '../lib/dates';
-import { demoHash, demoUuid } from '../lib/zatca';
+import { demoHash, demoUuid, kindFor } from '../lib/zatca';
 
 export const VAT = 0.15;
 export const ACC = {
@@ -135,7 +137,9 @@ export function reverseJE(db: DB, jeId: string, date: string, reason: string, us
 }
 
 // ---------- inventory ----------
-export const batchAvailable = (b: Batch) => b.status === 'available' && b.qty > 0;
+/** Cartons of a batch that nobody waits for. What stands aside for an order leaves with that order only. */
+export const freeOf = (b: Batch) => b.qty - (b.held ?? 0);
+export const batchAvailable = (b: Batch) => b.status === 'available' && freeOf(b) > 0;
 /** The earliest expiry a customer accepts: some, such as hypermarkets, refuse goods with too little of their shelf life left. */
 export const minExpiry = (p: Product, c: Customer | undefined, date: string) =>
   c?.minShelfPct ? addDays(date, Math.ceil((p.shelfLifeMonths * 30.4 * c.minShelfPct) / 100)) : date;
@@ -155,14 +159,14 @@ export function pickFEFO(db: DB, productId: string, qty: number, onDate: string,
   let left = qty;
   for (const b of cands) {
     if (left <= 0) break;
-    const q = Math.min(left, b.qty);
+    const q = Math.min(left, freeOf(b));
     picks.push({ batch: b, qty: q });
     left -= q;
   }
   return { picks, short: left };
 }
 export const stockOf = (db: DB, productId: string) =>
-  db.batches.filter(b => b.productId === productId && b.status === 'available').reduce((s, b) => s + b.qty, 0);
+  db.batches.filter(b => b.productId === productId && b.status === 'available').reduce((s, b) => s + freeOf(b), 0);
 
 // ---------- sales ----------
 export function invoiceTotals(lines: InvoiceLine[]) {
@@ -183,6 +187,15 @@ function lastHash(db: DB) {
 /** The demo plays the answer of ZATCA. A company's paper says the truth: nothing is sent before the real connection is made. */
 const zatcaAnswer = (db: DB, kind: Invoice['kind']) =>
   db.mode === 'company' ? 'off' : kind === 'standard' ? 'cleared' : 'reported';
+const NO_CHAIN = { uuid: '', icv: 0, pih: '', hash: '' };
+/** A new paper of a company that issues its tax invoices here. Its place in the chain and its seal come from the server. */
+const taxPaper = (
+  stage: ZatcaLink['stage'] | undefined,
+  { date, time }: { date: string; time?: string },
+): ZatcaInfo | undefined =>
+  stage && { status: stage === 'phase1' ? 'issued' : 'pending', ...NO_CHAIN, issued: `${date}T${time}` };
+/** Whether this paper is a tax invoice, and not a copy for the office. One that was refused is none until it is corrected. */
+export const isTaxPaper = ({ status }: ZatcaInfo) => status !== 'off' && status !== 'rejected';
 
 interface InvoiceInput {
   date: string;
@@ -194,6 +207,7 @@ interface InvoiceInput {
   items: { productId: string; qty: number; price: number; discPct?: number; batchId?: string; promoId?: string }[];
   user?: string;
   note?: string;
+  orderId?: string;
 }
 export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
   const cust = db.customers.find(c => c.id === inp.customerId);
@@ -206,7 +220,8 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     if (!prod) throw new PostingError('الصنف غير موجود');
     if (it.batchId) {
       const b = db.batches.find(x => x.id === it.batchId);
-      if (!b || b.qty - (reserved.get(b.id) ?? 0) < it.qty) throw new PostingError(`الكمية غير متوفرة في الدفعة ${b?.lot ?? ''}`);
+      if (!b || freeOf(b) - (reserved.get(b.id) ?? 0) < it.qty)
+        throw new PostingError(`الكمية غير متوفرة في الدفعة ${b?.lot ?? ''}`);
       reserved.set(b.id, (reserved.get(b.id) ?? 0) + it.qty);
       plan.push({ batch: b, qty: it.qty, item: it });
       continue;
@@ -225,7 +240,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     let left = it.qty;
     for (const b of cands) {
       if (left <= 0) break;
-      const free = b.qty - (reserved.get(b.id) ?? 0);
+      const free = freeOf(b) - (reserved.get(b.id) ?? 0);
       if (free <= 0) continue;
       const q = Math.min(left, free);
       reserved.set(b.id, (reserved.get(b.id) ?? 0) + q);
@@ -251,7 +266,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
   cost = r2(cost);
   const t = invoiceTotals(lines);
   const id = nextSeq(db, 'INV', inp.date, 'INV', 5);
-  const kind: Invoice['kind'] = cust.vatNo ? 'standard' : 'simplified';
+  const kind: Invoice['kind'] = kindFor(cust);
   const zPrev = lastHash(db);
   const icv = (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1);
   const hash = demoHash(`${id}|${t.total}|${zPrev}`);
@@ -270,7 +285,8 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     dueDate: inp.payment === 'credit' ? addDays(inp.date, cust.termsDays) : inp.date,
     status: 'posted',
     note: inp.note,
-    zatca: {
+    ...(inp.orderId ? { orderId: inp.orderId } : {}),
+    zatca: taxPaper(db.zatca?.stage, inp) ?? {
       status: zatcaAnswer(db, kind),
       uuid: demoUuid(id),
       icv,
@@ -369,6 +385,8 @@ export interface VoucherInput {
   chequeDue?: string;
   expenseAccount?: string;
   vatAmount?: number;
+  /** The rep who took the money from a customer. His cash is on his account until he hands it over. */
+  repId?: string;
   user?: string;
   time?: string;
 }
@@ -383,10 +401,11 @@ export function voucherLines(
   const rounding =
     v.kind === 'payment' && v.partyType === 'supplier' && v.currency === 'USD' && allocated > 0 && rest < 0.05 ? rest : 0;
   const unallocated = r2(rest - rounding);
-  const cashAcc = v.method === 'cheque' && v.kind === 'receipt' ? ACC.cheques : v.cashAccount;
+  const cashAcc = v.method === 'cheque' && v.kind === 'receipt' ? ACC.cheques : v.cashAccount,
+    holder = cashAcc === ACC.repCash ? (v.repId ?? v.partyId) : undefined;
   const lines: JLine[] = [];
   if (v.kind === 'receipt') {
-    lines.push({ account: cashAcc, debit: amountSar, credit: 0, party: cashAcc === ACC.repCash ? v.partyId : undefined });
+    lines.push({ account: cashAcc, debit: amountSar, credit: 0, party: holder });
     if (v.partyType === 'customer') {
       if (allocated) lines.push({ account: ACC.ar, debit: 0, credit: allocated, party: v.partyId });
       if (unallocated) lines.push({ account: ACC.custAdv, debit: 0, credit: unallocated, party: v.partyId });
@@ -411,7 +430,7 @@ export function voucherLines(
       lines.push({ account: v.expenseAccount ?? ACC.misc, debit: r2(amountSar - vat), credit: 0 });
       if (vat) lines.push({ account: ACC.vatIn, debit: vat, credit: 0 });
     }
-    lines.push({ account: cashAcc, debit: 0, credit: amountSar, party: cashAcc === ACC.repCash ? v.partyId : undefined });
+    lines.push({ account: cashAcc, debit: 0, credit: amountSar, party: holder });
   }
   return { cashAcc, lines, unallocated };
 }
@@ -459,6 +478,7 @@ export function postVoucher(db: DB, v: VoucherInput): Voucher {
     jeId: je.id,
     createdBy: v.user ?? db.me.name,
     createdAt: `${v.date}T${v.time ?? '10:00'}`,
+    ...(v.repId ? { repId: v.repId } : {}),
   };
   db.vouchers.push(vch);
   return vch;
@@ -591,7 +611,10 @@ export function postCreditNote(
     lines: { batchId: string; qty: number }[];
     reason: string;
     restock: boolean;
+    /** Number of the invoice in the program that it was issued with, when that was not this one. */
+    of?: string;
     user?: string;
+    time?: string;
   },
 ): CreditNote {
   const inv = db.invoices.find(i => i.id === inp.invoiceId)!;
@@ -633,6 +656,11 @@ export function postCreditNote(
         : []),
     ],
   });
+  // A note goes where its invoice went. An invoice that was refused is taken back as a whole, and nobody has to be told
+  const official = isTaxPaper(inv.zatca) || !!inp.of,
+    // A tax invoice from here gets its tax note from here, also after the company went back to another program
+    stage = db.zatca?.stage ?? (inv.zatca.status === 'issued' ? 'phase1' : undefined);
+  if (db.zatca && inv.zatca.status === 'rejected') inv.zatca.status = 'off';
   const cn: CreditNote = {
     id,
     date: inp.date,
@@ -646,13 +674,16 @@ export function postCreditNote(
     reason: inp.reason,
     restock: inp.restock,
     jeId: je.id,
-    zatca: {
-      status: zatcaAnswer(db, inv.kind),
-      uuid: demoUuid(id),
-      icv: (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1),
-      pih: prev,
-      hash: demoHash(id + prev),
-    },
+    ...(inp.of ? { of: inp.of } : {}),
+    zatca: stage
+      ? (official && taxPaper(stage, inp)) || { status: 'off', ...NO_CHAIN }
+      : {
+          status: zatcaAnswer(db, inv.kind),
+          uuid: demoUuid(id),
+          icv: (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1),
+          pih: prev,
+          hash: demoHash(id + prev),
+        },
   };
   db.creditNotes.push(cn);
   return cn;
@@ -1123,10 +1154,10 @@ export function ledgerTotals(db: DB, opts: { from?: string; to?: string } = {}) 
     if (opts.from && je.date < opts.from) continue;
     if (opts.to && je.date > opts.to) continue;
     for (const l of je.lines) {
-      const b = m.get(l.account) ?? { debit: 0, credit: 0 };
+      let b = m.get(l.account);
+      if (!b) m.set(l.account, (b = { debit: 0, credit: 0 }));
       b.debit += l.debit;
       b.credit += l.credit;
-      m.set(l.account, b);
     }
   }
   return m;

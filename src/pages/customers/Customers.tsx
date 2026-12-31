@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import type { Customer } from '../../data/types';
-import { useDB } from '../../data/store';
+import { useDB, useMay } from '../../data/store';
 import {
   Avatar,
   Badge,
@@ -31,10 +31,10 @@ import { CustomerForm } from './CustomerForm';
 
 export default function Customers() {
   const db = useDB(),
-    nav = useNavigate(),
+    may = useMay(),
     rm = repMap(db);
   const [sp, setSp] = useSearchParams();
-  const [f, setF] = useState<'all' | 'overdue' | 'hold' | 'credit' | 'review'>('all');
+  const [f, setF] = useState<'all' | 'overdue' | 'hold' | 'credit' | 'review' | 'new'>(sp.get('show') === 'new' ? 'new' : 'all');
   const bal = custBalances(db),
     out = outstanding(db),
     ag = agingBuckets(db);
@@ -184,7 +184,7 @@ export default function Customers() {
                 ])
               }
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSp({ new: '1' })}>
+            <Button op="customerAdd" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSp({ new: '1' })}>
               عميل
             </Button>
           </>
@@ -223,7 +223,7 @@ export default function Customers() {
         rows={rows}
         columns={cols}
         rowKey={c => c.id}
-        onRow={c => nav(`/customers/${c.id}`)}
+        rowTo={c => `/customers/${c.id}`}
         pageSize={15}
         initialSort={{ key: 'b', dir: -1 }}
         search={c => `${c.name} ${c.id} ${c.city} ${c.district} ${c.type} ${c.phone}`}
@@ -243,13 +243,14 @@ export default function Customers() {
               { value: 'all', label: 'الكل' },
               { value: 'credit', label: 'آجل' },
               { value: 'overdue', label: 'متأخرون' },
+              ...(f === 'new' || list.some(c => c.status === 'new') ? [{ value: 'new' as const, label: 'جدد' }] : []),
               { value: 'review', label: 'قيد المراجعة' },
               { value: 'hold', label: 'موقوفون' },
             ]}
           />
         }
       />
-      {sp.get('new') && <CustomerForm onClose={() => setSp({})} />}
+      {sp.get('new') && may('customerAdd') && <CustomerForm onClose={() => setSp({})} />}
     </div>
   );
 }

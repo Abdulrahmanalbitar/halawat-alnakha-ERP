@@ -1,6 +1,7 @@
 import type { Bill, DB } from '../data/types';
 import { ACC } from '../data/engine';
 import { addDays } from './dates';
+import { voided } from './einvoice/paper';
 import { pad, r2 } from './num';
 import { memo, supplierMap } from './selectors';
 
@@ -31,15 +32,18 @@ export const vatReturn = (db: DB, q: Quarter) =>
   memo(db, `vat-${q.key}`, () => {
     const sm = supplierMap(db),
       within = (d: string) => d >= q.from && d <= q.to,
-      z = { b2b: [0, 0], b2c: [0, 0], ret: [0, 0], cust: [0, 0], loc: [0, 0], oth: [0, 0], exempt: 0 };
+      z = { b2b: [0, 0], b2c: [0, 0], ret: [0, 0], cust: [0, 0], loc: [0, 0], oth: [0, 0], exempt: 0 },
+      // An invoice that the authority refused and that was taken back is no sale for the tax, and its note no return
+      gone = new Set(db.invoices.filter(i => voided(db, i)).map(i => i.id));
+    for (const c of db.creditNotes) if (gone.has(c.invoiceId)) gone.add(c.id);
     for (const i of db.invoices)
-      if (within(i.date) && i.status === 'posted') {
+      if (within(i.date) && i.status === 'posted' && !gone.has(i.id)) {
         const t = i.kind === 'standard' ? z.b2b : z.b2c;
         t[0] += i.net;
         t[1] += i.vat;
       }
     for (const c of db.creditNotes)
-      if (within(c.date)) {
+      if (within(c.date) && !gone.has(c.id)) {
         z.ret[0] += c.net;
         z.ret[1] += c.vat;
       }
@@ -64,7 +68,7 @@ export const vatReturn = (db: DB, q: Quarter) =>
     let go = 0,
       gi = 0;
     for (const j of db.journal)
-      if (within(j.date) && j.source.ref !== 'VAT' && j.source.kind !== 'opening')
+      if (within(j.date) && j.source.ref !== 'VAT' && j.source.kind !== 'opening' && !gone.has(j.source.ref ?? ''))
         for (const l of j.lines) {
           if (l.account === ACC.vatOut) go += l.credit - l.debit;
           if (l.account === ACC.vatIn) gi += l.debit - l.credit;

@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { MapPin, TrendingUp, Truck } from 'lucide-react';
-import { useDB } from '../../data/store';
-import { Badge, Button, Card, CardHeader, Empty } from '../../components/ui';
+import { useDB, useOpens } from '../../data/store';
+import { Badge, Button, Card, CardHeader, Empty, cn } from '../../components/ui';
 import { BarChart, HBars } from '../../components/charts';
 import { RegionMap } from '../../components/map/RegionMap';
 import { mapTruck } from '../shipments/shared';
@@ -50,7 +50,7 @@ export function Network({ onShip }: { onShip: (id: string) => void }) {
         title={live.some(s => s.feed) ? 'الشبكة المباشرة' : 'الشاحنات على الخريطة'}
         sub={arCount(live.length, ['شحنة نشطة', 'شحنتان نشطتان', 'شحنات نشطة', 'شحنة نشطة'])}
         actions={
-          <Button size="sm" onClick={() => nav('/shipments')}>
+          <Button op="shipments.view" size="sm" onClick={() => nav('/shipments')}>
             التتبع
           </Button>
         }
@@ -90,13 +90,14 @@ function CitySales() {
 export function LatestInvoices() {
   const db = useDB(),
     nav = useNavigate(),
+    opens = useOpens()('/sales/invoices'),
     cm = customerMap(db);
   return (
     <Card>
       <CardHeader
         title="آخر الفواتير"
         actions={
-          <Button size="sm" onClick={() => nav('/sales/invoices')}>
+          <Button op="sales.view" size="sm" onClick={() => nav('/sales/invoices')}>
             كل الفواتير
           </Button>
         }
@@ -109,8 +110,8 @@ export function LatestInvoices() {
             .map(i => (
               <tr
                 key={i.id}
-                onClick={() => nav(`/sales/invoices/${i.id}`)}
-                className="cursor-pointer border-t border-line first:border-0 hover:bg-canvas/60"
+                onClick={opens ? () => nav(`/sales/invoices/${i.id}`) : undefined}
+                className={cn('border-t border-line first:border-0', opens && 'cursor-pointer hover:bg-canvas/60')}
               >
                 <td className="num py-2 text-xs font-medium">{i.id}</td>
                 <td className="py-2">{cm.get(i.customerId)?.name}</td>

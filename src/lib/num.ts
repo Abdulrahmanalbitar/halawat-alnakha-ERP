@@ -15,3 +15,13 @@ export const normalizeDigits = (s: string) =>
     .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x6f0))
     .replace(/[٫]/g, '.')
     .replace(/[٬,]/g, '');
+/** What is typed in a number box: a number, '' while it is empty, or undefined when it cannot be read as one, such as 15o0. */
+export function readNumber(
+  typed: string,
+  { whole, signed, most = whole ? 1e6 : 1e9 }: { whole?: boolean; signed?: boolean; most?: number } = {},
+): number | '' | undefined {
+  const t = normalizeDigits(typed).replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  if (!t) return '';
+  const n = (signed ? /^-?(\d+\.?\d*|\.\d+)$/ : /^(\d+\.?\d*|\.\d+)$/).test(t) ? Number(t) : NaN;
+  return Math.abs(n) <= most && (!whole || Number.isInteger(n)) ? n : undefined;
+}

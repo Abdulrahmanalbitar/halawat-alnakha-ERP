@@ -25,12 +25,6 @@ export const CUSTOMER_ACTION: Record<string, string> = {
   new: 'جديد',
   review: 'قيد المراجعة',
 };
-export const ORDER_ACTION: Record<string, string> = {
-  new: 'جديد',
-  picking: 'قيد التجهيز',
-  ready: 'جاهز للتسليم',
-  delivered: 'تم التسليم',
-};
 export const PO_ACTION: Record<string, string> = {
   draft: 'إعادة إلى مسودة',
   pending: 'طلب اعتماد',
