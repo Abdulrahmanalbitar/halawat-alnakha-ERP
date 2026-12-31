@@ -27,7 +27,7 @@ import { empMap } from '../../lib/selectors';
 import { downloadCSV, printPage } from '../../lib/export';
 import { arDays, arEmployees } from '../../lib/ar';
 import { TODAY, fmtMonth, monthKey } from '../../lib/dates';
-import { money, money0 } from '../../lib/format';
+import { money, money0, signed } from '../../lib/format';
 import { r2 } from '../../lib/num';
 import { tafqit } from '../../lib/tafqit';
 import type { PayLine } from '../../lib/payroll';
@@ -180,7 +180,7 @@ function Runs() {
               label="صافي الرواتب"
               value={money0(S('net'))}
               unit="ر.س"
-              delta={prev && diff ? `${diff > 0 ? '+' : ''}${money0(diff)}` : undefined}
+              delta={prev && diff ? signed(diff, money0) : undefined}
               deltaTone="neutral"
             />
             <Stat

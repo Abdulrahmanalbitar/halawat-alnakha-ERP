@@ -33,3 +33,4 @@ const word = (one: string, few: string) => (n: number) => (n % 100 >= 3 && n % 1
 export const batchWord = word('دفعة', 'دفعات');
 export const itemWord = word('صنف', 'أصناف');
 export const truckWord = word('شاحنة', 'شاحنات');
+export const cartonWord = word('كرتونة', 'كراتين');

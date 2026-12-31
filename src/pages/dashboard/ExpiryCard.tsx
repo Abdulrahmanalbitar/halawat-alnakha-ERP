@@ -4,9 +4,9 @@ import { useDB, useMay } from '../../data/store';
 import { Badge, Button, Card, CardHeader, Empty, Progress, cn, PageLink } from '../../components/ui';
 import { ProductIcon } from '../../components/brand';
 import { BUCKET_LABEL, BUCKET_TONE, expiryRows } from '../../lib/selectors';
-import { arDays, arItems, batchWord } from '../../lib/ar';
+import { arCartons, arDays, arItems, batchWord } from '../../lib/ar';
 import { fmtDate } from '../../lib/dates';
-import { money0, num } from '../../lib/format';
+import { money0 } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 
 const BUCKETS = ['expired', 'd30', 'd60', 'd90'] as const;
@@ -32,8 +32,8 @@ export function ExpiryCard() {
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-warn-bg px-3.5 py-3">
           <CalendarPlus className="h-5 w-5 shrink-0 text-warn" />
           <div className="min-w-0 flex-1 text-sm">
-            <b className="font-semibold">{arItems(pending)}</b> بكمية {num(sumBy(db.pendingStock!, x => x.qty))} كرتونة تنتظر
-            تاريخ الصلاحية
+            <b className="font-semibold">{arItems(pending)}</b> بكمية {arCartons(sumBy(db.pendingStock!, x => x.qty))} تنتظر تاريخ
+            الصلاحية
           </div>
           <Button op="stockOpening" size="sm" variant="dark" onClick={() => nav('/inventory/receive')}>
             كتابة التواريخ
@@ -74,7 +74,7 @@ export function ExpiryCard() {
                     {list.length} <span className="text-xs font-normal text-ink-3">{batchWord(list.length)}</span>
                   </div>
                   <div className="text-2xs text-ink-3 tabular-nums">
-                    {num(sumBy(list, x => x.b.qty))} كرتونة
+                    {arCartons(sumBy(list, x => x.b.qty))}
                     {may('cost') && ` · ${money0(sumBy(list, x => x.b.qty * x.b.unitCost))} ر.س`}
                   </div>
                 </div>
@@ -100,7 +100,7 @@ export function ExpiryCard() {
                   <Progress value={r.consumed} tone={BUCKET_TONE[r.bucket] as 'bad'} />
                   <div className="mt-1 text-[9.5px] text-ink-4">مضى {Math.round(r.consumed * 100)}% من العمر</div>
                 </div>
-                <div className="w-16 shrink-0 text-left text-xs tabular-nums max-sm:hidden">{num(r.b.qty)} كرتونة</div>
+                <div className="w-16 shrink-0 text-left text-xs tabular-nums max-sm:hidden">{arCartons(r.b.qty)}</div>
                 <div className="w-28 shrink-0 text-left">
                   <div className="text-xs font-semibold">{fmtDate(r.b.expiryDate)}</div>
                   <Badge tone={BUCKET_TONE[r.bucket]}>

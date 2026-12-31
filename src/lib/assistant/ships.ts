@@ -3,6 +3,7 @@ import { landedCost } from '../../data/engine';
 import { arCartons, arCount, arItems } from '../ar';
 import { TODAY, diffDays, fmtDate, relDays } from '../dates';
 import { money, money0, num, pct } from '../format';
+import { ordered } from '../refill';
 import { isHeld, productMap, supplierMap } from '../selectors';
 import { shipChecks } from '../shipAdvice';
 import {
@@ -171,7 +172,8 @@ const where: Rule = x => {
 };
 /** «وفي الطريق 240 كرتونة» for the answer about one item. */
 export const comingText = (db: DB, productId: string) => {
-  const n = onTheWay(db).get(productId);
-  return n ? ` وفي الطريق ${arCartons(n)}.` : '';
+  const n = onTheWay(db).get(productId),
+    more = ordered(db).get(productId);
+  return (n ? ` وفي الطريق ${arCartons(n)}.` : '') + (more ? ` ومطلوب من المصنع ${arCartons(more)} لم تُحمّل بعد.` : '');
 };
 export const SHIP_RULES = { load, papers, cost, where };

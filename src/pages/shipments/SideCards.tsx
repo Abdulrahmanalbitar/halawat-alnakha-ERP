@@ -194,7 +194,7 @@ export function CostsCard({
         title="التكلفة الواصلة"
         sub={
           s.costs.length
-            ? `المصاريف +${pct(lc.uplift)} فوق ثمن البضاعة`
+            ? `المصاريف ${pct(lc.uplift)} فوق ثمن البضاعة`
             : 'أضف أجرة الشاحنة والجمارك لتعرف التكلفة الحقيقية للكرتونة'
         }
         actions={

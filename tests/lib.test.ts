@@ -4,6 +4,7 @@ import { arCustomers, arDays, arInvoices, arItems } from '../src/lib/ar';
 import { barcodeBits, isEan13, withCheck } from '../src/lib/barcode';
 import { isValidVatNo, zatcaQr } from '../src/lib/zatca';
 import { dayNow, followClock, rightNow, timeNow } from '../src/lib/dates';
+import { compact, money, money0, num, pct, signed } from '../src/lib/format';
 import { readNumber } from '../src/lib/num';
 import { bestOrder, routeKm } from '../src/lib/route';
 import { ask, isOpenEnded } from '../src/lib/assistant';
@@ -46,6 +47,18 @@ describe('a number box', () => {
     expect(['2', '2.', '2.0', '2.5'].map(x => readNumber(x, { whole: true }))).toEqual([2, 2, 2, undefined]);
     expect(['-18', '-', '-.5'].map(x => readNumber(x, { signed: true }))).toEqual([-18, undefined, -0.5]);
     expect(['100', '100.1'].map(x => readNumber(x, { most: 100 }))).toEqual([100, undefined]);
+  });
+});
+describe('signs', () => {
+  const F = '\u200E'; // without it a sign moves to the far side of its figure in Arabic text
+  it('stand in front of the figure', () => {
+    expect([money(-5), money0(-5), num(-5), pct(-0.05), compact(-5000)]).toEqual(
+      ['-5.00', '-5', '-5', '-5.0%', '-5.0 ألف'].map(x => F + x),
+    );
+    expect([signed(5), signed(-5), signed(0.05, pct)]).toEqual([`${F}+5`, `${F}-5`, `${F}+5.0%`]);
+  });
+  it('are left out where nothing changed, or where the figure is hidden', () => {
+    expect([signed(0), signed(0.0001, pct), signed(0.4, money0), signed(NaN, money0)]).toEqual(['0', '0.0%', '0', '—']);
   });
 });
 describe('the clock', () => {

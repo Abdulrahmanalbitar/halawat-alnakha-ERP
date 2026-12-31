@@ -20,7 +20,7 @@ import {
 import { ExpiryCell, ProductCell } from '../../components/common';
 import { batchMap, expiryInfo, productMap } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
-import { money, num } from '../../lib/format';
+import { money, num, signed } from '../../lib/format';
 import { normalizeDigits } from '../../lib/num';
 import { arBatches, arCartons } from '../../lib/ar';
 
@@ -356,12 +356,7 @@ function Sheet({ st }: { st: Stocktake }) {
                 ) : l.counted === l.system ? (
                   <Badge tone="ok">مطابق</Badge>
                 ) : (
-                  <Badge tone="bad">
-                    <span dir="ltr">
-                      {l.counted - l.system > 0 ? '+' : ''}
-                      {l.counted - l.system}
-                    </span>
-                  </Badge>
+                  <Badge tone="bad">{signed(l.counted - l.system)}</Badge>
                 ),
             },
             {

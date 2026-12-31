@@ -21,9 +21,10 @@ import {
   type Column,
 } from '../../components/ui';
 import { CsvButton, ProductCell } from '../../components/common';
+import { arCartons } from '../../lib/ar';
 import { productMap } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
-import { money, money0, num, pct } from '../../lib/format';
+import { money, money0, num, pct, signed } from '../../lib/format';
 import { r2, sumBy } from '../../lib/num';
 import { BASIS, COSTS, costGroup, usualCosts, type CostGroup } from '../../lib/shipments';
 import { SHIP_STATUS } from '../shipments/shared';
@@ -192,7 +193,7 @@ function Study({ base }: { base: Shipment }) {
             label="إجمالي التكلفة الواصلة"
             value={money0(lc.total)}
             unit="ر.س"
-            delta={simOn ? `${lc.total >= now.total ? '+' : ''}${money0(lc.total - now.total)}` : undefined}
+            delta={simOn ? signed(lc.total - now.total, money0) : undefined}
             deltaTone={lc.total > now.total ? 'bad' : 'ok'}
           />
           <Stat
@@ -201,9 +202,9 @@ function Study({ base }: { base: Shipment }) {
             unit="ر.س"
             hint={`${money0(base.goodsUsd)} دولار × ${sim.rate.toFixed(3)}`}
           />
-          <Stat label="مصاريف الاستيراد" value={money0(lc.extras)} unit="ر.س" hint={`+${pct(lc.uplift)} فوق البضاعة`} />
+          <Stat label="مصاريف الاستيراد" value={money0(lc.extras)} unit="ر.س" hint={`${pct(lc.uplift)} فوق ثمن البضاعة`} />
           <Stat label="ضريبة الاستيراد" value={money0(lc.importVat)} unit="ر.س" hint="قابلة للاسترداد، ليست تكلفة" />
-          <Stat label="متوسط الكرتونة" value={money(lc.total / base.cartons)} unit="ر.س" hint={`${num(base.cartons)} كرتونة`} />
+          <Stat label="متوسط الكرتونة" value={money(lc.total / base.cartons)} unit="ر.س" hint={arCartons(base.cartons)} />
         </div>
         <div className="mt-5 flex h-9 w-full gap-[2px] overflow-hidden rounded-xl">
           {parts.map(p => (

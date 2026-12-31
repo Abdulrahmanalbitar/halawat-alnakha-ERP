@@ -6,7 +6,7 @@ import { Badge, Button, Card, DataTable } from '../../components/ui';
 import { Sparkline } from '../../components/charts';
 import { ProductCell } from '../../components/common';
 import { forecast } from '../../lib/forecast';
-import { num, pct } from '../../lib/format';
+import { num, pct, signed } from '../../lib/format';
 import { arDays } from '../../lib/ar';
 
 const cover = (d: number | null) => (d === null || d > 365 ? '—' : d < 1 ? 'أقل من يوم' : arDays(d));
@@ -39,10 +39,7 @@ export function ForecastTab() {
             cell: x => (
               <Badge tone={x.trend > 0.05 ? 'ok' : x.trend < -0.05 ? 'bad' : 'neutral'}>
                 {x.trend > 0.05 ? 'صاعد' : x.trend < -0.05 ? 'هابط' : 'ثابت'}
-                <span dir="ltr">
-                  {x.trend > 0 ? '+' : ''}
-                  {pct(x.trend, 0)}
-                </span>
+                <span>{signed(x.trend, y => pct(y, 0))}</span>
               </Badge>
             ),
             sort: x => x.trend,

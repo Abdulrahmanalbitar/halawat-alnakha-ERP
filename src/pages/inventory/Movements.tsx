@@ -5,7 +5,7 @@ import { CsvButton, ProductCell } from '../../components/common';
 import { batchMap, customerMap, memo, productMap, supplierMap } from '../../lib/selectors';
 import { batchOrigin } from '../../lib/stock';
 import { TODAY, addDays, fmtDate } from '../../lib/dates';
-import { num } from '../../lib/format';
+import { num, signed } from '../../lib/format';
 import type { DB } from '../../data/types';
 
 interface Mv {
@@ -180,12 +180,7 @@ export default function Movements() {
             key: 'q',
             header: 'الكمية',
             align: 'end',
-            cell: m => (
-              <b dir="ltr" className={m.qty > 0 ? 'text-ok' : 'text-ink'}>
-                {m.qty > 0 ? '+' : ''}
-                {num(m.qty)}
-              </b>
-            ),
+            cell: m => <b className={m.qty > 0 ? 'text-ok' : 'text-ink'}>{signed(m.qty)}</b>,
             sort: m => m.qty,
           },
         ]}

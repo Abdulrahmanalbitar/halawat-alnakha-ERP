@@ -6,8 +6,8 @@ import { cashPosition, collectionsBetween, expiryRows, salesBetween, stockByProd
 import { isLoading } from '../lib/shipments';
 import { lowStock } from '../lib/stock';
 import { D, TODAY, dayName, fmtDate } from '../lib/dates';
-import { arInvoices, arItemsAlone, batchWord, itemWord, truckWord } from '../lib/ar';
-import { compact, num, pct } from '../lib/format';
+import { arCartons, arInvoices, arItemsAlone, batchWord, cartonWord, itemWord, truckWord } from '../lib/ar';
+import { compact, num, pct, signed } from '../lib/format';
 import { sumBy } from '../lib/num';
 import { Attention } from './dashboard/Attention';
 import { ExpiryCard } from './dashboard/ExpiryCard';
@@ -35,7 +35,7 @@ export default function Dashboard() {
     exp = expiryRows(db),
     expired = exp.filter(x => x.bucket === 'expired').length,
     soon = exp.filter(x => x.bucket !== 'expired' && x.bucket !== 'ok'),
-    cartons = num(sumBy(stock, x => x.qty)),
+    cartons = sumBy(stock, x => x.qty),
     low = lowStock(db).length,
     road = db.shipments.filter(s => s.status !== 'delivered' && !isLoading(s));
   const goods = sees(db, 'batches'),
@@ -79,7 +79,7 @@ export default function Dashboard() {
           label="صافي المبيعات"
           value={compact(cur.net)}
           unit="ر.س"
-          delta={prev.net ? `${delta >= 0 ? '+' : ''}${pct(delta)}` : undefined}
+          delta={prev.net ? signed(delta, pct) : undefined}
           deltaTone={delta >= 0 ? 'ok' : 'bad'}
           hint={cur.count ? arInvoices(cur.count) : 'لا فواتير في الفترة'}
         />
@@ -101,9 +101,14 @@ export default function Dashboard() {
         {goods && (
           <>
             {may('cost') ? (
-              <Stat label="قيمة المخزون" value={compact(sumBy(stock, x => x.value))} unit="ر.س" hint={`${cartons} كرتونة`} />
+              <Stat label="قيمة المخزون" value={compact(sumBy(stock, x => x.value))} unit="ر.س" hint={arCartons(cartons)} />
             ) : (
-              <Stat label="المخزون" value={cartons} unit="كرتونة" hint={arItemsAlone(stock.filter(x => x.qty > 0).length)} />
+              <Stat
+                label="المخزون"
+                value={num(cartons)}
+                unit={cartonWord(cartons)}
+                hint={arItemsAlone(stock.filter(x => x.qty > 0).length)}
+              />
             )}
             <Stat
               label="تنتهي خلال 90 يوماً"
@@ -114,7 +119,7 @@ export default function Dashboard() {
               hint={
                 may('cost')
                   ? `بقيمة ${compact(sumBy(soon, x => x.b.qty * x.b.unitCost))} ر.س`
-                  : `${num(sumBy(soon, x => x.b.qty))} كرتونة`
+                  : arCartons(sumBy(soon, x => x.b.qty))
               }
             />
           </>

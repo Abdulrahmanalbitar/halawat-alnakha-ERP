@@ -5,6 +5,7 @@ import type { SalesOrder } from '../../data/types';
 import { useDB, useMay } from '../../data/store';
 import { Button, Card, Empty, PageHeader, PageLink, Stat, Tabs } from '../../components/ui';
 import { DueDate, FillBadge, OrderBadge } from '../../components/orders/parts';
+import { arCartons } from '../../lib/ar';
 import { TODAY } from '../../lib/dates';
 import { num } from '../../lib/format';
 import { sumBy } from '../../lib/num';
@@ -27,13 +28,13 @@ export default function Picking() {
         sub="من أي رف ومن أي دفعة، والأقرب انتهاءً أولاً. الكراتين المجهزة تُحجز لصاحبها ولا تُباع لغيره"
       />
       <Card className="mb-4 grid grid-cols-2 gap-5 md:grid-cols-4">
-        <Stat label="بانتظار التجهيز" value={num(todo.length)} hint={`${num(sumBy(todo, o => cartonsIn(o.lines)))} كرتونة`} />
+        <Stat label="بانتظار التجهيز" value={num(todo.length)} hint={arCartons(sumBy(todo, o => cartonsIn(o.lines)))} />
         <Stat label="تسليمها اليوم أو قبله" value={<span className={now ? 'text-bad' : ''}>{num(now)}</span>} />
         <Stat label="بضاعتها موجودة" value={num(can)} hint="تُجهّز كاملة الآن" />
         <Stat
           label="جاهزة للتسليم"
           value={num(ready.length)}
-          hint={`${num(sumBy(ready, o => cartonsIn(o.lines)))} كرتونة محجوزة`}
+          hint={`${arCartons(sumBy(ready, o => cartonsIn(o.lines)))} محجوزة`}
         />
       </Card>
       <Tabs

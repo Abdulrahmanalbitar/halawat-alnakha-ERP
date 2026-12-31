@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { CalendarCheck2, MessageSquareText } from 'lucide-react';
 import { useAct, useDB } from '../../../data/store';
-import { Avatar, Badge, Button, Card, DataTable, Empty, Modal, Segmented, Textarea, cn } from '../../../components/ui';
+import { Avatar, Badge, Button, Card, DataTable, Empty, Modal, Segmented, Textarea } from '../../../components/ui';
 import { CsvButton } from '../../../components/common';
 import { RATING, weekRows, weeksOf, type WeekRow } from '../../../lib/plan';
 import { TODAY, addDays, dayName, fmtDate, fmtDateShort } from '../../../lib/dates';
-import { money0, num, pct } from '../../../lib/format';
+import { money0, num, pct, signed } from '../../../lib/format';
 import { r2 } from '../../../lib/num';
 
 export function Week({ month }: { month: string }) {
@@ -106,12 +106,7 @@ export function Week({ month }: { month: string }) {
             key: 'd',
             header: 'الفرق',
             align: 'end',
-            cell: x => (
-              <span dir="ltr" className={cn(x.diff >= 0 ? 'text-ok' : 'text-ink-2')}>
-                {x.diff > 0 ? '+' : ''}
-                {money0(x.diff)}
-              </span>
-            ),
+            cell: x => <span className={x.diff >= 0 ? 'text-ok' : 'text-ink-2'}>{signed(x.diff, money0)}</span>,
             sort: x => x.diff,
           },
           { key: 'p', header: 'الإنجاز', align: 'end', cell: x => pct(x.pct, 0), sort: x => x.pct },

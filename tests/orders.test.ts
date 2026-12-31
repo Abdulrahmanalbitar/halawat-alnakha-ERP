@@ -5,6 +5,7 @@ import { prepare } from '../src/data/entry';
 import { applyOp, fromLog, toLog } from '../src/data/ops';
 import { itemsOf } from '../src/data/orderOps';
 import { newDay } from '../src/lib/dates';
+import { ordered, refill, unmet } from '../src/lib/refill';
 import { stockByProduct } from '../src/lib/selectors';
 import {
   allocate,
@@ -391,6 +392,50 @@ describe('who gets the goods', () => {
     // A customer who wants two thirds of the life left takes nothing of the short batch on the truck
     expect(coverFor(db, { productId: 'P-1', qty: 40, day: DAY, terms: { minShelfPct: 66 } })).toMatchObject({ missing: 30 });
   });
+});
+
+it('asks the factory for what will sell and for what customers wait for, but not twice', () => {
+  send('invoice', {
+    date: DAY,
+    time: '10:00',
+    customerId: 'C-0002',
+    channel: 'warehouse',
+    payment: 'cash',
+    items: [{ productId: 'P-1', qty: 35, price: 90 }],
+  });
+  // 65 are left. A first week with 35 cartons sold is 5 a day, so 20 days take 100 and 5 days take 25
+  const now = () => [refill(db, 'P-1', 20), refill(db, 'P-1', 5), unmet(db, 'P-1')];
+  expect(now()).toEqual([40, 0, 0]);
+  send('orderSave', order({ lines: [line(90)] }));
+  expect(now()).toEqual([40, 30, 25]);
+  const po = {
+    id: 'PO-2027-0001',
+    supplierId: 'S-0001',
+    date: DAY,
+    status: 'draft',
+    currency: 'USD',
+    rate: 3.75,
+    incoterm: 'EXW',
+    paymentTerms: '',
+    lines: [{ productId: 'P-1', qty: 20, priceUsd: 12 }],
+    expectedDate: '2027-02-20',
+  };
+  send('poAdd', po);
+  expect(now()).toEqual([40, 30, 25]); // a draft is no order
+  for (const status of ['pending', 'approved']) {
+    send('poStatus', { id: po.id, status });
+    expect([ordered(db).get('P-1'), ...now()]).toEqual([20, 20, 10, 5]);
+  }
+  // The same once they are on a truck
+  db.pos[0].shipmentId = 'SH-2027-001';
+  db.shipments.push({
+    id: 'SH-2027-001',
+    status: 'in_transit',
+    eta: '2027-01-25',
+    pallets: [{ productId: 'P-1', cartons: 20, lot: 'A', expiryDate: '2028-01-01' }],
+  } as unknown as DB['shipments'][number]);
+  db = { ...db };
+  expect([ordered(db).get('P-1'), ...now()]).toEqual([undefined, 20, 10, 5]);
 });
 
 it('tells goods that are gone from goods that this customer would refuse', () => {

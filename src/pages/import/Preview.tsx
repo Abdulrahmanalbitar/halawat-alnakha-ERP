@@ -8,7 +8,7 @@ import { CUSTOMER_STATUS } from '../../lib/customers';
 import { GRADE, HEAT, SHELF, STAGE, TASK_STATE, VISIT_GOAL, VISIT_KIND } from '../../lib/plan';
 import { offerLabel } from '../../lib/offers';
 import { TODAY, addDays, fmtDate, fmtDateShort } from '../../lib/dates';
-import { arCartons } from '../../lib/ar';
+import { arCartons, arDays } from '../../lib/ar';
 import { money, num, pct } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 
@@ -93,7 +93,7 @@ export function Preview({
             ['المكان', c => placeText(c)],
             ['المسؤول', c => dim(c.contact)],
             ['الجوال', c => dim(<span className="num">{c.phone}</span>)],
-            ['التعامل', c => (c.creditLimit ? `آجل ${num(c.termsDays)} يوماً، حد ${num(c.creditLimit)}` : 'نقدي')],
+            ['التعامل', c => (c.creditLimit ? `آجل ${arDays(c.termsDays)}، حد ${num(c.creditLimit)}` : 'نقدي')],
             ['المندوب', c => dim(rep.get(c.repId))],
             ['الحالة', c => <Badge tone={CUSTOMER_STATUS[c.status].tone}>{CUSTOMER_STATUS[c.status].label}</Badge>],
           ]}

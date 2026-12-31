@@ -5,7 +5,7 @@ import type { Shipment } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import { Button, Field, Input, Modal } from '../../components/ui';
 import { arCartons, arItems } from '../../lib/ar';
-import { money, num } from '../../lib/format';
+import { money } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 import { productMap } from '../../lib/selectors';
 import { billForms, leftBehind, some, toDeparture, type BillForm } from '../../lib/shipForm';
@@ -164,7 +164,7 @@ export function LeaveDialog({ s, onClose }: { s: Shipment; onClose: () => void }
               checked={keepRest}
               onChange={e => setKeepRest(e.target.checked)}
             />
-            افتح أمر شراء جديداً بهذه الكمية ({num(sumBy(rest, x => sumBy(x.lines, l => l.qty)))} كرتونة)
+            افتح أمر شراء جديداً بهذه الكمية ({arCartons(sumBy(rest, x => sumBy(x.lines, l => l.qty)))})
           </label>
         </div>
       )}

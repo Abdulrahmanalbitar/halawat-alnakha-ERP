@@ -26,7 +26,7 @@ import { productCosts } from '../../lib/stock';
 import { offerLabel, offerResults } from '../../lib/offers';
 import { TODAY, addDays, daysFromToday, diffDays, fmtDateShort } from '../../lib/dates';
 import { compact, money, num, pct } from '../../lib/format';
-import { arCustomers, arDays } from '../../lib/ar';
+import { arCartons, arCustomers, arDays } from '../../lib/ar';
 import { OfferDrawer } from './OfferDrawer';
 
 const ST = {
@@ -319,7 +319,7 @@ export default function Promotions() {
         title="العروض وتنشيط المبيعات"
         sub={
           live.length
-            ? `${num(live.reduce((s, p) => s + (res.get(p.id)?.cartons ?? 0), 0))} كرتونة بيعت بالعروض الفعّالة، ورد عليها ${arCustomers(replies.length)}`
+            ? `${arCartons(live.reduce((s, p) => s + (res.get(p.id)?.cartons ?? 0), 0))} بيعت بالعروض الفعّالة، ورد عليها ${arCustomers(replies.length)}`
             : 'العرض الفعّال يُطبق تلقائياً في الفاتورة ونقطة البيع وتطبيق المندوب'
         }
         actions={

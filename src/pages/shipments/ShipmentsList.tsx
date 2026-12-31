@@ -7,7 +7,7 @@ import type { Shipment } from '../../data/types';
 import { SHIP_STATUS, expTone, shipTone } from './shared';
 import { landedCost } from '../../data/engine';
 import { daysFromToday, diffDays, fmtDate } from '../../lib/dates';
-import { compact, money0, num, pct } from '../../lib/format';
+import { compact, money0, num, pct, signed } from '../../lib/format';
 import { isHeld } from '../../lib/selectors';
 import { firstExpiry, travelled, truckOf, whereIs } from '../../lib/shipments';
 
@@ -78,7 +78,7 @@ export default function ShipmentsList() {
       cell: s => money0(lc.get(s.id)!.total),
       sort: s => lc.get(s.id)!.total,
     },
-    { key: 'up', op: 'cost', header: 'نسبة المصاريف', align: 'end', cell: s => `+${pct(lc.get(s.id)!.uplift)}` },
+    { key: 'up', op: 'cost', header: 'نسبة المصاريف', align: 'end', cell: s => signed(lc.get(s.id)!.uplift, pct) },
   ];
   return (
     <div>

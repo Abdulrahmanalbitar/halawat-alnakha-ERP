@@ -25,7 +25,7 @@ import { dueRows, followUps, type DueRow } from '../../lib/plan';
 import { CUSTOMER_STATUS, whatsapp } from '../../lib/customers';
 import { collectionsBetween, outstanding, repMap } from '../../lib/selectors';
 import { TODAY, addDays, dayName, daysFromToday, diffDays, fmtDate, fmtDateShort, monthKey, relDays } from '../../lib/dates';
-import { arDays, arInvoices } from '../../lib/ar';
+import { arCount, arCustomers, arDays, arInvoices } from '../../lib/ar';
 import { compact, money, money0, num } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 import { copyText } from '../../lib/platform';
@@ -106,13 +106,13 @@ export default function Collection() {
             label={`يستحق خلال ${arDays(db.plan.remindDays)}`}
             value={money0(sumBy(due.soon, x => x.total))}
             unit="ر.س"
-            hint={`${num(due.soon.length)} عميلاً ينتظرون التذكير`}
+            hint={`${arCount(due.soon.length, ['عميل واحد ينتظر', 'عميلان ينتظران', 'عملاء ينتظرون', 'عميلاً ينتظرون'])} التذكير`}
           />
           <Stat
             label="متأخر عن موعده"
             value={<span className={due.late.length ? 'text-bad' : ''}>{money0(sumBy(due.late, x => x.total))}</span>}
             unit="ر.س"
-            hint={`عند ${num(due.late.length)} عميلاً`}
+            hint={`عند ${arCustomers(due.late.length, 'of')}`}
           />
           <Stat
             label="وعود بالسداد"

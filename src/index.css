@@ -68,6 +68,11 @@ body {
 .map-grab:active {
   cursor: grabbing;
 }
+/* The buttons of an open window are at its foot, so what the system says meanwhile goes to the top. */
+body:has(> .overlay) .toasts {
+  top: 1.25rem;
+  bottom: auto;
+}
 @media print {
   .no-print {
     display: none !important;
@@ -89,12 +94,16 @@ body {
     display: none !important;
   }
   .overlay,
+  .overlay-panel,
+  .overlay-panel > * {
+    overflow: visible !important;
+  }
+  .overlay,
   .overlay-panel {
     position: static !important;
     display: block !important;
     max-width: none !important;
     max-height: none !important;
-    overflow: visible !important;
     padding: 0 !important;
     box-shadow: none !important;
     animation: none !important;

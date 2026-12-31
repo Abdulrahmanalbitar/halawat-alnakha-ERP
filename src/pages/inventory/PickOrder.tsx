@@ -26,7 +26,7 @@ import { DueDate, OrderBadge } from '../../components/orders/parts';
 import { PaperHead } from '../../components/print/PaperHead';
 import { PaperFacts, PaperParty, PaperTable } from '../../components/print/parts';
 import { SignLines } from '../../components/print/PrintSheet';
-import { arCartons, arDays } from '../../lib/ar';
+import { arCartons, arDays, cartonWord } from '../../lib/ar';
 import { shelfRule } from '../../lib/customers';
 import { TODAY, dayName, daysFromToday, fmtDate } from '../../lib/dates';
 import { printPage } from '../../lib/export';
@@ -284,7 +284,7 @@ function Pick({ o }: { o: SalesOrder }) {
                   </span>
                   <span className="shrink-0 text-center">
                     <b className="block text-xl leading-6 tabular-nums">{num(x.qty)}</b>
-                    <span className="text-2xs text-ink-3">كرتونة</span>
+                    <span className="text-2xs text-ink-3">{cartonWord(x.qty)}</span>
                   </span>
                 </button>
                 {does && (

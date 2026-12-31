@@ -8,8 +8,8 @@ import { SuggestionCard } from '../../components/ai';
 import { ProductIcon } from '../../components/brand';
 import { cashPosition, docExpiry, salesByDay } from '../../lib/selectors';
 import { lowStock, stateLabel } from '../../lib/stock';
-import { arCount, arDays } from '../../lib/ar';
-import { money, money0, num, pct } from '../../lib/format';
+import { arCartons, arCount, arDays } from '../../lib/ar';
+import { money, money0, pct } from '../../lib/format';
 
 const soonDocs = (db: ReturnType<typeof useDB>, days: number) =>
   db.compliance
@@ -140,7 +140,7 @@ export function LowStockCard() {
           >
             <ProductIcon icon={x.p.icon} color={x.p.color} color2={x.p.color2} size={30} />
             <span className="min-w-0 flex-1 truncate text-sm">{x.p.name}</span>
-            <span className="text-xs text-ink-3 tabular-nums">{num(x.sellable)} كرتونة</span>
+            <span className="text-xs text-ink-3 tabular-nums">{arCartons(x.sellable)}</span>
             <Badge tone={x.cover < 5 || !x.sellable ? 'bad' : 'warn'}>
               {x.sellable && x.cover < 14 ? arDays(Math.max(1, Math.floor(x.cover))) : stateLabel(x)}
             </Badge>

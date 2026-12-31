@@ -35,7 +35,7 @@ import { BatchHolds } from '../../components/orders/History';
 import { BUCKET_TONE, customerMap, expiryInfo, madeOn, productMap, velocity } from '../../lib/selectors';
 import { TODAY, addDays, fmtDate, fmtHijri } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
-import { arCartons, arCustomers, arDays, arInvoices } from '../../lib/ar';
+import { arCartons, arCustomers, arDays, arInvoices, cartonWord } from '../../lib/ar';
 import { batchOrigin, batchSupplier } from '../../lib/stock';
 import { leftoverAtExpiry, paceKnown, whoReceived } from './shared';
 import { printPage } from '../../lib/export';
@@ -55,7 +55,7 @@ export function PromoModal({ batch, onClose }: { batch: Batch; onClose: () => vo
       open
       onClose={onClose}
       title={`عرض تصريف: ${p.name}`}
-      sub={`الدفعة ${batch.lot} · ${num(batch.qty)} كرتونة · ${daysText(e.days)}`}
+      sub={`الدفعة ${batch.lot} · ${arCartons(batch.qty)} · ${daysText(e.days)}`}
       width={520}
       footer={
         <>
@@ -453,8 +453,8 @@ export function BatchDrawer({
         <div className="mt-3">
           <div className={`grid gap-2 text-center ${may('cost') ? 'grid-cols-3' : 'grid-cols-2'}`}>
             {[
-              ['المتبقي', num(batch.qty), 'كرتونة'],
-              ['المستلم', num(batch.qtyReceived), 'كرتونة'],
+              ['المتبقي', num(batch.qty), cartonWord(batch.qty)],
+              ['المستلم', num(batch.qtyReceived), cartonWord(batch.qtyReceived)],
               ...(may('cost') ? [['القيمة', money0(batch.qty * batch.unitCost), 'ر.س']] : []),
             ].map(([a, b, c]) => (
               <div key={a} className="rounded-xl bg-canvas py-2.5">
@@ -479,7 +479,7 @@ export function BatchDrawer({
                 'يبدأ التوقع بعد أسبوعين من المبيعات، عندما تُعرف سرعة بيع الصنف.'
               ) : left > 0 ? (
                 <>
-                  بمعدل البيع الحالي ({v.toFixed(1)} كرتونة يومياً) سيبقى <b className="text-bad">{num(left)} كرتونة</b> عند تاريخ
+                  بمعدل البيع الحالي ({v.toFixed(1)} كرتونة يومياً) سيبقى <b className="text-bad">{arCartons(left)}</b> عند تاريخ
                   الانتهاء
                   {may('cost') && (
                     <>
@@ -527,7 +527,7 @@ export function BatchDrawer({
               {
                 i: <WhIcon className="h-3.5 w-3.5" />,
                 t: `المستودع الرئيسي، الموقع ${batch.location}`,
-                s: `استلام ${fmtDate(batch.receivedDate)} · ${num(batch.qtyReceived)} كرتونة`,
+                s: `استلام ${fmtDate(batch.receivedDate)} · ${arCartons(batch.qtyReceived)}`,
                 go: '/inventory/warehouse',
               },
             ].map(x => (

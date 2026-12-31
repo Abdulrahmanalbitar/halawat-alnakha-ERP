@@ -18,6 +18,7 @@ import {
   Stat,
 } from '../../components/ui';
 import { BatchBadge, ProductCell } from '../../components/common';
+import { arCartons, arCount } from '../../lib/ar';
 import { expiryInfo, productMap, type ExpiryBucket } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
 import { money0, num, pct } from '../../lib/format';
@@ -94,7 +95,7 @@ export default function Warehouse() {
                         {z.use && <Badge>{z.use}</Badge>}
                       </span>
                     }
-                    sub={`${num(q)} كرتونة في ${zb.length} موقعاً`}
+                    sub={`${arCartons(q)} في ${arCount(zb.length, ['موقع واحد', 'موقعين', 'مواقع', 'موقعاً'])}`}
                     actions={
                       z.temp !== undefined && (
                         <Badge tone="info">
@@ -122,7 +123,7 @@ export default function Warehouse() {
                             return (
                               <button
                                 key={k}
-                                title={`${k}${qty ? ` · ${qty} كرتونة` : ' · فارغ'}`}
+                                title={`${k}${qty ? ` · ${arCartons(qty)}` : ' · فارغ'}`}
                                 onClick={() => setBin(k)}
                                 className={cn(
                                   'h-8 flex-1 rounded-md transition-all',
@@ -190,7 +191,7 @@ export default function Warehouse() {
               )
             }
             sub={
-              bin ? `${num(cur.reduce((s, b) => s + b.qty, 0))} كرتونة من ${BIN_CAP}` : 'اضغط أي مربع لترى الدفعات الموجودة فيه'
+              bin ? `${arCartons(cur.reduce((s, b) => s + b.qty, 0))} من ${BIN_CAP}` : 'اضغط أي مربع لترى الدفعات الموجودة فيه'
             }
           />
           {bin && !cur.length && <div className="py-6 text-center text-xs text-ink-3">الموقع فارغ وجاهز للتخزين</div>}
@@ -217,7 +218,7 @@ export default function Warehouse() {
                     <BatchBadge b={b} />
                   </div>
                   <div className="mt-1 flex justify-between text-2xs text-ink-3">
-                    <span>{num(qty)} كرتونة في هذا الموقع</span>
+                    <span>{arCartons(qty)} في هذا الموقع</span>
                     {may('cost') && <span>{money0(qty * b.unitCost)} ر.س</span>}
                   </div>
                 </button>
@@ -299,7 +300,7 @@ function MoveModal({ b, onClose, onDone }: { b: Batch; onClose: () => void; onDo
         </Field>
       </div>
       <div className="mt-3 rounded-xl bg-canvas p-3 text-xs text-ink-2">
-        {there ? `في هذا الموقع ${num(there)} كرتونة من ${BIN_CAP}، وما يزيد عن السعة يظهر في المواقع التالية` : 'الموقع فارغ'}
+        {there ? `في هذا الموقع ${arCartons(there)} من ${BIN_CAP}، وما يزيد عن السعة يظهر في المواقع التالية` : 'الموقع فارغ'}
       </div>
     </Modal>
   );

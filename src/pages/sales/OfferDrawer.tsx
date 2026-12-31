@@ -5,6 +5,7 @@ import { useAct, useDB, useMay } from '../../data/store';
 import { Badge, Button, DataTable, Drawer, Empty, Section, Select, Stat, type Tone } from '../../components/ui';
 import { CsvButton, ProductCell } from '../../components/common';
 import { offerLabel, offerResults } from '../../lib/offers';
+import { arCount } from '../../lib/ar';
 import { customerMap, productMap, repMap } from '../../lib/selectors';
 import { fmtDateShort } from '../../lib/dates';
 import { money0, num, pct } from '../../lib/format';
@@ -80,7 +81,7 @@ export function OfferDrawer({ p, onClose }: { p: Promotion; onClose: () => void 
         <Stat
           label="نسبة الاستجابة"
           value={asked.length ? pct(asked.filter(x => x.reply === 'ordered').length / asked.length, 0) : '—'}
-          hint={`${num(asked.length)} عميل وصلهم العرض`}
+          hint={`${arCount(asked.length, ['عميل واحد وصله', 'عميلان وصلهما', 'عملاء وصلهم', 'عميلاً وصلهم'])} العرض`}
         />
       </div>
       <Section title="أصناف العرض">

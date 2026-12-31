@@ -10,7 +10,7 @@ import { ContactLog } from '../../components/visits/ContactLog';
 import { GRADE, SHELF, branchPlans, branchVisits } from '../../lib/plan';
 import { customerMap, repMap } from '../../lib/selectors';
 import { TODAY, diffDays, fmtDate, fmtDateShort } from '../../lib/dates';
-import { arDays } from '../../lib/ar';
+import { arCustomers, arDays } from '../../lib/ar';
 import { num } from '../../lib/format';
 import { BranchForm, newBranch } from './BranchForm';
 
@@ -91,7 +91,7 @@ export default function Branches() {
         <Stat
           label="كل المواقع"
           value={num(db.branches.length)}
-          hint={`عند ${num(new Set(db.branches.map(b => b.customerId)).size)} عميلاً`}
+          hint={`عند ${arCustomers(new Set(db.branches.map(b => b.customerId)).size, 'of')}`}
         />
         {(Object.keys(SHELF) as ShelfState[]).map(k => (
           <Filter key={k} on={shelf === k} onClick={() => setShelf(shelf === k ? '' : k)}>

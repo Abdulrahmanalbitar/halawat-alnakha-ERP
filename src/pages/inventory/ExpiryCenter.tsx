@@ -43,7 +43,7 @@ import {
   parse,
   weekday,
 } from '../../lib/dates';
-import { arBatches, batchWord } from '../../lib/ar';
+import { arBatches, arCartons, batchWord } from '../../lib/ar';
 import { compact, money0, num, pct } from '../../lib/format';
 import { lifeLeft, lotsOf } from '../../lib/shipments';
 import { leftoverAtExpiry, paceKnown } from './shared';
@@ -235,7 +235,8 @@ export default function ExpiryCenter() {
               <span className="ms-1 text-xs font-normal text-ink-3">{batchWord(s.n)}</span>
             </div>
             <div className="mt-0.5 text-2xs text-ink-3 tabular-nums">
-              {num(s.qty)} كرتونة{byCost && ` · ${compact(s.value)} ر.س`}
+              {arCartons(s.qty)}
+              {byCost && ` · ${compact(s.value)} ر.س`}
             </div>
           </button>
         ))}
@@ -281,7 +282,7 @@ export default function ExpiryCenter() {
               value={fmtDateShort(rows.find(r => r.days > 0)?.b.expiryDate)}
               hint={rows.find(r => r.days > 0)?.p.name}
             />
-            <Stat label="دفعات بالمستودع" value={rows.length} hint={`${num(rows.reduce((s, r) => s + r.b.qty, 0))} كرتونة`} />
+            <Stat label="دفعات بالمستودع" value={rows.length} hint={arCartons(rows.reduce((s, r) => s + r.b.qty, 0))} />
           </div>
         </Card>
         <Card>

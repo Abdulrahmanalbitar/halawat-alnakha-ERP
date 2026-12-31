@@ -10,7 +10,7 @@ import { arCartons, arCount } from '../../lib/ar';
 import { TODAY, addDays } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
 import { priceOf } from '../../lib/shipForm';
-import { shortages } from '../../lib/salesOrders';
+import { ordered, refill, unmet } from '../../lib/refill';
 import { TRUCK_CBM, TRUCK_KG, onTheWay } from '../../lib/shipments';
 import { Capacity } from '../shipments/shared';
 import { SupplierPick } from './SupplierPick';
@@ -25,16 +25,13 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
   const stock = stockByProduct(db),
     vel = velocity(db),
     onWay = onTheWay(db),
-    asked = shortages(db);
-  /** What will sell in these days beyond what is here and on the road, and never less than customers wait for already. */
-  const refill = (p: Product, c: number) => ({
+    sent = ordered(db);
+  const lineOf = (p: Product, days: number) => ({
     productId: p.id,
-    qty: (Math.ceil(
-      Math.max(0, (vel.get(p.id) ?? 0) * c - stock.get(p.id)!.sellable - (onWay.get(p.id) ?? 0), asked.get(p.id) ?? 0) / 10,
-    ) * 10 || '') as number | '',
+    qty: (refill(db, p.id, days) || '') as number | '',
     priceUsd: (priceOf(db, p) || '') as number | '',
   });
-  const suggest = (sid: string, c: number) => db.products.filter(p => sid && p.supplierId === sid).map(p => refill(p, c));
+  const suggest = (sid: string, days: number) => db.products.filter(p => sid && p.supplierId === sid).map(p => lineOf(p, days));
   // start from the supplier whose items need the biggest refill
   const need = (sid: string) => suggest(sid, 45).reduce((a, l) => a + Number(l.qty) * Number(l.priceUsd), 0);
   const [sup, setSup] = useState(() => [...goods].sort((a, b) => need(b.id) - need(a.id))[0]?.id ?? '');
@@ -75,7 +72,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       width={860}
       title="أمر شراء جديد"
-      sub="الكميات المقترحة محسوبة من سرعة البيع والمتاح وما هو في الطريق وطلبات العملاء التي تنتظر"
+      sub="الكميات المقترحة محسوبة من سرعة البيع، بعد خصم المتاح وما هو في الطريق أو مطلوب بأمر سابق"
       footer={
         <>
           <div className="me-auto text-sm">
@@ -106,7 +103,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
             value={cover}
             onValue={v => {
               setCover(v);
-              if (v) setLines(lines.map(l => ({ ...l, qty: refill(pm.get(l.productId)!, Number(v)).qty })));
+              if (v) setLines(lines.map(l => ({ ...l, qty: refill(db, l.productId, Number(v)) || '' })));
             }}
           />
         </Field>
@@ -132,14 +129,17 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
                 <tr key={l.productId} className="border-t border-line">
                   <td className="px-3 py-1.5">
                     <ProductCell p={p} size={28} />
-                    {!!asked.get(p.id) && (
+                    {unmet(db, p.id) > 0 && (
                       <Badge tone="bad" className="mt-1">
-                        تنقص طلبات العملاء {arCartons(asked.get(p.id)!)}
+                        تنقص طلبات العملاء {arCartons(unmet(db, p.id))}
                       </Badge>
                     )}
                   </td>
                   <td className="px-3 tabular-nums">{num(stock.get(p.id)!.sellable)}</td>
-                  <td className="px-3 tabular-nums text-ink-3">{num(onWay.get(p.id) ?? 0)}</td>
+                  <td className="px-3 tabular-nums text-ink-3">
+                    {num(onWay.get(p.id) ?? 0)}
+                    {!!sent.get(p.id) && <span className="block whitespace-nowrap text-2xs">و{num(sent.get(p.id)!)} مطلوبة</span>}
+                  </td>
                   <td className="px-3 tabular-nums text-ink-3">{(vel.get(p.id) ?? 0).toFixed(1)}</td>
                   <td className="w-24 px-1">
                     <NumberInput
@@ -173,7 +173,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
               className="md:!w-80"
               aria-label="إضافة صنف"
               value=""
-              onChange={e => setLines([...lines, refill(pm.get(e.target.value)!, Number(cover || 45))])}
+              onChange={e => setLines([...lines, lineOf(pm.get(e.target.value)!, Number(cover || 45))])}
             >
               <option value="">أضف صنفاً...</option>
               {others.map(p => (

@@ -330,7 +330,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
 function Toasts() {
   const toasts = useStore(s => s.toasts);
   return (
-    <div className="no-print pointer-events-none fixed inset-x-4 bottom-5 z-[60] flex flex-col items-center gap-2">
+    <div className="toasts no-print pointer-events-none fixed inset-x-4 bottom-5 z-[60] flex flex-col items-center gap-2">
       {toasts.map(t => (
         <div
           key={t.id}

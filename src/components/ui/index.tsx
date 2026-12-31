@@ -275,8 +275,8 @@ export function Stat({
         {icon}
         {label}
       </div>
-      <div className="mt-1.5 flex items-baseline gap-1.5">
-        <span className="text-[22px] font-semibold tabular-nums text-ink leading-none">{value}</span>
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+        <span className="whitespace-nowrap text-[22px] font-semibold tabular-nums text-ink leading-none">{value}</span>
         {unit && <span className="text-xs text-ink-3">{unit}</span>}
         {delta && <Badge tone={deltaTone ?? 'ok'}>{delta}</Badge>}
       </div>

@@ -1,10 +1,10 @@
 import type { DB } from '../../data/types';
 import { agingBuckets } from '../../data/engine';
 import { mayTry, roleOf } from '../access';
-import { arDays } from '../ar';
+import { arCartons, arDays } from '../ar';
 import { realCustomers } from '../customers';
 import { TODAY, diffDays, fmtDate, relDays } from '../dates';
-import { money, money0, num, pct } from '../format';
+import { money, money0, pct } from '../format';
 import { HEAT, STAGE, isOpenLead, lastPurchase } from '../plan';
 import { custBalances, stockByProduct, velocity } from '../selectors';
 import { NO, voucher, type Rule } from './kit';
@@ -58,9 +58,9 @@ const product: Rule = ({ db, has, prod }) => {
     b = db.batches.filter(x => x.productId === prod.id && x.qty > 0).sort((a, z) => a.expiryDate.localeCompare(z.expiryDate));
   return {
     text:
-      `${prod.name}: المتاح ${num(s.sellable)} كرتونة${v ? (s.sellable < v ? '، وهي أقل من بيع يوم واحد' : ` تكفي ${arDays(Math.floor(s.sellable / v))}`) : ''}.` +
+      `${prod.name}: المتاح ${arCartons(s.sellable)}${v ? (s.sellable < v ? '، وهي أقل من بيع يوم واحد' : ` تكفي ${arDays(Math.floor(s.sellable / v))}`) : ''}.` +
       ` سعر الجملة ${money(prod.priceWholesale)} والتجزئة ${money(prod.priceRetail)} ر.س.` +
-      (waiting ? ` وهناك ${num(waiting)} كرتونة تنتظر كتابة تاريخ الصلاحية.` : '') +
+      (waiting ? ` وهناك ${arCartons(waiting)} تنتظر كتابة تاريخ الصلاحية.` : '') +
       askedText(db, prod.id) +
       comingText(db, prod.id),
     table: b.length
