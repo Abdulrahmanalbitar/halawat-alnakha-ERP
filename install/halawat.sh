@@ -289,6 +289,7 @@ case $command in
   install)
     site=${1:-}
     case $site in '' | *[!a-z0-9.-]*) fail 'Say the address of the system, such as: sudo sh halawat.sh install erp.example.com' ;; esac
+    case ${2:-} in *CODE*) fail 'Put a code of your own in the place of the last word.' ;; esac
     [ -d /run/systemd/system ] && command -v apt-get > /dev/null || fail 'This needs a machine with Ubuntu or Debian.'
     alone
     lists

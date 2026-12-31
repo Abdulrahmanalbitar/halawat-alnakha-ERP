@@ -14,7 +14,9 @@ const DAILY = 30,
   /** Hour of the night at which the day's copy is taken. */
   NIGHT = '02:00',
   /** Days without a copy anywhere else than on the server, after which the manager is reminded. */
-  WEEK = 7;
+  WEEK = 7,
+  /** The same for a copy in his own hands: the closed ones often lie with the company that keeps the server too. */
+  MONTH = 31;
 const NAME = /^\d{4}-\d\d-\d\d\.db$/,
   OUTSIDE = /^halawat-\d{4}-\d\d-\d\d\.hn$/,
   nameOf = (day: string) => `halawat-${day}.hn`;
@@ -84,12 +86,15 @@ export class Keeper {
   }
   /** Remembers that the manager has a copy on a device of his own. */
   taken() {
-    this.store.set('away', now().slice(0, 10));
+    const day = now().slice(0, 10);
+    this.store.set('away', day);
+    this.store.set('hand', day);
   }
-  /** Whether everything the company has is on this one machine for too long. */
+  /** Whether it is time for the manager to take a copy. */
   get due() {
-    const since = this.store.get('away') ?? this.books.began;
-    return !!since && since < addDays(now().slice(0, 10), -WEEK);
+    const { began } = this.books,
+      old = (which: string, days: number) => (this.store.get(which) ?? began!) < addDays(now().slice(0, 10), -days);
+    return !!began && (old('away', WEEK) || old('hand', MONTH));
   }
   /** What the copies outside are closed with. Without it nobody opens them, so it has to be on paper somewhere. */
   get key() {

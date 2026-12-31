@@ -219,7 +219,10 @@ export function Copies({ copies, again }: { copies: CopiesState; again: () => Pr
           {outside ? 'تغيير مكان النسخ المشفرة' : 'إخراج نسخة مشفرة كل ليلة'}
         </Button>
       )}
-      <p className="mt-3 text-xs leading-5 text-ink-3">تبقى على السيرفر نسخة كل ليلة لمدة 30 يوماً، وواحدة من كل شهر لسنة.</p>
+      <p className="mt-3 text-xs leading-5 text-ink-3">
+        تبقى على السيرفر نسخة كل ليلة لمدة 30 يوماً، وواحدة من كل شهر لسنة.
+        {outside && ' ونزّل نسخة على جهازك مرة كل شهر من تبويب «البيانات»، فتبقى واحدة بيدك.'}
+      </p>
       {open === 'key' && <CopyKey onClose={close} />}
       {open === 'place' && <CopyPlace host={outside?.host} onClose={close} again={again} />}
     </Card>

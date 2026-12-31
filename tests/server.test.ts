@@ -565,6 +565,21 @@ describe('the books', () => {
     await boss.get('/api/backup');
     expect(await due()).toBe(false);
   });
+  it('reminds him once a month when the copies leave by themselves, so that one is in his own hands', async () => {
+    january();
+    const o = await start({ outside: mkdtempSync(join(tmpdir(), 'far-')) }),
+      boss = await opened(o, START),
+      due = async (day: string) => {
+        vi.setSystemTime(new Date(`${day}T10:30:00+03:00`));
+        await o.keeper.tick();
+        expect(o.keeper.copies().away).toBe(day);
+        await boss.post('/api/login', BOSS);
+        return (await boss.get('/api/session')).body.copyDue;
+      };
+    expect([await due('2027-01-25'), await due('2027-02-10'), await due('2027-02-20')]).toEqual([false, false, true]);
+    await boss.get('/api/backup');
+    expect([await due('2027-03-05'), await due('2027-03-28')]).toEqual([false, true]);
+  });
 });
 
 describe('what each person sees', () => {

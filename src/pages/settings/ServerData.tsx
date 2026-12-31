@@ -44,7 +44,7 @@ export function ServerData() {
           <Stat label="عمليات مسجلة" value={num(v)} />
         </div>
         <p className="mt-3 text-sm leading-6 text-ink-2">
-          السيرفر يأخذ نسخة كل ليلة لوحده. نزّل نسخة على جهازك أيضاً كل أسبوع، فيها كل بيانات الشركة، فلا ترسلها لأحد.
+          السيرفر يأخذ نسخة كل ليلة لوحده. نزّل نسخة على جهازك أيضاً كلما ذكّرك النظام. فيها كل بيانات الشركة، فلا ترسلها لأحد.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button variant="primary" disabled={busy} icon={<Download className="h-4 w-4" />} onClick={copy}>
