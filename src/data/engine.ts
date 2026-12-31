@@ -18,10 +18,11 @@ import type {
   CommissionRun,
   Product,
   Customer,
+  ZatcaInfo,
 } from './types';
 import { r2, sumBy, pad } from '../lib/num';
 import { addDays, yearOf, TODAY, diffDays, fmtDate, fmtMonth } from '../lib/dates';
-import { demoHash, demoUuid } from '../lib/zatca';
+import { demoHash, demoUuid, kindFor } from '../lib/zatca';
 
 export const VAT = 0.15;
 export const ACC = {
@@ -185,6 +186,12 @@ function lastHash(db: DB) {
 /** The demo plays the answer of ZATCA. A company's paper says the truth: nothing is sent before the real connection is made. */
 const zatcaAnswer = (db: DB, kind: Invoice['kind']) =>
   db.mode === 'company' ? 'off' : kind === 'standard' ? 'cleared' : 'reported';
+const NO_CHAIN = { uuid: '', icv: 0, pih: '', hash: '' };
+/** A new paper of a company that issues its tax invoices here. Its place in the chain and its seal come from the server. */
+const taxPaper = (db: DB, issued: string): ZatcaInfo | undefined =>
+  db.zatca && { status: db.zatca.stage === 'phase1' ? 'issued' : 'pending', ...NO_CHAIN, issued };
+/** Whether this paper is a tax invoice, and not a copy for the office. One that was refused is none until it is corrected. */
+export const isTaxPaper = ({ status }: ZatcaInfo) => status !== 'off' && status !== 'rejected';
 
 interface InvoiceInput {
   date: string;
@@ -255,7 +262,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
   cost = r2(cost);
   const t = invoiceTotals(lines);
   const id = nextSeq(db, 'INV', inp.date, 'INV', 5);
-  const kind: Invoice['kind'] = cust.vatNo ? 'standard' : 'simplified';
+  const kind: Invoice['kind'] = kindFor(cust);
   const zPrev = lastHash(db);
   const icv = (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1);
   const hash = demoHash(`${id}|${t.total}|${zPrev}`);
@@ -275,7 +282,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     status: 'posted',
     note: inp.note,
     ...(inp.orderId ? { orderId: inp.orderId } : {}),
-    zatca: {
+    zatca: taxPaper(db, `${inp.date}T${inp.time}`) ?? {
       status: zatcaAnswer(db, kind),
       uuid: demoUuid(id),
       icv,
@@ -600,7 +607,10 @@ export function postCreditNote(
     lines: { batchId: string; qty: number }[];
     reason: string;
     restock: boolean;
+    /** Number of the invoice in the program that it was issued with, when that was not this one. */
+    of?: string;
     user?: string;
+    time?: string;
   },
 ): CreditNote {
   const inv = db.invoices.find(i => i.id === inp.invoiceId)!;
@@ -642,6 +652,9 @@ export function postCreditNote(
         : []),
     ],
   });
+  // A note goes where its invoice went. An invoice that was refused is taken back as a whole, and nobody has to be told
+  const official = isTaxPaper(inv.zatca) || !!inp.of;
+  if (db.zatca && inv.zatca.status === 'rejected') inv.zatca.status = 'off';
   const cn: CreditNote = {
     id,
     date: inp.date,
@@ -655,13 +668,16 @@ export function postCreditNote(
     reason: inp.reason,
     restock: inp.restock,
     jeId: je.id,
-    zatca: {
-      status: zatcaAnswer(db, inv.kind),
-      uuid: demoUuid(id),
-      icv: (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1),
-      pih: prev,
-      hash: demoHash(id + prev),
-    },
+    ...(inp.of ? { of: inp.of } : {}),
+    zatca: db.zatca
+      ? (official && taxPaper(db, `${inp.date}T${inp.time}`)) || { status: 'off', ...NO_CHAIN }
+      : {
+          status: zatcaAnswer(db, inv.kind),
+          uuid: demoUuid(id),
+          icv: (db.seq['ICV'] = (db.seq['ICV'] ?? 0) + 1),
+          pih: prev,
+          hash: demoHash(id + prev),
+        },
   };
   db.creditNotes.push(cn);
   return cn;

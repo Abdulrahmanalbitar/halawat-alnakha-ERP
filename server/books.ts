@@ -6,7 +6,7 @@ import { NotAllowed, OddEntry, prepare } from '../src/data/entry';
 import { figures, unsound } from '../src/data/health';
 import { applyOp, fromLog, toLog, type Op } from '../src/data/ops';
 import { companyDB } from '../src/data/seed/empty';
-import { mayAct } from '../src/lib/access';
+import { lensFor, mayAct } from '../src/lib/access';
 import { newDay } from '../src/lib/dates';
 import { OWN_ONLY } from '../src/lib/own';
 
@@ -73,6 +73,8 @@ export class Books {
   private shadow = new Shadow({});
   private sound = true;
   private store: Store;
+  /** Called after each entry of a person, before he gets his answer. */
+  onEntry = () => {};
 
   constructor(store: Store) {
     this.store = store;
@@ -115,6 +117,10 @@ export class Books {
   get began() {
     return this.ops[0]?.at.slice(0, 10);
   }
+  /** Tax invoices went out from these books, so they have to stay. */
+  get official() {
+    return [...this.db.invoices, ...this.db.creditNotes].some(d => d.zatca.issued);
+  }
   role(id: string) {
     return this.db.roles.find(r => r.id === id);
   }
@@ -128,34 +134,52 @@ export class Books {
     newDay();
     const at = now(),
       role = this.role(who.role);
-    let touched = false;
+    let r: Reply;
     try {
       if (!mayAct(role, x.t)) throw new NotAllowed();
       if (!isPlain(x.p)) throw new OddEntry(x.t);
       if (elsewhere(x)) return { ok: false, error: 'تُعدّل أسماء المستخدمين وصلاحياتهم من صفحة المستخدمين' };
       if ((x.t === 'companyStart') === this.v > 0)
         return { ok: false, error: this.v ? 'بدأت الشركة العمل من قبل' : 'لم تُفتح دفاتر الشركة بعد' };
-      const op: Op = {
-        t: x.t,
-        at,
-        p: toLog(prepare(this.db, role, x.t, fromLog(x.p ?? {}), at, who.rep)),
-        by: { id: who.id, name: who.name },
-        ip: who.ip,
-      };
-      touched = true;
+      const p = prepare(this.db, role, x.t, fromLog(x.p ?? {}), at, who.rep);
+      r = this.record(x.id, { t: x.t, at, p: toLog(p), by: { id: who.id, name: who.name }, ip: who.ip });
+    } catch (e) {
+      if (e instanceof OddEntry) console.error(`Refused an entry of ${who.id}: ${e.message}`);
+      return { ok: false, error: forPeople(e), ...(e instanceof NotAllowed ? { refused: true } : {}) };
+    }
+    if (r.ok)
+      try {
+        this.onEntry();
+      } catch (e) {
+        console.error(e); // the entry is in the books, so this is not the person's fault
+      }
+    return r;
+  }
+  /**
+   * An entry that the system makes by itself, such as the answer of the tax authority, or in the name of a person after something
+   * that no entry can do. It needs no permission, and one with the same number is recorded once.
+   */
+  own(id: string, t: string, p: object, by: Pick<Caller, 'id' | 'name'>, ip?: string): Reply {
+    const old = this.store.entry(id);
+    if (old) return { ok: true, v: old.seq };
+    newDay();
+    return this.record(id, { t, at: now(), p: toLog(p), by: { id: by.id, name: by.name }, ip });
+  }
+  /** Changes the books, writes the entry down for good and tells every screen: all three, or none. */
+  private record(id: string, op: Op): Reply {
+    try {
       const { ref, message } = applyOp(this.db, op);
       this.db = { ...this.db };
       const wrong = this.sound && unsound(this.db);
       if (wrong) throw new Error(`لم تُسجّل العملية: ${wrong}`);
-      this.store.add({ ...op, id: x.id, ref, message });
+      this.store.add({ ...op, id, ref, message });
       this.ops.push(op);
       this.tell();
       return { ok: true, ref, message, v: this.v };
     } catch (e) {
       // Whatever the entry had changed before it failed goes with it
-      if (touched) this.db = this.build();
-      if (e instanceof OddEntry) console.error(`Refused an entry of ${who.id}: ${e.message}`);
-      return { ok: false, error: forPeople(e), ...(e instanceof NotAllowed ? { refused: true } : {}) };
+      this.db = this.build();
+      return { ok: false, error: forPeople(e) };
     }
   }
 
@@ -188,6 +212,14 @@ export class Books {
       this.shadow = new Shadow(this.db);
       this.again();
     }
+  }
+  /** Whether this sales paper is among the ones that this person gets, with its prices. */
+  seesPaper({ role, rep }: Eyes, id: string) {
+    const { hidden, rules } = lensFor(this.db, this.role(role), rep),
+      invoice = this.db.invoices.find(i => i.id === id),
+      x = invoice ?? this.db.creditNotes.find(n => n.id === id),
+      keep = rules.get(invoice ? 'invoices' : 'creditNotes')?.keep;
+    return !!x && !hidden?.includes('money') && (!keep || keep(x));
   }
   /** Compares every record in full, for the night. Something that no screen was told of is a fault of the program. */
   check() {

@@ -75,6 +75,26 @@ CREATE TABLE IF NOT EXISTS events (
 ) STRICT;
 CREATE TRIGGER IF NOT EXISTS events_same BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'the log is never changed'); END;
 CREATE TRIGGER IF NOT EXISTS events_stay BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'the log is never changed'); END;
+CREATE TABLE IF NOT EXISTS units (
+  serial TEXT PRIMARY KEY, env TEXT NOT NULL, vat TEXT NOT NULL, made TEXT NOT NULL, key TEXT NOT NULL, token TEXT NOT NULL,
+  secret TEXT NOT NULL, ends TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS einvoices (
+  seq INTEGER PRIMARY KEY, doc TEXT NOT NULL, n INTEGER NOT NULL, unit TEXT NOT NULL REFERENCES units(serial),
+  icv INTEGER NOT NULL, uuid TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, hash TEXT NOT NULL, code TEXT NOT NULL, xml BLOB NOT NULL,
+  made TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'waiting', tries INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL DEFAULT 0,
+  answer TEXT, back_code TEXT, back BLOB, UNIQUE (doc, n), UNIQUE (unit, icv)
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS einvoices_same BEFORE UPDATE OF seq, doc, n, unit, icv, uuid, kind, hash, code, xml, made ON einvoices
+  BEGIN SELECT RAISE(ABORT, 'a sealed document is never changed'); END;
+CREATE TRIGGER IF NOT EXISTS einvoices_stay BEFORE DELETE ON einvoices
+  BEGIN SELECT RAISE(ABORT, 'a sealed document is never changed'); END;
+CREATE TABLE IF NOT EXISTS sendings (
+  seq INTEGER PRIMARY KEY, paper INTEGER NOT NULL REFERENCES einvoices(seq), at TEXT NOT NULL, way TEXT NOT NULL,
+  status INTEGER NOT NULL, ms INTEGER NOT NULL, detail TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS sendings_of ON sendings (paper);
+CREATE INDEX IF NOT EXISTS einvoices_open ON einvoices (due) WHERE state = 'waiting';
 `;
 
 type Row = Record<string, string | number | null>;
@@ -166,7 +186,10 @@ export class Store {
   }
   /** For new books, once the old ones are kept in a file of their own. Nothing else can take an entry out. */
   emptyLog() {
-    this.together(() => this.sql.exec(`DROP TABLE ops; DELETE FROM meta WHERE k = 'mark'; ${SCHEMA}`));
+    this.together(() =>
+      this.sql.exec(`
+        DROP TABLE ops; DELETE FROM meta WHERE k = 'mark'; ${SCHEMA}`),
+    );
   }
   /** The first letters of an entry's seal: two logs with the same entry at this place are the same up to here. */
   sealOf(seq: number) {

@@ -7,6 +7,7 @@ import type {
   Customer,
   DB,
   Employee,
+  Invoice,
   Lead,
   LeaveRequest,
   OrderLine,
@@ -22,13 +23,14 @@ import type {
 } from './types';
 import type { Collected, Stop } from './fieldOps';
 import type { CostEntry, Departure, Move, ShipDraft } from './shipOps';
-import { ACC, VAT, freeOf, invoiceTotals, minExpiry, type StockLine, type VoucherInput } from './engine';
+import { ACC, VAT, freeOf, invoiceTotals, isTaxPaper, minExpiry, type StockLine, type VoucherInput } from './engine';
 import { STOP_KEYS } from './geo/places';
 import { itemsOf, type OrderDraft, type QuoteDraft } from './orderOps';
 import type { Now } from './opsKit';
 import { bankAccounts, isBank, isOtherIncome, moneyAccounts } from '../lib/accounts';
 import { WALK_IN } from '../lib/customers';
 import { diffDays, fmtDate, fmtMonth, monthKey } from '../lib/dates';
+import { PLACE, buyerGaps, companyGaps, isNote, oddPiece, oddPrice, saleOf, taxDoc } from '../lib/einvoice/paper';
 import { money } from '../lib/format';
 import { r2, sumBy } from '../lib/num';
 import { orderReady } from '../lib/orders';
@@ -159,11 +161,27 @@ function fits(db: DB, picks: Picked[], c: Customer, day: string) {
   }
 }
 const later = (a: string, b: string) => (a > b ? a : b);
+/** What the tax authority would refuse is refused here, before the goods leave: afterwards the invoice cannot be changed. */
+function taxed(db: DB, c: Customer, items: Pick<OrderLine, 'productId' | 'price'>[], kind?: Invoice['kind']) {
+  if (!db.zatca) return;
+  const odd = items.find(i => oddPrice(i.price)),
+    gaps = buyerGaps(c, kind);
+  must(
+    !odd,
+    `سعر ${db.products.find(p => p.id === odd?.productId)?.name} فيه أكثر من خانتين بعد الفاصلة، والفاتورة الضريبية لا تقبله`,
+  );
+  must(!gaps.length, `${c.name} يحتاج فاتورة ضريبية كاملة. أكمل في بطاقته: ${gaps.join('، ')}`);
+}
 
 // ---------- customers ----------
 function customer(db: DB, c: Partial<Customer>) {
   must(!c.vatNo || isValidVatNo(c.vatNo), 'الرقم الضريبي 15 رقماً، يبدأ بـ 3 وينتهي بـ 3');
+  placed(c);
   maybe(db.reps, c.repId, REP);
+}
+/** The numbers of a national address have a fixed length. */
+function placed(x: Partial<Pick<Customer, 'building' | 'plot' | 'postal'>>) {
+  for (const k of ['building', 'plot', 'postal'] as const) must(!oddPiece(k, x[k]), `${PLACE[k]} ${oddPiece(k, x[k])}`);
 }
 function newCustomer(db: DB, c: Customer) {
   must(!db.customers.some(x => x.id === c.id), TAKEN);
@@ -229,19 +247,51 @@ export const RULES: Record<string, Rule> = {
     const c = known(db.customers, p.customerId, CUSTOMER);
     maybe(db.reps, p.repId, REP);
     sold(db, p.items, 'الفاتورة');
+    taxed(db, c, p.items);
     if (p.payment !== 'credit') return;
     must(p.channel !== 'pos', 'البيع الآجل بفاتورة وليس من نقطة البيع');
     onCredit(db, c, invoiceTotals(p.items.map(i => ({ ...i, batchId: '', discPct: i.discPct ?? 0 }))).total);
   },
-  creditNote(db, p: { invoiceId: string; lines: { batchId: string; qty: number }[] }) {
+  creditNote(db, p: { invoiceId: string; lines: { batchId: string; qty: number }[]; of?: string }) {
     const inv = known(db.invoices, p.invoiceId, 'الفاتورة غير موجودة'),
       left = returnable(db, inv);
     must(inv.status === 'posted' && !inv.opening, 'لا يُسجل مرتجع على هذه الفاتورة');
     must(once(p.lines.map(l => l.batchId)), 'الدفعة مكررة في المرتجع');
     for (const l of p.lines) must(l.qty <= (left.get(l.batchId) ?? 0), 'الكمية المرتجعة أكبر من المتبقي على الفاتورة');
+    if (!db.zatca) return must(!p.of, STALE);
+    const { status } = inv.zatca;
+    must(status !== 'pending' || inv.kind === 'simplified', 'الفاتورة بانتظار اعتماد زاتكا. سجّل المرتجع بعد اعتمادها');
+    if (status === 'rejected') {
+      const back = new Map(p.lines.map(l => [l.batchId, l.qty]));
+      must(
+        [...left].every(([id, qty]) => (back.get(id) ?? 0) === qty),
+        'رفضت زاتكا هذه الفاتورة. صحّحها وأعد إرسالها، أو أرجع كل كراتينها لإلغائها',
+      );
+    }
+    // Issued with the program that the company had before: the note has to name it as the customer knows it
+    const here = isTaxPaper(inv.zatca);
+    must(!p.of || !(here || status === 'rejected'), STALE);
+    must(here || p.of || status === 'rejected', 'اكتب رقم الفاتورة الرسمية التي عند العميل');
+    if (here || p.of) taxed(db, known(db.customers, inv.customerId, CUSTOMER), [], inv.kind);
   },
   zatcaResubmit() {
     must(false, 'لم يبدأ الربط مع زاتكا بعد');
+  },
+  zatcaAgain(db, p: { id: string }) {
+    const d = taxDoc(db, p.id);
+    must(d, 'المستند غير موجود');
+    must(d.zatca.status === 'rejected', STALE);
+    must(!companyGaps(db.company).length, `أكمل بيانات الشركة: ${companyGaps(db.company).join('، ')}`);
+    taxed(db, known(db.customers, d.customerId, CUSTOMER), isNote(d) ? [] : d.lines, saleOf(db, d).kind);
+  },
+  zatcaStart(db) {
+    const gaps = companyGaps(db.company);
+    must(!db.zatca, 'فواتير هذا النظام ضريبية من قبل');
+    must(!gaps.length, `أكمل بيانات الشركة أولاً: ${gaps.join('، ')}`);
+  },
+  zatcaStop(db) {
+    must(db.zatca, STALE);
+    must(db.zatca.stage === 'phase1', 'الربط مع زاتكا لا يُوقف: كل فاتورة بعده يجب أن تصل إليها');
   },
   promoAdd(db, p: Promotion) {
     must(!db.promotions.some(x => x.id === p.id), TAKEN);
@@ -342,6 +392,7 @@ export const RULES: Record<string, Rule> = {
     must(o.status === 'ready' && o.picks?.length, STALE);
     fits(db, o.picks, c, today);
     if (p.channel === 'van') must(o.repId && p.payment === 'cash', 'النقد مع المندوب يحتاج مندوباً على الطلب');
+    taxed(db, c, o.lines);
     if (p.payment === 'credit') onCredit(db, c, invoiceTotals(itemsOf(o)).total);
   },
 
@@ -762,10 +813,19 @@ export const RULES: Record<string, Rule> = {
     known(db.compliance, p.id, DOC);
     must(p.expiryDate > today, 'تاريخ الانتهاء الجديد يجب أن يكون بعد اليوم');
   },
-  companySave(_, p: { company: Partial<Company> }) {
+  companySave(db, p: { company: Partial<Company> }) {
     const { name, vatNo } = p.company;
     must(name === undefined || name.trim(), 'اكتب اسم الشركة');
     must(!vatNo || isValidVatNo(vatNo), 'الرقم الضريبي 15 رقماً، يبدأ بـ 3 وينتهي بـ 3');
+    placed(p.company);
+    if (!db.zatca) return;
+    const gaps = companyGaps({ ...db.company, ...p.company });
+    must(!gaps.length, `الفواتير الضريبية تحتاج: ${gaps.join('، ')}`);
+    // The certificate of the authority is made out to this number
+    must(
+      db.zatca.stage === 'phase1' || (vatNo ?? db.company.vatNo) === db.company.vatNo,
+      'النظام مربوط مع زاتكا بهذا الرقم الضريبي، فلا يتغير',
+    );
   },
   suggestion(db, p: { id: string }) {
     must(known(db.suggestions, p.id, 'الاقتراح غير موجود').status === 'pending', STALE);

@@ -7,6 +7,9 @@ export const parse = (s: string) => {
   const [y, m, d] = s.split('-').map(Number);
   return new Date(y, m - 1, d);
 };
+/** Whether a text is a day of the calendar, written the way the books write it. */
+export const isDay = (x: unknown): x is string =>
+  typeof x === 'string' && /^(19|20)\d\d-\d\d-\d\d$/.test(x) && iso(parse(x)) === x;
 export let TODAY = iso(new Date());
 export let TODAY_DATE = parse(TODAY);
 /** A moment as the books write it, such as 2027-01-14T10:30, on the calendar and the clock of this device. */

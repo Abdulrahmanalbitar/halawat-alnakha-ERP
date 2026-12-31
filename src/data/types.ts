@@ -307,6 +307,13 @@ export interface Customer {
   termsDays: number;
   vatNo?: string;
   crNo?: string;
+  /** The rest of his national address, for a tax invoice in his name: the district and the city stand above. */
+  street?: string;
+  building?: string;
+  plot?: string;
+  postal?: string;
+  /** A company without a tax number. The law gives it a full tax invoice all the same, with its commercial registration on it. */
+  fullInvoice?: boolean;
   phone: string;
   contact: string;
   priceList: 'wholesale' | 'retail' | 'key';
@@ -373,14 +380,22 @@ export interface InvoiceLine {
   promoId?: string;
 }
 export interface ZatcaInfo {
-  /** `off`: issued before the system was connected to ZATCA, so nothing was sent. */
-  status: 'cleared' | 'reported' | 'pending' | 'rejected' | 'off';
+  /**
+   * `off`: a copy for the office, issued before the system was connected to ZATCA, so nothing was sent. `issued`: a tax invoice of
+   * this system from the time in which the company did not have to send them yet.
+   */
+  status: 'cleared' | 'reported' | 'pending' | 'rejected' | 'issued' | 'off';
+  /** What the demo shows of the chain. For a company the server keeps them, together with the sealed file. */
   uuid: string;
   icv: number;
   pih: string;
   hash: string;
   error?: string;
   submittedAt?: string;
+  /** When it was issued, such as 2027-01-14T10:30: a corrected one is issued on another day than the sale. */
+  issued?: string;
+  /** How often it was refused and written again. */
+  again?: number;
 }
 export interface Invoice {
   id: string;
@@ -424,6 +439,8 @@ export interface CreditNote {
   restock: boolean;
   zatca: ZatcaInfo;
   jeId?: string;
+  /** The number of the invoice in the program that the company issued it with before this one. */
+  of?: string;
 }
 
 export type PayMethod = 'cash' | 'mada' | 'transfer' | 'cheque';
@@ -841,6 +858,12 @@ export interface Company {
   crNo: string;
   address: string;
   city: string;
+  /** The rest of the national address, which every tax invoice has to carry. */
+  street?: string;
+  building?: string;
+  plot?: string;
+  district?: string;
+  postal?: string;
   phone: string;
   email: string;
   baseCurrency: 'SAR';
@@ -851,12 +874,23 @@ export interface Company {
   invoiceNote?: string;
 }
 
+/**
+ * How the papers of a sale stand with the tax authority. `phase1`: tax invoices of this system that are not sent, for a company
+ * whose turn to send them has not come. `linked`: every one of them goes to the authority.
+ */
+export interface ZatcaLink {
+  stage: 'phase1' | 'linked';
+  since: string;
+}
+
 export interface DB {
   /** `demo` is the sample company; `company` starts empty and is filled from the owner's own files. */
   mode: 'demo' | 'company';
   /** Who is at this screen. Without a role it is the manager: the books are on his own device. `rep` is his card, when he is a rep. */
   me: { name: string; title: string; avatar: string; role?: string; rep?: string };
   company: Company;
+  /** Without it the papers of a company are copies for the office, and its tax invoices come from another program. */
+  zatca?: ZatcaLink;
   accounts: Account[];
   journal: JournalEntry[];
   products: Product[];

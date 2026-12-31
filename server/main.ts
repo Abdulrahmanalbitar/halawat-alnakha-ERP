@@ -11,6 +11,7 @@ import { Keeper } from './keeper';
 import { openParcel } from './parcel';
 import { Store } from './store';
 import { Updates } from './updates';
+import { Envoy } from './zatca/envoy';
 
 /**
  * The company's server: one program and one folder.
@@ -25,8 +26,8 @@ import { Updates } from './updates';
  * a closed copy goes each night: a folder outside this machine, or an address that takes files with PUT), CODE (for the first
  * set-up, when nobody can read what the server prints) and SITE, the address on the internet when a program in front of this one
  * holds the certificate. Then only that program can reach this one, unless HOST says otherwise. UPDATES is where the newest version
- * is named, when the machine can bring it. OPEN is for a trial on somebody's own computer: it opens the browser, and takes another
- * port when this one is not free.
+ * is named, when the machine can bring it. ZATCA is another address in place of the tax authority's, for tests only. OPEN is for a
+ * trial on somebody's own computer: it opens the browser, and takes another port when this one is not free.
  */
 const folder = dirname(fileURLToPath(import.meta.url)),
   env = process.env,
@@ -71,7 +72,8 @@ if (command === 'password' || command === 'code-off') {
 function start(books: Books) {
   const keeper = new Keeper(data, store, books, env.COPIES && (/^https?:/.test(env.COPIES) ? env.COPIES : resolve(env.COPIES))),
     updates = env.UPDATES ? new Updates(folder, data, env.UPDATES) : undefined,
-    { server, close } = serve(books, door, keeper, {
+    envoy = new Envoy(data, store, books, env.ZATCA),
+    { server, close } = serve(books, door, keeper, envoy, {
       app: resolve(env.APP ?? join(folder, 'app')),
       site: env.SITE,
       near,
@@ -96,11 +98,13 @@ function start(books: Books) {
   const tick = () => {
     void keeper.tick();
     void updates?.look();
+    envoy.work();
   };
   tick();
   const night = setInterval(tick, 5 * 60000);
   const end = async () => {
     clearInterval(night);
+    envoy.close();
     await close();
     if (books.v) books.mark();
     store.close();

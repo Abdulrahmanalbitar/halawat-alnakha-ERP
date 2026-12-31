@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
 import { gzip } from 'node:zlib';
 import { forPeople, type Books, type Caller, type Eyes } from './books';
 import { Refusal, type Door, type From } from './door';
@@ -6,7 +7,11 @@ import type { Keeper } from './keeper';
 import { readSite } from './site';
 import type { Person, Session } from './store';
 import type { Updates } from './updates';
+import type { Env } from './zatca/certificate';
+import type { Envoy } from './zatca/envoy';
+import { zip } from './zip';
 import { can } from '../src/lib/access';
+import { isDay } from '../src/lib/dates';
 import { OWN_ONLY } from '../src/lib/own';
 
 export interface Setting {
@@ -45,7 +50,7 @@ const FORM = 20_000,
 /** A screen that does not read what it is sent is let go, and asks again when it is back. */
 const BEHIND = 8_000_000;
 
-export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
+export function serve(books: Books, door: Door, keeper: Keeper, envoy: Envoy, set: Setting) {
   const site = readSite(set.app),
     own = set.site ? new URL(set.site) : undefined,
     secure = own?.protocol === 'https:',
@@ -119,6 +124,13 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     return String(rep);
   };
 
+  /** The invoice or the note that is asked for, when it is one that this person gets. */
+  const asked = (a: Ask) => {
+    const id = a.url.searchParams.get('id') ?? '';
+    if (!books.seesPaper(eyes(a), id)) throw new Refusal(404, 'المستند غير موجود');
+    return id;
+  };
+
   const routes: Record<string, Route> = {
     'GET /api/session': [
       'open',
@@ -135,6 +147,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         people: a.me?.role === 'admin' ? door.people().filter(p => p.active).length : undefined,
         copyDue: a.me?.role === 'admin' && keeper.due,
         newer: a.me?.role === 'admin' && !!set.updates?.newer,
+        zatca: a.me?.role === 'admin' ? envoy.needs : undefined,
       }),
     ],
     'POST /api/setup': ['open', async a => (letIn(a, await door.setup(a.body, a.from, a.here)), {})],
@@ -167,6 +180,52 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         return sendText(a, `${JSON.stringify(r).slice(0, -1)}${steps === undefined ? '' : `,"steps":[${steps}]`}}`);
       },
       ENTRY,
+    ],
+
+    // ---------- tax invoices ----------
+    /** What the paper of a sale needs from its sealed document: the code, its number in the chain, and what the authority said. */
+    'GET /api/einvoice': ['work', a => envoy.paper(asked(a))],
+    'GET /api/einvoice/file': [
+      'work',
+      a => {
+        const x = envoy.file(asked(a));
+        if (!x) throw new Refusal(404, 'لا يوجد ملف إلكتروني لهذا المستند');
+        sendFile(a, x.name, 'application/xml; charset=utf-8', [x.body]);
+      },
+    ],
+    'GET /api/einvoice/archive': [
+      'work',
+      a => {
+        const [from, to] = ['from', 'to'].map(k => a.url.searchParams.get(k) ?? '');
+        if (!can(books.role(a.me!.role), 'finance')) throw new Refusal(403, 'هذه الصفحة لمن يعمل في الحسابات');
+        if (!isDay(from) || !isDay(to) || from > to) throw new Refusal(400, 'اختر المدة');
+        const n = envoy.countOf(from, to);
+        if (!n) throw new Refusal(404, 'لا توجد ملفات في هذه المدة');
+        if (n > 60_000) throw new Refusal(400, 'الملفات كثيرة. اختر مدة أقصر');
+        door.note('backup', a.me, a.from.ip, `نزّل ${n} من ملفات الفواتير الإلكترونية (${from} إلى ${to})`);
+        sendFile(a, `einvoices-${from}-${to}.zip`, 'application/zip', zip(envoy.archive(from, to)));
+      },
+    ],
+    'GET /api/zatca': ['manager', () => envoy.state()],
+    'POST /api/zatca/link': [
+      'manager',
+      async a => {
+        const env: Env = a.body.trial ? 'simulation' : 'production';
+        await door.confirm(a.me!, a.body.password, a.from);
+        void envoy.link(env, String(a.body.code ?? '').trim(), caller(a), String(a.body.member ?? '').trim());
+        door.note('zatca', a.me, a.from.ip, env === 'production' ? 'طلب شهادة من زاتكا للربط' : 'طلب شهادة من زاتكا للتجربة');
+        return envoy.state();
+      },
+    ],
+    'POST /api/zatca/try': ['manager', () => (void envoy.tryOut(), envoy.state())],
+    'POST /api/zatca/start': [
+      'manager',
+      async a => {
+        await door.confirm(a.me!, a.body.password, a.from);
+        envoy.start(caller(a));
+        door.note('zatca', a.me, a.from.ip, 'بدأ إرسال الفواتير لزاتكا');
+        return envoy.state();
+      },
     ],
 
     // ---------- one's own account ----------
@@ -299,6 +358,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
       a => {
         const r = books.restore(caller(a), a.body);
         if (r.ok) door.note('backup', a.me, a.from.ip, `استرجع نسخة احتياطية فيها ${r.v} عملية`);
+        envoy.work();
         return r;
       },
       BACKUP,
@@ -308,6 +368,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
       'manager',
       async a => {
         await door.confirm(a.me!, a.body.password, a.from);
+        if (books.official) throw new Refusal(409, 'صدرت من هذه الدفاتر فواتير ضريبية رسمية، فلا تُستبدل بدفاتر جديدة');
         const file = keeper.putAside();
         door.note('backup', a.me, a.from.ip, `بدأ دفاتر جديدة، والقديمة محفوظة في ${file}`);
         return { file };
@@ -358,6 +419,12 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     gzip(text, { level: 5 }, (e, packed) =>
       e ? res.writeHead(status, head).end(text) : res.writeHead(status, { ...head, 'Content-Encoding': 'gzip' }).end(packed),
     );
+  }
+
+  /** A file to be saved, piece by piece as fast as the other side takes it. */
+  function sendFile({ res }: Pick<Ask, 'res'>, name: string, type: string, parts: Iterable<Buffer>) {
+    res.writeHead(200, { 'Content-Type': type, 'Content-Disposition': `attachment; filename="${name}"` });
+    Readable.from(parts).pipe(res);
   }
 
   /** A request that changes something comes from our own page, and says so. */

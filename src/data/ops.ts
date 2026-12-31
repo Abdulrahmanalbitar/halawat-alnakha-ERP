@@ -20,6 +20,7 @@ import { ORDER_OPS } from './orderOps';
 import { SALES_OPS } from './salesOps';
 import { SHIP_OPS } from './shipOps';
 import { COMPANY_OPS } from './companyOps';
+import { TAX_OPS } from './taxOps';
 import { ADMIN_OPS } from './adminOps';
 import { TODAY, addDays, fmtMonth } from '../lib/dates';
 import { r2, sumBy, pad } from '../lib/num';
@@ -144,7 +145,7 @@ function run(db: DB, op: Op): OpResult {
       audit(db, 'تحصيل شيك', 'شيك', p.id, 'إيداع في البنك', op.at);
       return { message: 'تم تحصيل الشيك' };
     case 'creditNote': {
-      const cn = postCreditNote(db, { ...p, user: db.me.name });
+      const cn = postCreditNote(db, { ...p, user: db.me.name, time });
       audit(db, 'إشعار دائن', 'مرتجع', cn.id, p.reason, op.at);
       return { ref: cn.id, message: `تم إصدار الإشعار الدائن ${cn.id}` };
     }
@@ -462,7 +463,13 @@ function run(db: DB, op: Op): OpResult {
     }
     default: {
       const more =
-        SALES_OPS[op.t] ?? FIELD_OPS[op.t] ?? ORDER_OPS[op.t] ?? ADMIN_OPS[op.t] ?? SHIP_OPS[op.t] ?? COMPANY_OPS[op.t];
+        SALES_OPS[op.t] ??
+        FIELD_OPS[op.t] ??
+        ORDER_OPS[op.t] ??
+        TAX_OPS[op.t] ??
+        ADMIN_OPS[op.t] ??
+        SHIP_OPS[op.t] ??
+        COMPANY_OPS[op.t];
       if (!more) throw new Error(`عملية غير معروفة ${op.t}`);
       const r = more(db, p, { today, time });
       if (r.log) audit(db, ...r.log, op.at);

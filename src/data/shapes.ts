@@ -39,7 +39,7 @@ import type { OrderDraft, QuoteDraft } from './orderOps';
 import type { CostEntry, Departure, Move, ShipDraft } from './shipOps';
 import { MODULE_LABEL, PERM_LABEL } from './labels';
 import { CUSTOMER_STATUS, CUSTOMER_TYPES, PRICE_LIST } from '../lib/customers';
-import { iso, parse } from '../lib/dates';
+import { isDay } from '../lib/dates';
 import type { CommissionLine } from '../lib/plan';
 import { CREDIT_PAPERS, GRADE, HEAT, SHELF, STAGE, VISIT_GOAL, VISIT_KIND } from '../lib/plan';
 import { LOOKS } from '../lib/products';
@@ -74,7 +74,6 @@ const note = text(2000);
 /** The code of a record, and the same where there may be none. */
 const code = word(60),
   maybe = text(60);
-const isDay = (x: unknown) => typeof x === 'string' && /^(19|20)\d\d-\d\d-\d\d$/.test(x) && iso(parse(x)) === x;
 const isTime = (x: unknown) => typeof x === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x);
 const day = is<string>(isDay),
   maybeDay = is<string>(x => x === '' || isDay(x)),
@@ -187,6 +186,11 @@ const PRODUCT: Shape<Product> = {
     termsDays: number(0, 3650),
     vatNo: opt(maybe),
     crNo: opt(maybe),
+    street: opt(text()),
+    building: opt(text(10)),
+    plot: opt(text(10)),
+    postal: opt(text(10)),
+    fullInvoice: opt(yes),
     phone: text(),
     contact: text(),
     priceList: keyOf(PRICE_LIST),
@@ -296,6 +300,11 @@ const PRODUCT: Shape<Product> = {
     crNo: maybe,
     address: text(500),
     city: text(),
+    street: opt(text()),
+    building: opt(text(10)),
+    plot: opt(text(10)),
+    district: opt(text()),
+    postal: opt(text(10)),
     phone: text(),
     email: text(),
     baseCurrency: of('SAR'),
@@ -557,12 +566,14 @@ export const SHAPES: Record<string, Check> = {
     lines: { batchId: string; qty: number }[];
     reason: string;
     restock: boolean;
+    of?: string;
   }>({
     date: day,
     invoiceId: code,
     lines: list(thing<{ batchId: string; qty: number }>({ batchId: code, qty: cartons }), 1000, 1),
     reason: word(1000),
     restock: yes,
+    of: opt(maybe),
   }),
   quoteSave: thing<{ quote: QuoteDraft; send: boolean }>({
     quote: thing<QuoteDraft>({
@@ -607,6 +618,10 @@ export const SHAPES: Record<string, Check> = {
     channel: of('warehouse', 'van'),
   }),
   zatcaResubmit: id,
+  zatcaAgain: id,
+  // Sending them begins at the server, once the authority has given it a certificate. This is the way without that
+  zatcaStart: thing<{ stage: string }>({ stage: of('phase1') }),
+  zatcaStop: thing({}),
   promoAdd: thing({
     ...PROMOTION,
     productIds: list(code, 2000, 1),
