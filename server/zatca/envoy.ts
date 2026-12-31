@@ -94,6 +94,7 @@ export class Envoy {
   /** What the manager is waiting for, how far it has come, and why the last one failed. */
   private step?: { what: string; done: number; of: number };
   private failed = '';
+  private asked?: Env;
   private tried?: { at: string; list: Tried[] };
   /** Why nothing gets through, when that is not the line. */
   private shut = '';
@@ -107,6 +108,9 @@ export class Envoy {
   private store: Store;
   private books: Books;
   private gate: Gate;
+  /** Called when the manager has something to do now, or has done it. */
+  onNeeds?: () => void;
+  private told?: 'link' | 'soon';
 
   constructor(data: string, store: Store, books: Books, gate?: string) {
     this.vault = new Vault(join(data, 'zatca.key'));
@@ -152,7 +156,8 @@ export class Envoy {
 
   // ---------- the link ----------
   /** One thing at a time that takes a while: the screen of the manager looks on. */
-  private long(what: string, of: number, work: () => Promise<void>) {
+  private long(env: Env, what: string, of: number, work: () => Promise<void>) {
+    this.asked = env;
     this.failed = '';
     this.step = { what, done: 0, of };
     return work()
@@ -161,6 +166,7 @@ export class Envoy {
       })
       .finally(() => {
         this.step = undefined;
+        this.look();
       });
   }
   private done(what: string) {
@@ -181,7 +187,7 @@ export class Envoy {
     if (!/^\d{6}$/.test(code)) throw new Refusal(400, 'الرمز 6 أرقام من بوابة فاتورة');
     if (group && !/^3\d{9}$/.test(member))
       throw new Refusal(400, 'رقمكم الضريبي لمجموعة. اكتب الرقم المميز لشركتكم فيها، 10 أرقام');
-    return this.long('طلب الشهادة', SAMPLES + 2, async () => {
+    return this.long(env, 'طلب الشهادة', SAMPLES + 2, async () => {
       await this.ask(env, code, group ? member : 'المركز الرئيسي');
       if (env === 'simulation') await this.copies();
       // Already at work: the new unit takes over at once
@@ -246,7 +252,7 @@ export class Envoy {
   tryOut() {
     this.ready();
     if (!this.unit('simulation')) throw new Refusal(409, 'اربط التجربة أولاً برمز من بوابة المحاكاة');
-    return this.long('تجربة نسخ من آخر الفواتير', 0, () => this.copies());
+    return this.long('simulation', 'تجربة نسخ من آخر الفواتير', 0, () => this.copies());
   }
   private async copies() {
     const { db } = this.books,
@@ -389,6 +395,7 @@ export class Envoy {
   }
   /** Sets the clock for what is still waiting. */
   private rest() {
+    this.look();
     clearTimeout(this.timer);
     const due = this.store.one<{ due: number | null }>("SELECT min(due) AS due FROM einvoices WHERE state = 'waiting'")?.due;
     if (this.closed || !this.linked || typeof due !== 'number') return;
@@ -506,6 +513,8 @@ export class Envoy {
       tried: this.tried,
       step: this.step,
       failed: this.failed || undefined,
+      // Whether the step or the failure belongs to the trial or to the real link
+      asked: this.asked,
       waiting: count('pending'),
       cleared: count('cleared'),
       reported: count('reported'),
@@ -520,6 +529,12 @@ export class Envoy {
     if (this.behind) return 'رجعت دفاتر أقدم من آخر فاتورة أُرسلت لزاتكا. اربط هذا السيرفر من جديد';
     if (!this.unit('production')) return 'لا توجد على هذا السيرفر شهادة صالحة من زاتكا. اربطه من جديد';
     return this.shut || (this.silent > 3 ? 'زاتكا لا تجيب الآن. الفواتير محفوظة، وتُرسل وحدها عندما يعود الاتصال' : undefined);
+  }
+  private look() {
+    const now = this.closed ? this.told : this.needs;
+    if (now === this.told) return;
+    this.told = now;
+    this.onNeeds?.();
   }
   /** Whether the manager has something to do: nothing gets through, or the certificate ends soon. */
   get needs() {

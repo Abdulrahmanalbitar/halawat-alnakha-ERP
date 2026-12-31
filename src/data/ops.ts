@@ -24,6 +24,7 @@ import { TAX_OPS } from './taxOps';
 import { ADMIN_OPS } from './adminOps';
 import { TODAY, addDays, fmtMonth } from '../lib/dates';
 import { r2, sumBy, pad } from '../lib/num';
+import { voided } from '../lib/einvoice/paper';
 import { bestOrder, type GeoPt } from '../lib/route';
 
 /** One thing the user did. The log of these is all the app stores; everything else is rebuilt from it. */
@@ -147,7 +148,10 @@ function run(db: DB, op: Op): OpResult {
     case 'creditNote': {
       const cn = postCreditNote(db, { ...p, user: db.me.name, time });
       audit(db, 'إشعار دائن', 'مرتجع', cn.id, p.reason, op.at);
-      return { ref: cn.id, message: `تم إصدار الإشعار الدائن ${cn.id}` };
+      return {
+        ref: cn.id,
+        message: voided(db, cn) ? `أُلغيت الفاتورة ${cn.invoiceId}` : `تم إصدار الإشعار الدائن ${cn.id}`,
+      };
     }
     case 'dispose': {
       const v = disposeBatch(db, p.batchId, p.qty, p.reason, p.date ?? today);

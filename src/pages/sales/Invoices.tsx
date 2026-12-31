@@ -12,7 +12,7 @@ import { TODAY, addDays, fmtDateShort } from '../../lib/dates';
 import { isNote, issuesTax, sendsPapers, unanswered, waitingDocs, type TaxDoc } from '../../lib/einvoice/paper';
 import { compact, money, num, pct } from '../../lib/format';
 import { sumBy } from '../../lib/num';
-import { CHANNEL, PAYMENT, ZATCA, zatcaOf } from './shared';
+import { CHANNEL, PAYMENT, zatcaOf } from './shared';
 import { InvoiceEditor } from './InvoiceEditor';
 
 export default function Invoices() {
@@ -50,6 +50,7 @@ export default function Invoices() {
   );
   // Old balances are owed money, not sales of this period
   const sales = base.filter(i => !i.opening),
+    sent = sales.filter(i => i.zatca.status !== 'off'),
     net = sumBy(sales, i => i.net),
     cost = sumBy(sales, i => i.cost),
     owed = (list: Invoice[]) => sumBy(list, i => Math.max(0, out.get(i.id) ?? 0));
@@ -171,7 +172,7 @@ export default function Invoices() {
         <Stat op="cost" label="هامش الربح" value={pct(net ? 1 - cost / net : 0)} />
         <Stat label="غير محصّل" value={compact(owed(base))} unit="ر.س" />
         {linked ? (
-          <Stat label="قبول زاتكا" value={pct(1 - sales.filter(i => issues.includes(i)).length / Math.max(1, sales.length), 1)} />
+          <Stat label="قبول زاتكا" value={pct(1 - sent.filter(i => issues.includes(i)).length / Math.max(1, sent.length), 1)} />
         ) : (
           <Stat label="متأخر السداد" value={compact(owed(base.filter(i => payState(db, i) === 'overdue')))} unit="ر.س" />
         )}
@@ -186,8 +187,8 @@ export default function Invoices() {
         <div className="mb-4 space-y-2 rounded-2xl border border-bad/20 bg-bad-bg/60 p-3">
           {fix.map(i => (
             <div key={i.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-white px-3 py-2 text-sm">
-              <Badge tone={ZATCA[i.zatca.status].tone} dot>
-                {ZATCA[i.zatca.status].label}
+              <Badge tone={zatcaOf(i).tone} dot>
+                {zatcaOf(i).label}
               </Badge>
               <button
                 className="num font-semibold hover:underline"

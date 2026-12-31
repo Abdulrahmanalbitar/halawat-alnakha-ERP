@@ -46,7 +46,8 @@ const FORM = 20_000,
   /** Years of entries. */
   BACKUP = 400_000_000,
   BEAT = 25_000,
-  AGAIN = 'event: again\ndata: {}\n\n';
+  AGAIN = 'event: again\ndata: {}\n\n',
+  LOOK = 'event: session\ndata: {}\n\n';
 /** A screen that does not read what it is sent is let go, and asks again when it is back. */
 const BEHIND = 8_000_000;
 
@@ -56,11 +57,17 @@ export function serve(books: Books, door: Door, keeper: Keeper, envoy: Envoy, se
     secure = own?.protocol === 'https:',
     COOKIE = secure ? '__Host-hn' : 'hn',
     DEVICE = secure ? '__Host-hn-device' : 'hn-device',
-    /** The open lines of each person. Called, a line tells its screen to fetch everything again, and ends. */
-    lines = new Map<string, Set<() => void>>();
+    /**
+     * The open lines of each person. `again` tells the screen to fetch everything anew, and ends the line. `look` only sends it to
+     * the session, where the manager's hints are.
+     */
+    lines = new Map<string, Set<{ again: () => void; look: () => void }>>();
 
   door.onChange = person => {
-    for (const again of lines.get(person) ?? []) again();
+    for (const line of lines.get(person) ?? []) line.again();
+  };
+  envoy.onNeeds = () => {
+    for (const p of door.people()) if (p.role === 'admin') for (const line of lines.get(p.id) ?? []) line.look();
   };
 
   const cookies = (req: IncomingMessage) =>
@@ -401,12 +408,13 @@ export function serve(books: Books, door: Door, keeper: Keeper, envoy: Envoy, se
     const stop = books.watch(eyes(a), show),
       // An open line does not keep a session alive, and does not outlive it
       beat = setInterval(() => (door.still(a.session!) ? write('event: beat\ndata: {}\n\n') : again()), BEAT),
-      mine = lines.get(id) ?? new Set();
-    lines.set(id, mine.add(again));
+      mine = lines.get(id) ?? new Set(),
+      line = { again, look: () => write(LOOK) };
+    lines.set(id, mine.add(line));
     res.on('close', () => {
       stop();
       clearInterval(beat);
-      mine.delete(again);
+      mine.delete(line);
     });
   }
 
@@ -550,7 +558,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, envoy: Envoy, se
     close: () =>
       new Promise<void>(done => {
         server.close(() => done());
-        for (const list of lines.values()) for (const again of list) again();
+        for (const list of lines.values()) for (const line of list) line.again();
         server.closeIdleConnections();
         setTimeout(() => server.closeAllConnections(), 2000).unref();
       }),

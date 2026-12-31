@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -529,10 +530,10 @@ function useEscape(open: boolean, onClose: () => void) {
   }, [open]);
 }
 /** Tells a screen reader that a window opened, and its name. */
-const dialog = (title: ReactNode) => ({
+const dialog = (title: ReactNode, id: string) => ({
   role: 'dialog',
   'aria-modal': true,
-  'aria-label': typeof title === 'string' ? title : undefined,
+  'aria-labelledby': title ? id : undefined,
 });
 
 export function Modal({
@@ -552,20 +553,23 @@ export function Modal({
   footer?: ReactNode;
   width?: number;
 }) {
+  const name = useId();
   useEscape(open, onClose);
   if (!open) return null;
   return createPortal(
     <div className="overlay fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="no-print absolute inset-0 bg-plum-900/30 backdrop-blur-[3px]" onClick={onClose} />
       <div
-        {...dialog(title)}
+        {...dialog(title, name)}
         className="overlay-panel relative flex max-h-full w-full flex-col overflow-hidden rounded-2xl bg-white shadow-pop animate-fadeUp"
         style={{ maxWidth: width }}
       >
         {title && (
           <div className="no-print flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
             <div>
-              <div className="text-base font-semibold">{title}</div>
+              <div id={name} className="text-base font-semibold">
+                {title}
+              </div>
               {sub && <div className="mt-0.5 text-xs text-ink-3">{sub}</div>}
             </div>
             <IconButton label="إغلاق" onClick={onClose}>
@@ -602,19 +606,22 @@ export function Drawer({
   width?: number;
   footer?: ReactNode;
 }) {
+  const name = useId();
   useEscape(open, onClose);
   if (!open) return null;
   return createPortal(
     <div className="overlay fixed inset-0 z-40">
       <div className="no-print absolute inset-0 bg-plum-900/20" onClick={onClose} />
       <div
-        {...dialog(title)}
+        {...dialog(title, name)}
         className="overlay-panel absolute inset-y-0 end-0 flex w-full flex-col bg-white shadow-pop animate-fadeUp"
         style={{ maxWidth: width }}
       >
         <div className="no-print flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0">
-            <div className="text-base font-semibold truncate">{title}</div>
+            <div id={name} className="text-base font-semibold truncate">
+              {title}
+            </div>
             {sub && <div className="mt-0.5 text-xs text-ink-3">{sub}</div>}
           </div>
           <IconButton label="إغلاق" onClick={onClose}>

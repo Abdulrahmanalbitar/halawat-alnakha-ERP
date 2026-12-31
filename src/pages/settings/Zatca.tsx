@@ -21,11 +21,12 @@ import {
 import { arCustomers } from '../../lib/ar';
 import { WALK_IN } from '../../lib/customers';
 import { TODAY, daysFromToday, fmtDate } from '../../lib/dates';
-import { buyerGaps, companyGaps, taxDoc, isNote } from '../../lib/einvoice/paper';
+import { buyerGaps, companyGaps, taxDoc, isNote, unanswered } from '../../lib/einvoice/paper';
 import { num } from '../../lib/format';
 import { customerMap } from '../../lib/selectors';
 import { kindFor } from '../../lib/zatca';
 import { Password, Wrong } from '../door/parts';
+import { zatcaOf } from '../sales/shared';
 import { CompanyForm } from './CompanyCard';
 import { tell, useAsk } from './useAsk';
 
@@ -46,6 +47,8 @@ export interface LinkState {
   tried?: { at: string; list: Tried[] };
   step?: { what: string; done: number; of: number };
   failed?: string;
+  /** To which of the two links the step or the failure belongs. */
+  asked?: 'simulation' | 'production';
   waiting: number;
   cleared: number;
   reported: number;
@@ -129,7 +132,10 @@ function Played() {
 function Working({ state, since, children }: { state: LinkState; since?: string; children?: ReactNode }) {
   const db = useDB(),
     cm = customerMap(db),
-    open = [...db.invoices, ...db.creditNotes].filter(d => d.zatca.status === 'rejected' || d.zatca.status === 'pending'),
+    // One that has just been written gets its answer within seconds, so it is no matter for anybody yet
+    open = [...db.invoices, ...db.creditNotes].filter(
+      d => d.zatca.status === 'rejected' || (d.zatca.status === 'pending' && (db.mode === 'demo' || unanswered(d.zatca))),
+    ),
     refused = open.filter(d => d.zatca.status === 'rejected'),
     { link, last } = state;
   return (
@@ -179,8 +185,8 @@ function Working({ state, since, children }: { state: LinkState; since?: string;
                     {d.id}
                   </PageLink>
                   <span>{cm.get(d.customerId)?.name}</span>
-                  <Badge tone={d.zatca.status === 'rejected' ? 'bad' : 'gold'} dot>
-                    {d.zatca.status === 'rejected' ? 'مرفوضة' : 'بانتظار الإرسال'}
+                  <Badge tone={zatcaOf(d).tone} dot>
+                    {zatcaOf(d).label}
                   </Badge>
                   {d.zatca.error && <span className="line-clamp-2 w-full text-xs leading-5 text-ink-3">{d.zatca.error}</span>}
                 </div>
@@ -291,12 +297,15 @@ function Link({ state, again }: { state: LinkState; again: () => Promise<void> }
         )}
       </>
     ),
-    running = state.step && <Running step={state.step} />,
-    failed = state.failed && !state.step && (
-      <div className="mt-3 whitespace-pre-line">
-        <Wrong>{state.failed}</Wrong>
-      </div>
-    );
+    /** What the manager is waiting for, or why it came to nothing, at the step that he pressed. */
+    news = (env: LinkState['asked']) =>
+      state.asked !== env ? null : state.step ? (
+        <Running step={state.step} />
+      ) : state.failed ? (
+        <div className="mt-3 whitespace-pre-line">
+          <Wrong>{state.failed}</Wrong>
+        </div>
+      ) : null;
   if (zatca?.stage === 'linked')
     return (
       <>
@@ -316,8 +325,7 @@ function Link({ state, again }: { state: LinkState; again: () => Promise<void> }
             >
               اربط من جديد
             </Button>
-            {running}
-            {failed}
+            {news('production')}
           </div>
         </Working>
         {dialogs}
@@ -401,6 +409,7 @@ function Link({ state, again }: { state: LinkState; again: () => Promise<void> }
               </Button>
             )}
           </div>
+          {news('simulation')}
           {state.tried && <Results at={state.tried.at} list={tried} />}
         </StepCard>
         <StepCard
@@ -426,6 +435,7 @@ function Link({ state, again }: { state: LinkState; again: () => Promise<void> }
               أدخل رمز الربط
             </Button>
           )}
+          {news('production')}
         </StepCard>
         <StepCard
           n={5}
@@ -444,8 +454,6 @@ function Link({ state, again }: { state: LinkState; again: () => Promise<void> }
             ابدأ الإرسال
           </Button>
         </StepCard>
-        {running}
-        {failed}
       </div>
       <div className="space-y-4">
         <Card>
@@ -495,7 +503,7 @@ function Link({ state, again }: { state: LinkState; again: () => Promise<void> }
 }
 
 const Running = ({ step }: { step: NonNullable<LinkState['step']> }) => (
-  <Card className="mt-3">
+  <div className="mt-3 rounded-xl border border-line p-3.5">
     <div role="status" className="mb-2 flex items-center justify-between text-sm">
       <span className="font-medium">{step.what}...</span>
       <span className="text-xs text-ink-3">
@@ -504,7 +512,7 @@ const Running = ({ step }: { step: NonNullable<LinkState['step']> }) => (
     </div>
     <Progress value={step.of ? step.done / step.of : 0} />
     <p className="mt-2 text-2xs text-ink-3">ردّ زاتكا يأخذ أحياناً نصف دقيقة لكل خطوة</p>
-  </Card>
+  </div>
 );
 
 /** What the authority said about the copies of the last papers. */
@@ -528,7 +536,15 @@ function Results({ at, list }: { at: string; list: Tried[] }) {
             <div key={t.id} className="px-3 py-2 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="num font-semibold">{t.id}</span>
-                {d && <span className="text-xs text-ink-3">{cm.get(d.customerId)?.name}</span>}
+                {d && (
+                  <PageLink
+                    to={`/customers/${d.customerId}${t.state === 'missing' ? '?edit=1' : ''}`}
+                    className="text-xs"
+                    look="text-ink-2 underline decoration-line-2 underline-offset-2 hover:text-ink"
+                  >
+                    {cm.get(d.customerId)?.name}
+                  </PageLink>
+                )}
                 <Badge className="ms-auto" tone={SAID[t.state].tone}>
                   {SAID[t.state].label}
                 </Badge>

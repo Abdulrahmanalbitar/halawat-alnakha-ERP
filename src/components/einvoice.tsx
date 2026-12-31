@@ -1,14 +1,24 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { CircleAlert, Clock, FileCode2, Pencil, Printer, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { Customer, Invoice } from '../data/types';
 import { SERVER, ask } from '../data/remote';
 import { useAct, useDB, useMay } from '../data/store';
 import { Badge, Button, Card, CardHeader, KV, Modal, cn } from './ui';
 import { QR } from './common';
+import { CustomerForm } from '../pages/customers/CustomerForm';
 import { INTERNAL } from '../pages/sales/shared';
 import { fmtDate } from '../lib/dates';
-import { buyerGaps, customerPlace, heldBack, isNote, issuedAt, saleOf, taxGaps, type TaxDoc } from '../lib/einvoice/paper';
+import {
+  buyerGaps,
+  customerPlace,
+  heldBack,
+  isNote,
+  issuedAt,
+  saleOf,
+  taxGaps,
+  voided,
+  type TaxDoc,
+} from '../lib/einvoice/paper';
 import { printPage } from '../lib/export';
 import { num } from '../lib/format';
 import { zatcaQr } from '../lib/zatca';
@@ -72,7 +82,7 @@ function useCode(d: TaxDoc): { code?: string; held?: string } {
     return () => clearInterval(t);
   }, [held, status]);
   if (status === 'off') return {};
-  if (held) return { held: status === 'rejected' ? 'مرفوضة من زاتكا' : 'بانتظار اعتماد زاتكا' };
+  if (held) return { held: status !== 'rejected' ? 'بانتظار اعتماد زاتكا' : isNote(d) ? 'مرفوض من زاتكا' : 'مرفوضة من زاتكا' };
   // A paper that is not sent has the five values that anyone can write. The seal of the others comes from the server
   const code =
     status === 'issued' || db.mode === 'demo' ? zatcaQr(name, vatNo, `${issuedAt(d)}:00`, d.total, d.vat) : sealed?.code;
@@ -108,14 +118,16 @@ export function PaperState({ d }: { d: TaxDoc }) {
   const db = useDB(),
     { held } = useCode(d),
     { status, error } = d.zatca,
-    what = isNote(d) ? 'الإشعار' : 'الفاتورة';
+    note = isNote(d),
+    // Goods that leave from the warehouse have a paper of their own
+    slip = !note && d.channel !== 'pos';
   if (status === 'rejected')
     return (
       <div role="alert" className="no-print mb-3 flex items-start gap-3 rounded-2xl bg-bad-bg p-4 text-sm leading-6 text-bad">
         <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" />
         <div className="min-w-0">
-          <b>رفضت زاتكا {isNote(d) ? 'هذا الإشعار' : 'هذه الفاتورة'}</b>
-          {held && '، فلا يستلمها العميل قبل تصحيحها'}
+          <b>رفضت زاتكا {note ? 'هذا الإشعار' : 'هذه الفاتورة'}</b>
+          {held && (note ? '، فلا يستلمه العميل قبل تصحيحه' : '، فلا يستلمها العميل قبل تصحيحها')}
           <div className="mt-1 whitespace-pre-line break-words text-xs leading-5">{error}</div>
         </div>
       </div>
@@ -127,31 +139,41 @@ export function PaperState({ d }: { d: TaxDoc }) {
       className="no-print mb-3 flex items-center gap-3 rounded-2xl bg-gold-50 px-4 py-3 text-sm leading-6 text-gold-700"
     >
       <Clock className="h-5 w-5 shrink-0 animate-pulse" />
-      <span>{what} في الطريق إلى زاتكا. تُطبع بعد اعتمادها، وعادة خلال ثوانٍ. سند التسليم جاهز من الآن.</span>
+      <span>
+        {note
+          ? 'الإشعار في الطريق إلى زاتكا. يُطبع بعد اعتماده، وعادة خلال ثوانٍ.'
+          : 'الفاتورة في الطريق إلى زاتكا. تُطبع بعد اعتمادها، وعادة خلال ثوانٍ.'}
+        {slip && ' سند التسليم جاهز من الآن.'}
+      </span>
     </div>
   ) : saleOf(db, d).kind === 'standard' ? (
     <div className="no-print mb-3 flex items-start gap-3 rounded-2xl bg-gold-50 px-4 py-3 text-sm leading-6 text-gold-700">
       <Clock className="mt-0.5 h-5 w-5 shrink-0" />
       <span>
-        لا يوجد رد من زاتكا حتى الآن. يمكنك طباعتها وتسليم البضاعة، وتُرسل {what} وحدها عند عودة الاتصال. بعدها سلّم العميل النسخة
-        المعتمدة.
+        لا يوجد رد من زاتكا حتى الآن.{' '}
+        {note
+          ? 'يمكنك طباعة الإشعار، ويُرسل وحده عند عودة الاتصال.'
+          : 'يمكنك طباعة الفاتورة وتسليم البضاعة، وتُرسل وحدها عند عودة الاتصال.'}{' '}
+        بعدها سلّم العميل النسخة المعتمدة.
       </span>
     </div>
   ) : null;
 }
 /** On the paper of a full invoice that went out before the authority could answer. */
-export const Unapproved = ({ d, kind }: { d: TaxDoc; kind: Invoice['kind'] }) =>
-  SERVER && d.zatca.status === 'pending' && kind === 'standard' ? (
+export function Unapproved({ d, kind }: { d: TaxDoc; kind: Invoice['kind'] }) {
+  const { held } = useCode(d);
+  return SERVER && !held && d.zatca.status === 'pending' && kind === 'standard' ? (
     <div className="mt-4 rounded-lg bg-canvas px-3 py-2 text-2xs leading-5 text-ink-2">
-      صدرت أثناء انقطاع الاتصال مع زاتكا، وتصلكم النسخة المعتمدة بعد عودته.
+      {isNote(d) ? 'صدر' : 'صدرت'} أثناء انقطاع الاتصال مع زاتكا، وتصلكم النسخة المعتمدة بعد عودته.
     </div>
   ) : null;
+}
 
-/** Before a sale: a business whose card cannot carry a full tax invoice yet. */
-export function CardGaps({ c, className }: { c?: Customer; className?: string }) {
-  const gaps = taxGaps(useDB(), c),
+/** Before a sale, or a return on one of that kind: a business whose card cannot carry the full tax paper yet. */
+export function CardGaps({ c, on, className }: { c?: Customer; on?: Invoice['kind']; className?: string }) {
+  const gaps = taxGaps(useDB(), c, on),
     may = useMay(),
-    nav = useNavigate();
+    [edit, setEdit] = useState(false);
   if (!c || !gaps.length) return null;
   return (
     <div
@@ -163,23 +185,26 @@ export function CardGaps({ c, className }: { c?: Customer; className?: string })
     >
       <CircleAlert className="h-4 w-4 shrink-0" />
       <span className="min-w-0 flex-1 basis-48">
-        {c.name} يحتاج فاتورة ضريبية كاملة، وينقص بطاقته: {gaps.join('، ')}
+        {on ? `الإشعار الضريبي يحتاج بيانات ناقصة في بطاقة ${c.name}` : `${c.name} يحتاج فاتورة ضريبية كاملة، وينقص بطاقته`}:{' '}
+        {gaps.join('، ')}
       </span>
       {may('customerSave') && (
-        <button className="font-semibold underline underline-offset-2" onClick={() => nav(`/customers/${c.id}?edit=1`)}>
+        <button type="button" className="font-semibold underline underline-offset-2" onClick={() => setEdit(true)}>
           أكمل بطاقته
         </button>
       )}
+      {edit && <CustomerForm customer={c} onClose={() => setEdit(false)} />}
     </div>
   );
 }
 
-const STATE: Record<string, string> = {
-  issued: 'ضريبية، بدون ربط',
-  cleared: 'اعتمدتها زاتكا',
-  reported: 'أُبلغت لزاتكا',
-  rejected: 'رفضتها زاتكا',
-  pending: 'في الطريق إلى زاتكا',
+/** What became of an invoice, and of a note. */
+const STATE: Record<string, [string, string]> = {
+  issued: ['ضريبية، بدون ربط', 'ضريبي، بدون ربط'],
+  cleared: ['اعتمدتها زاتكا', 'اعتمدته زاتكا'],
+  reported: ['أُبلغت لزاتكا', 'أُبلغ لزاتكا'],
+  rejected: ['رفضتها زاتكا', 'رفضته زاتكا'],
+  pending: ['في الطريق إلى زاتكا', 'في الطريق إلى زاتكا'],
 };
 /** What the authority knows about this document. */
 export function EInvoiceCard({ d }: { d: TaxDoc }) {
@@ -191,22 +216,21 @@ export function EInvoiceCard({ d }: { d: TaxDoc }) {
     demo = db.mode === 'demo',
     note = isNote(d),
     what = note ? 'الإشعار' : 'الفاتورة',
+    title = note ? 'الإشعار الإلكتروني' : 'الفاتورة الإلكترونية',
     warnings = sealed?.remarks?.filter(r => r.kind === 'warning') ?? [],
     { uuid, hash, icv } = demo ? zatca : { uuid: '', hash: '', icv: 0, ...sealed };
   if (status === 'off')
     return (
       <Card>
-        <CardHeader
-          icon={<ShieldCheck className="h-4 w-4" />}
-          title="الفاتورة الإلكترونية"
-          sub={error ? 'أُلغيت بعد الرفض' : 'نسخة داخلية'}
-        />
+        <CardHeader icon={<ShieldCheck className="h-4 w-4" />} title={title} sub={error ? 'أُلغيت بعد الرفض' : 'نسخة داخلية'} />
         <div className="text-xs leading-6 text-ink-3">
           {error
             ? 'رفضتها زاتكا ثم أُلغيت بمرتجع كامل، فلا تدخل في الإقرار ولم تُسلّم للعميل.'
-            : note
-              ? 'مرتجع للاستخدام الداخلي. الإشعار الرسمي للعميل يصدر من البرنامج الذي صدرت منه فاتورته.'
-              : 'هذه الورقة للاستخدام الداخلي ولم تُرسل للهيئة. الفاتورة الرسمية للعميل تصدر من برنامجكم المعتمد إلى أن يبدأ إصدارها من هنا.'}
+            : voided(db, d)
+              ? 'أُلغيت به فاتورة رفضتها زاتكا قبل أن يستلمها العميل، فلا يحتاج إشعاراً ضريبياً.'
+              : note
+                ? 'مرتجع للاستخدام الداخلي. الإشعار الرسمي للعميل يصدر من البرنامج الذي صدرت منه فاتورته.'
+                : 'هذه الورقة للاستخدام الداخلي ولم تُرسل للهيئة. الفاتورة الرسمية للعميل تصدر من برنامجكم المعتمد إلى أن يبدأ إصدارها من هنا.'}
         </div>
         {error && (
           <div className="mt-2 whitespace-pre-line break-words rounded-xl bg-canvas p-2.5 text-xs leading-5">{error}</div>
@@ -217,12 +241,14 @@ export function EInvoiceCard({ d }: { d: TaxDoc }) {
     <Card>
       <CardHeader
         icon={<ShieldCheck className="h-4 w-4" />}
-        title={demo ? 'الربط مع زاتكا' : 'الفاتورة الإلكترونية'}
-        sub={demo ? 'محاكاة، بدون ختم تشفيري حقيقي' : STATE[status]}
+        title={demo ? 'الربط مع زاتكا' : title}
+        sub={demo ? 'محاكاة، بدون ختم تشفيري حقيقي' : STATE[status][note ? 1 : 0]}
       />
       {status === 'issued' ? (
         <div className="text-xs leading-6 text-ink-3">
-          {note ? 'إشعار رسمي' : 'فاتورة رسمية'} برمز QR. صدرت قبل ربط النظام مع زاتكا، فلا تُرسل إليها.
+          {note
+            ? 'إشعار رسمي برمز QR. صدر قبل ربط النظام مع زاتكا، فلا يُرسل إليها.'
+            : 'فاتورة رسمية برمز QR. صدرت قبل ربط النظام مع زاتكا، فلا تُرسل إليها.'}
         </div>
       ) : (
         <>
@@ -297,7 +323,7 @@ function FixModal({ d, onClose }: { d: TaxDoc; onClose: () => void }) {
   const db = useDB(),
     act = useAct(),
     may = useMay(),
-    nav = useNavigate(),
+    [edit, setEdit] = useState(false),
     [busy, setBusy] = useState(false),
     c = db.customers.find(x => x.id === d.customerId)!,
     full = saleOf(db, d).kind === 'standard',
@@ -311,7 +337,7 @@ function FixModal({ d, onClose }: { d: TaxDoc; onClose: () => void }) {
           تصحيح <span className="num">{d.id}</span>
         </>
       }
-      sub="يبقى رقمها كما هو"
+      sub={isNote(d) ? 'يبقى رقمه كما هو' : 'يبقى رقمها كما هو'}
       width={520}
       footer={
         <>
@@ -341,7 +367,7 @@ function FixModal({ d, onClose }: { d: TaxDoc; onClose: () => void }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-ink-3">بيانات العميل على الفاتورة</span>
             {may('customerSave') && (
-              <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => nav(`/customers/${c.id}?edit=1`)}>
+              <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEdit(true)}>
                 عدّل بطاقته
               </Button>
             )}
@@ -359,13 +385,14 @@ function FixModal({ d, onClose }: { d: TaxDoc; onClose: () => void }) {
         </div>
       )}
       <ul className="mt-4 list-disc space-y-1.5 ps-5 text-sm leading-6 text-ink-2">
-        {full && <li>إذا كان الخطأ في بيانات العميل فعدّل بطاقته، ثم ارجع إلى هنا وأعد الإرسال.</li>}
+        {full && <li>إذا كان الخطأ في بيانات العميل فعدّل بطاقته من هنا، ثم أعد الإرسال.</li>}
         {isNote(d) ? (
           <li>إذا تكرر الرفض بعد الإرسال من جديد فالخطأ من النظام: أرسل لنا نص الرفض.</li>
         ) : (
           <li>إذا كان الخطأ في الأصناف أو الأسعار فأرجع كل كراتينها بمرتجع لتُلغى، ثم أصدر فاتورة جديدة صحيحة.</li>
         )}
       </ul>
+      {edit && <CustomerForm customer={c} onClose={() => setEdit(false)} />}
     </Modal>
   );
 }

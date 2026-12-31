@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { invoiceTotals } from '../../data/engine';
 import { useDB } from '../../data/store';
 import { Badge, Card, CardHeader, IconButton, KV, NotThere, PageHeader, PageLink } from '../../components/ui';
-import { EInvoiceCard, FixButton, PaperSeal, PaperState, PrintTax } from '../../components/einvoice';
+import { EInvoiceCard, FixButton, PaperSeal, PaperState, PrintTax, Unapproved } from '../../components/einvoice';
 import { PaperHead } from '../../components/print/PaperHead';
 import { PaperFacts, PaperParty, PaperTotals } from '../../components/print/parts';
 import { customerPlace, issuedAt } from '../../lib/einvoice/paper';
@@ -27,7 +27,7 @@ export default function NoteDetail() {
     );
   const c = customerMap(db).get(n.customerId)!,
     paper = notePaperOf(i.kind, n.zatca),
-    day = issuedAt(n).slice(0, 10),
+    [day, time] = issuedAt(n).split('T'),
     left = n.total - n.applied;
   return (
     <div>
@@ -66,7 +66,12 @@ export default function NoteDetail() {
               <PaperFacts
                 rows={[
                   ['رقم الإشعار', <span className="num">{n.id}</span>],
-                  ['التاريخ', fmtDate(day)],
+                  [
+                    'التاريخ',
+                    <>
+                      {fmtDate(day)} {n.zatca.issued && <span className="num">{time}</span>}
+                    </>,
+                  ],
                   ['هجري', fmtHijri(day)],
                   [
                     'عن الفاتورة',
@@ -81,6 +86,7 @@ export default function NoteDetail() {
             </div>
             <LinesTable lines={n.lines} />
             <PaperTotals t={invoiceTotals(n.lines)} />
+            <Unapproved d={n} kind={i.kind} />
           </Card>
         </div>
         <div className="no-print space-y-4">

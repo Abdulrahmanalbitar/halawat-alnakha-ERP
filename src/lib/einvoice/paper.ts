@@ -92,8 +92,8 @@ const line = (db: DB, l: InvoiceLine): ELine => {
 export const issuesTax = (db: DB) => db.mode === 'demo' || !!db.zatca;
 /** Whether they go to the authority as well. */
 export const sendsPapers = (db: DB) => db.mode === 'demo' || db.zatca?.stage === 'linked';
-/** What is missing on a customer's card for the invoice that he would get now. */
-export const taxGaps = (db: DB, c: Customer | undefined) => (db.zatca && c ? buyerGaps(c) : []);
+/** What is missing on a customer's card for the invoice that he would get now, or for a paper of the kind that is named. */
+export const taxGaps = (db: DB, c: Customer | undefined, kind?: Invoice['kind']) => (db.zatca && c ? buyerGaps(c, kind) : []);
 
 /** A sale or a return of goods, as the books have it. */
 export type TaxDoc = Invoice | CreditNote;
@@ -107,6 +107,11 @@ export const waitingDocs = (db: DB): TaxDoc[] => [
 ];
 /** The invoice that a note belongs to. A note is of the same kind. */
 export const saleOf = (db: DB, d: TaxDoc) => (isNote(d) ? db.invoices.find(i => i.id === d.invoiceId)! : d);
+/** Refused by the authority and then taken back as a whole: the customer never had this invoice. The same for its note. */
+export const voided = (db: DB, d: TaxDoc) => {
+  const { status, error } = saleOf(db, d).zatca;
+  return status === 'off' && !!error;
+};
 /** When a document was issued. Until the link to the authority that was the hour of the sale. */
 export const issuedAt = (d: TaxDoc) => d.zatca.issued ?? `${d.date}T${isNote(d) ? '00:00' : d.time}`;
 

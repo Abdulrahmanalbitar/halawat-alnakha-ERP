@@ -6,8 +6,9 @@ import type { Invoice } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import { Button, Field, Input, Modal, NumberInput, Segmented, Select, cn } from '../../components/ui';
 import { ProductCell } from '../../components/common';
+import { CardGaps } from '../../components/einvoice';
 import { batchMap, customerMap, productMap, returnable } from '../../lib/selectors';
-import { buyerGaps } from '../../lib/einvoice/paper';
+import { taxGaps } from '../../lib/einvoice/paper';
 import { TODAY, fmtDate } from '../../lib/dates';
 import { money, num } from '../../lib/format';
 
@@ -35,19 +36,14 @@ export function ReturnModal({ invoice, onClose }: { invoice: Invoice; onClose: (
     waits = !!db.zatca && status === 'pending' && invoice.kind === 'standard',
     // Issued with the program that the company had before: the note has to name it as the customer knows it
     foreign = !!db.zatca && status === 'off',
-    gaps = db.zatca && !refused ? buyerGaps(c, invoice.kind) : [];
+    gaps = refused ? [] : taxGaps(db, c, invoice.kind);
   const [qty, setQty] = useState<Record<string, number | ''>>(() => (refused ? all() : {}));
   const [reason, setReason] = useState(refused ? VOID : RETURN_REASONS[0]);
   const [restock, setRestock] = useState<'yes' | 'no'>(refused ? 'yes' : 'no');
   const [of, setOf] = useState('');
   const sel = invoice.lines.map(l => ({ l, q: Number(qty[l.batchId] || 0), max: left.get(l.batchId)! }));
   const t = invoiceTotals(sel.map(x => ({ ...x.l, qty: x.q })));
-  const bad = sel.some(x => x.q > x.max || x.q < 0),
-    stop = waits
-      ? 'الفاتورة بانتظار اعتماد زاتكا. سجّل المرتجع بعد اعتمادها.'
-      : gaps.length
-        ? `الإشعار الضريبي يحتاج بيانات ناقصة في بطاقة ${c.name}: ${gaps.join('، ')}`
-        : '';
+  const bad = sel.some(x => x.q > x.max || x.q < 0);
   return (
     <Modal
       open
@@ -58,7 +54,11 @@ export function ReturnModal({ invoice, onClose }: { invoice: Invoice; onClose: (
           مرتجع على <span className="num">{invoice.id}</span>
         </>
       }
-      sub={`${c.name} · ${fmtDate(invoice.date)}`}
+      sub={
+        <>
+          <bdi>{c.name}</bdi> · {fmtDate(invoice.date)}
+        </>
+      }
       footer={
         <>
           <div className="me-auto text-sm">
@@ -67,7 +67,7 @@ export function ReturnModal({ invoice, onClose }: { invoice: Invoice; onClose: (
           <Button onClick={onClose}>إلغاء</Button>
           <Button
             variant="primary"
-            disabled={!t.total || bad || !!stop || (foreign && !of.trim())}
+            disabled={!t.total || bad || waits || gaps.length > 0 || (foreign && !of.trim())}
             onClick={async () => {
               const r = await act('creditNote', {
                 date: TODAY,
@@ -87,18 +87,21 @@ export function ReturnModal({ invoice, onClose }: { invoice: Invoice; onClose: (
         </>
       }
     >
-      {(stop || refused) && (
+      {(waits || refused) && (
         <div
           role="alert"
           className={cn(
             'mb-3 flex items-start gap-2 rounded-xl px-3 py-2 text-xs leading-5',
-            stop ? 'bg-warn-bg text-warn' : 'bg-info-bg text-info',
+            waits ? 'bg-warn-bg text-warn' : 'bg-info-bg text-info',
           )}
         >
           <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-          {stop || 'رفضت زاتكا هذه الفاتورة، فتُلغى بإرجاع كل كراتينها ولا يصل العميل إشعار دائن.'}
+          {waits
+            ? 'الفاتورة بانتظار اعتماد زاتكا. سجّل المرتجع بعد اعتمادها.'
+            : 'رفضت زاتكا هذه الفاتورة، فتُلغى بإرجاع كل كراتينها ولا يصل العميل إشعار دائن.'}
         </div>
       )}
+      {!refused && <CardGaps c={c} on={invoice.kind} className="mb-3" />}
       <div className="space-y-2">
         {sel.map(({ l, max }) => (
           <div key={l.batchId} className="flex items-center gap-3 rounded-xl border border-line p-2.5">

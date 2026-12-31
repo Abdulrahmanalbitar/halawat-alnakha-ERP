@@ -147,6 +147,8 @@ function follow() {
     useSession.setState({ linked: true, stale: JSON.parse(e.data).version !== SERVER });
   });
   l.addEventListener('beat', alive);
+  // There is something new for the manager at the top of the page
+  l.addEventListener('session', () => void loadSession().catch(() => {}));
   // The person's rights changed, the session ended, or this screen was away for too long
   l.addEventListener('again', () => void reload());
   l.onmessage = e => {
