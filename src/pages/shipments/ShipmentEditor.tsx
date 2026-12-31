@@ -17,9 +17,10 @@ import {
   Segmented,
   Textarea,
   cn,
+  NotThere,
 } from '../../components/ui';
 import { LOADING_PLACES } from '../../data/geo/places';
-import { arCartons, arDays, arItems } from '../../lib/ar';
+import { arCartons, arDays, arItemsAlone } from '../../lib/ar';
 import { addDays, diffDays, fmtDate } from '../../lib/dates';
 import { money0 } from '../../lib/format';
 import { sumBy } from '../../lib/num';
@@ -50,7 +51,8 @@ export default function ShipmentEditor() {
     nav = useNavigate(),
     { id } = useParams(),
     s = db.shipments.find(x => x.id === id);
-  if (id && !s) return <Empty title="الشحنة غير موجودة" />;
+  if (id && !s)
+    return <NotThere title="الشحنة غير موجودة" sub="قد تكون حُذفت قبل انطلاقها" list="كل الشحنات" to="/shipments/list" />;
   if (s && !isLoading(s))
     return (
       <Empty
@@ -87,8 +89,8 @@ function Editor({ s }: { s?: Shipment }) {
     const at = (x: string) => supplierMap(useStore.getState().db).get(x)?.city ?? '';
     set({ supplierId, origin: !f.origin || f.origin === at(f.supplierId) ? at(supplierId) || f.origin : f.origin });
   };
-  const save = () => {
-    const r = act('shipmentSave', { shipment: toDraft(db, f) });
+  const save = async () => {
+    const r = await act('shipmentSave', { shipment: toDraft(db, f) });
     if (r.ok) nav(`/shipments/${r.ref}`, { replace: true });
   };
   return (
@@ -207,6 +209,7 @@ function Editor({ s }: { s?: Shipment }) {
                     <span className="flex items-center gap-1.5 text-sm text-ink-3">
                       على
                       <NumberInput
+                        signed
                         aria-label="درجة التبريد"
                         className="!h-8 !w-14 !px-2"
                         value={f.reeferSet}
@@ -288,7 +291,12 @@ function Orders({ f, shipId, onChange }: { f: ShipForm; shipId?: string; onChang
               : 'لا يوجد أمر معتمد. تقدر تكتب الحمولة مباشرة، أو تبدأ من أمر شراء'
         }
         actions={
-          <Button size="sm" icon={<ShoppingCart className="h-3.5 w-3.5" />} onClick={() => nav('/purchasing/orders')}>
+          <Button
+            op="purchasing.view"
+            size="sm"
+            icon={<ShoppingCart className="h-3.5 w-3.5" />}
+            onClick={() => nav('/purchasing/orders')}
+          >
             أوامر الشراء
           </Button>
         }
@@ -314,7 +322,7 @@ function Orders({ f, shipId, onChange }: { f: ShipForm; shipId?: string; onChang
                 </span>
                 <span className="mt-1 block truncate text-xs">{supplierMap(db).get(o.supplierId)?.name}</span>
                 <span className="mt-0.5 block text-2xs text-ink-3">
-                  {arItems(o.lines.length)}، {arCartons(sumBy(o.lines, l => l.qty))}، {fmtDate(o.date)}
+                  {arItemsAlone(o.lines.length)}، {arCartons(sumBy(o.lines, l => l.qty))}، {fmtDate(o.date)}
                 </span>
               </button>
             );
@@ -369,7 +377,7 @@ function Side({ f: now, no, onSave, onCool }: { f: ShipForm; no: string[]; onSav
         <Capacity className="mt-3" label="الطبليات" value={pallets.length} max={TRUCK_PALLETS} unit="طبلية" />
         {cbm > 0 && <Capacity className="mt-3" label="الحجم" value={cbm} max={TRUCK_CBM} unit="م³" />}
         <div className="mt-3 border-t border-line pt-2">
-          <KV k="الحمولة" v={items ? `${arItems(items)}، ${arCartons(load.cartons)}` : '—'} />
+          <KV k="الحمولة" v={items ? `${arItemsAlone(items)}، ${arCartons(load.cartons)}` : '—'} />
           <KV
             k="ثمن البضاعة"
             v={
@@ -383,7 +391,7 @@ function Side({ f: now, no, onSave, onCool }: { f: ShipForm; no: string[]; onSav
               )
             }
           />
-          {unpriced > 0 && <KV k="بدون سعر بعد" v={<span className="text-warn">{arItems(unpriced)}</span>} />}
+          {unpriced > 0 && <KV k="بدون سعر بعد" v={<span className="text-warn">{arItemsAlone(unpriced)}</span>} />}
           <KV k="أقرب انتهاء" v={first ? fmtDate(first) : '—'} />
         </div>
       </Card>

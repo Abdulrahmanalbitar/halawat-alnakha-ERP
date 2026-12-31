@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { MessageCircle, Phone, Store, UsersRound, type LucideIcon } from 'lucide-react';
 import type { DB, Lead, LeadHeat, LeadStage, ShelfState, Visit, VisitGoal, VisitKind } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
-import { Badge, Button, Field, Input, Modal, Segmented, Select, Textarea, cn } from '../ui';
+import { Badge, Button, Field, Input, Modal, PageLink, Segmented, Select, Textarea, cn } from '../ui';
+import { sees } from '../../lib/access';
 import {
   HEAT,
   OPEN_STAGES,
@@ -17,6 +18,8 @@ import {
 } from '../../lib/plan';
 import { TODAY, addDays, dayName, fmtDateShort } from '../../lib/dates';
 import { customerLabel } from '../../lib/customers';
+import { money0 } from '../../lib/format';
+import { dealOf } from '../../lib/salesOrders';
 
 export const KIND_ICON: Record<VisitKind, LucideIcon> = {
   visit: Store,
@@ -28,6 +31,21 @@ export const VisitBadge = ({ v }: { v: Visit }) => {
   const s = VISIT_STATE[visitState(useDB(), v)];
   return <Badge tone={s.tone}>{s.label}</Badge>;
 };
+/** What a visit brought: the invoice it closed with, or the order that waits for its delivery. */
+export function VisitDeal({ v }: { v: Visit }) {
+  const db = useDB(),
+    x = dealOf(db, v);
+  if (!x) return null;
+  return (
+    <PageLink
+      to={x.to}
+      className={cn('text-xs font-semibold tabular-nums', x.order ? 'text-plum-700' : 'text-ok')}
+      look="hover:underline"
+    >
+      {sees(db, 'money') ? `${x.order ? 'طلب ' : ''}${money0(x.total)} ر.س` : 'طلبية جديدة'}
+    </PageLink>
+  );
+}
 /** District and city on one line, without repeating a town that is its own district. */
 export const placeText = (x?: { district: string; city: string }) =>
   [...new Set([x?.district, x?.city])].filter(Boolean).join('، ');
@@ -128,7 +146,7 @@ export function ContactModal({ mode, visit, onClose, ...given }: ContactInput & 
       setHeat(l.heat);
     }
   };
-  const save = () => {
+  const save = async () => {
     const party = who === 'lead' ? { customerId: '', leadId: lid } : { customerId: cid, branchId: bid || undefined };
     const extra = {
       ...(shelf && site ? { shelf } : {}),
@@ -141,11 +159,14 @@ export function ContactModal({ mode, visit, onClose, ...given }: ContactInput & 
     const later = { ...party, repId, date, plannedTime: visit?.plannedTime ?? time, kind, goal, status: 'planned' as const };
     const r =
       mode === 'plan'
-        ? act('visitAdd', { visit: later })
+        ? await act('visitAdd', { visit: later })
         : visit
-          ? act('visitClose', { id: visit.id, patch: outcome, ...extra })
-          : act('visitAdd', { visit: { ...party, repId, date: TODAY, plannedTime: time, kind, goal, ...outcome }, ...extra });
-    if (r.ok && mode === 'log' && !met && again) act('visitAdd', { visit: later });
+          ? await act('visitClose', { id: visit.id, patch: outcome, ...extra })
+          : await act('visitAdd', {
+              visit: { ...party, repId, date: TODAY, plannedTime: time, kind, goal, ...outcome },
+              ...extra,
+            });
+    if (r.ok && mode === 'log' && !met && again) await act('visitAdd', { visit: later });
     if (r.ok) onClose();
   };
   const name = who === 'lead' ? lead?.name : cust?.name;

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Pencil } from 'lucide-react';
-import { useAct, useDB } from '../../data/store';
+import { SERVER } from '../../data/remote';
+import { useAct, useDB, useMay } from '../../data/store';
 import { CITIES } from '../../data/geo/cities';
 import { Badge, Button, Card, Field, Input, KV, Modal, NumberInput, Select, Textarea } from '../../components/ui';
 import { Logo } from '../../components/brand';
@@ -13,6 +14,7 @@ export function CompanyCard() {
   const db = useDB(),
     c = db.company,
     own = db.mode === 'company',
+    may = useMay(),
     [params, setParams] = useSearchParams(),
     setEdit = (on: boolean) => setParams({ tab: 'company', ...(on && { edit: '1' }) }, { replace: true });
   const show = (x: string) => (x ? <span className="num">{x}</span> : <span className="text-warn">غير مكتوب</span>);
@@ -21,9 +23,11 @@ export function CompanyCard() {
       <div className="mb-4 flex items-center justify-between gap-3 border-b border-line pb-4">
         <Logo />
         {own ? (
-          <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEdit(true)}>
-            تعديل
-          </Button>
+          may('companySave') && (
+            <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEdit(true)}>
+              تعديل
+            </Button>
+          )
         ) : (
           <Badge tone="info">بيانات وهمية</Badge>
         )}
@@ -40,7 +44,7 @@ export function CompanyCard() {
         <KV k="سعر صرف الدولار" v={c.usdRate} />
         <KV k="السنة المالية" v="تبدأ 1 يناير" />
       </div>
-      {own && params.get('edit') && <CompanyForm onClose={() => setEdit(false)} />}
+      {own && may('companySave') && params.get('edit') && <CompanyForm onClose={() => setEdit(false)} />}
     </Card>
   );
 }
@@ -69,7 +73,8 @@ export function CompanyForm({ onClose }: { onClose: () => void }) {
           <Button
             variant="primary"
             disabled={!c.name.trim() || !me.name.trim() || vatBad}
-            onClick={() => act('companySave', { company: c, me }).ok && onClose()}
+            // On the company's server everyone has an account, and his name comes from there
+            onClick={async () => (await act('companySave', SERVER ? { company: c } : { company: c, me })).ok && onClose()}
           >
             حفظ
           </Button>
@@ -116,12 +121,16 @@ export function CompanyForm({ onClose }: { onClose: () => void }) {
             onChange={e => setC({ ...c, invoiceNote: e.target.value })}
           />
         </Field>
-        <Field label="اسمك" hint="يُكتب مع كل عملية تدخلها">
-          <Input value={me.name} onChange={e => setMe({ ...me, name: e.target.value })} />
-        </Field>
-        <Field label="صفتك في الشركة">
-          <Input value={me.title} onChange={e => setMe({ ...me, title: e.target.value })} />
-        </Field>
+        {!SERVER && (
+          <>
+            <Field label="اسمك" hint="يُكتب مع كل عملية تدخلها">
+              <Input value={me.name} onChange={e => setMe({ ...me, name: e.target.value })} />
+            </Field>
+            <Field label="صفتك في الشركة">
+              <Input value={me.title} onChange={e => setMe({ ...me, title: e.target.value })} />
+            </Field>
+          </>
+        )}
       </div>
     </Modal>
   );

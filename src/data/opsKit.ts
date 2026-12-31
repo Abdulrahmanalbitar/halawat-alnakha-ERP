@@ -18,7 +18,7 @@ export const freeId = (list: { id: string }[], prefix: string, width: number) =>
   `${prefix}-${pad(Math.max(0, ...list.filter(x => x.id.startsWith(`${prefix}-`)).map(x => Number(x.id.slice(prefix.length + 1)) || 0)) + 1, width)}`;
 export function find<T extends { id: string }>(list: T[], id: string, what: string) {
   const x = list.find(y => y.id === id);
-  if (!x) throw new Error(`${what} غير موجود`);
+  if (!x) throw new Error(`${what} غير ${what.split(' ')[0].endsWith('ة') ? 'موجودة' : 'موجود'}`);
   return x;
 }
 /** Changes a record when its id is known, adds it when it is new. */

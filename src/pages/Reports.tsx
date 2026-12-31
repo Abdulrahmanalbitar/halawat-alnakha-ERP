@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BarChart3, Boxes, Landmark, Receipt, Search, ShoppingCart, Target, UserCog, Users, type LucideIcon } from 'lucide-react';
-import { useDB } from '../data/store';
+import { useDB, useMay } from '../data/store';
 import {
   Card,
   CardHeader,
@@ -19,7 +19,7 @@ import {
 import { BarChart, HBars } from '../components/charts';
 import { CsvButton, PrintButton } from '../components/common';
 import { Logo } from '../components/brand';
-import { REPORT_GROUPS, REPORTS, type Cell, type Kind, type Report } from '../lib/reports';
+import { REPORT_GROUPS, REPORTS, seen, type Cell, type Kind, type Report } from '../lib/reports';
 import { arCount } from '../lib/ar';
 import { TODAY, addDays, fmtDate } from '../lib/dates';
 import { money0, num, pct } from '../lib/format';
@@ -54,19 +54,26 @@ const PERIODS = [
 ];
 
 export default function Reports() {
+  const may = useMay(),
+    mine = REPORTS.filter(r => may(r.op));
+  return mine.length ? <Page list={mine} /> : <Empty title="لا توجد تقارير ضمن صلاحياتك" />;
+}
+
+function Page({ list: reports }: { list: Report[] }) {
   const db = useDB(),
     [params, setParams] = useSearchParams(),
     [q, setQ] = useState(''),
     [from, setFrom] = useState(MONTH),
     [to, setTo] = useState(TODAY);
-  const r = REPORTS.find(x => x.id === params.get('r')) ?? REPORTS[0],
+  const r = reports.find(x => x.id === params.get('r')) ?? reports[0],
     open = (id: string) => setParams({ r: id }, { replace: true }),
-    out = useMemo(() => r.run(db, from, to), [r, db, from, to]),
+    out = useMemo(() => seen(r.run(db, from, to)), [r, db, from, to]),
     rows = out.rows.map((c, i) => ({ c, i }));
   const cols: Column<(typeof rows)[number]>[] = out.cols.map((c, k) => ({
     key: String(k),
     header: c.h,
     align: c.k === 'text' || c.k === 'date' ? 'start' : 'end',
+    wrap: c.k === 'text' && k > 0,
     sort: x => x.c[k],
     cell: x => <span className={cn(k === 0 && 'font-medium')}>{show(x.c[k], c.k)}</span>,
   }));
@@ -78,7 +85,7 @@ export default function Reports() {
       : [];
   const found = REPORT_GROUPS.map(g => ({
     g,
-    list: REPORTS.filter(x => x.group === g && `${x.title} ${x.sub}`.includes(q.trim())),
+    list: reports.filter(x => x.group === g && `${x.title} ${x.sub}`.includes(q.trim())),
   })).filter(x => x.list.length);
 
   return (
@@ -86,7 +93,7 @@ export default function Reports() {
       <PageHeader
         crumbs={['التقارير']}
         title="التقارير"
-        sub={`${arCount(REPORTS.length, ['تقرير واحد', 'تقريران', 'تقارير', 'تقريراً'])} من بيانات النظام مباشرة، كلها تُصدّر وتُطبع`}
+        sub={`${arCount(reports.length, ['تقرير واحد', 'تقريران', 'تقارير', 'تقريراً'])} من بيانات النظام مباشرة، كلها تُصدّر وتُطبع`}
         actions={
           <>
             <CsvButton
@@ -98,24 +105,26 @@ export default function Reports() {
           </>
         }
       />
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[270px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 min-[1360px]:grid-cols-[218px_minmax(0,1fr)] 2xl:grid-cols-[270px_minmax(0,1fr)]">
         <Select
           aria-label="التقرير"
-          className="no-print !h-11 font-medium xl:hidden"
+          className="no-print !h-11 font-medium min-[1360px]:hidden"
           value={r.id}
           onChange={e => open(e.target.value)}
         >
-          {REPORT_GROUPS.map(g => (
+          {REPORT_GROUPS.filter(g => reports.some(x => x.group === g)).map(g => (
             <optgroup key={g} label={g}>
-              {REPORTS.filter(x => x.group === g).map(x => (
-                <option key={x.id} value={x.id}>
-                  {x.title}
-                </option>
-              ))}
+              {reports
+                .filter(x => x.group === g)
+                .map(x => (
+                  <option key={x.id} value={x.id}>
+                    {x.title}
+                  </option>
+                ))}
             </optgroup>
           ))}
         </Select>
-        <Card className="no-print hidden !p-3 xl:block">
+        <Card className="no-print hidden !p-3 min-[1360px]:block">
           <div className="relative mb-2">
             <Search className="absolute start-3 top-2.5 h-4 w-4 text-ink-4" />
             <Input
@@ -151,7 +160,8 @@ export default function Reports() {
           })}
           {!found.length && <div className="px-2 py-6 text-center text-sm text-ink-3">لا يوجد تقرير بهذا الاسم</div>}
         </Card>
-        <div className="print-sheet min-w-0 space-y-4">
+        {/* Many columns need a sheet on its side */}
+        <div className={cn('print-sheet min-w-0 space-y-4', out.cols.length > 8 && 'print-wide')}>
           <Card>
             <div className="print-only mb-3">
               <Logo />

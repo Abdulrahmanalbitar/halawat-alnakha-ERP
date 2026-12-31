@@ -108,6 +108,8 @@ export interface Batch {
   warehouseId: string;
   location: string;
   status: BatchStatus;
+  /** Cartons of `qty` that stand aside for orders that are ready. They are still in the warehouse and still ours, but not for sale. */
+  held?: number;
 }
 export interface Warehouse {
   id: string;
@@ -396,6 +398,8 @@ export interface Invoice {
   jeId?: string;
   returnedOf?: string;
   note?: string;
+  /** The order that these goods were prepared for. */
+  orderId?: string;
   /** An invoice from before the system: only what is still owed on it, with no items, no tax and no sale. */
   opening?: boolean;
 }
@@ -581,6 +585,8 @@ export interface Visit {
   /** What has to happen next, and when. A later contact with the same party closes it. */
   action?: string;
   nextDate?: string;
+  /** The order that was written down there. Its invoice comes when the goods leave. */
+  orderId?: string;
   invoiceId?: string;
   amount?: number;
   note?: string;
@@ -677,22 +683,62 @@ export interface Promotion {
   replies: { customerId: string; reply: OfferReply; date: string }[];
 }
 export type OfferReply = 'ordered' | 'interested' | 'later' | 'no';
+export interface OrderLine {
+  productId: string;
+  /** Cartons that leave the warehouse, the free ones of an offer included. */
+  qty: number;
+  /** For one carton, before VAT. */
+  price: number;
+  /** As agreed on the day. An offer that ends later does not take it back. */
+  discPct?: number;
+  promoId?: string;
+}
 export interface Quote {
   id: string;
   date: string;
+  /** Empty when the quote is for a lead. */
   customerId: string;
-  lines: { productId: string; qty: number; price: number }[];
+  leadId?: string;
+  repId?: string;
+  lines: OrderLine[];
   validTo: string;
-  status: 'draft' | 'sent' | 'accepted' | 'expired';
+  status: 'draft' | 'sent' | 'accepted' | 'expired' | 'refused';
+  note?: string;
+  /** Why it came to nothing. */
+  reason?: string;
+  /** The order that came out of it. */
+  orderId?: string;
+}
+/** Cartons that were taken off the shelves for an order. */
+export interface Picked {
+  productId: string;
+  batchId: string;
+  qty: number;
+}
+export type OrderStatus = 'new' | 'picking' | 'ready' | 'delivered' | 'cancelled';
+/** What happened to an order, when and by whom. `back` is the way from the warehouse to the seller, `edit` a change of his. */
+export interface OrderStep {
+  what: OrderStatus | 'edit' | 'back';
+  at: string;
+  by: string;
+  note?: string;
 }
 export interface SalesOrder {
   id: string;
   date: string;
   customerId: string;
   repId: string;
-  lines: { productId: string; qty: number; price: number }[];
+  lines: OrderLine[];
   deliveryDate: string;
-  status: 'new' | 'picking' | 'ready' | 'delivered';
+  status: OrderStatus;
+  /** For the people who prepare and deliver it. */
+  note?: string;
+  quoteId?: string;
+  /** The order this is the rest of: what was missing on the day the first part left. */
+  restOf?: string;
+  picks?: Picked[];
+  invoiceId?: string;
+  steps?: OrderStep[];
 }
 export interface StockMove {
   id: string;
@@ -776,7 +822,8 @@ export interface Company {
 export interface DB {
   /** `demo` is the sample company; `company` starts empty and is filled from the owner's own files. */
   mode: 'demo' | 'company';
-  me: { name: string; title: string; avatar: string };
+  /** Who is at this screen. Without a role it is the manager: the books are on his own device. */
+  me: { name: string; title: string; avatar: string; role?: string };
   company: Company;
   accounts: Account[];
   journal: JournalEntry[];
@@ -821,4 +868,6 @@ export interface DB {
   started?: string;
   seq: Record<string, number>;
   accountIndex?: Set<string>;
+  /** What was taken out before these books were given to someone: lists by their name, and kinds of figures. */
+  hidden?: string[];
 }

@@ -34,12 +34,13 @@ export function ChequeActions({ v, size }: { v: Voucher; size?: 'sm' }) {
   const [ask, setAsk] = useState<'clear' | 'bounce' | null>(null),
     [bank, setBank] = useState(banks[0]?.code);
   if (v.kind !== 'receipt' || v.status !== 'posted' || !v.chequeStatus) return null;
-  const clear = () => act('clearCheque', { id: v.id, bank }).ok && setAsk(null);
+  const clear = async () => (await act('clearCheque', { id: v.id, bank })).ok && setAsk(null);
   return (
     // The windows sit inside a table row that opens the voucher when it is pressed
     <span className="inline-flex gap-2" onClick={e => e.stopPropagation()}>
       {v.chequeStatus === 'collecting' && (
         <Button
+          op="clearCheque"
           size={size}
           variant="soft"
           icon={<CheckCheck className="h-4 w-4" />}
@@ -48,7 +49,7 @@ export function ChequeActions({ v, size }: { v: Voucher; size?: 'sm' }) {
           تم التحصيل
         </Button>
       )}
-      <Button size={size} icon={<Undo2 className="h-4 w-4" />} onClick={() => setAsk('bounce')}>
+      <Button op="cancelVoucher" size={size} icon={<Undo2 className="h-4 w-4" />} onClick={() => setAsk('bounce')}>
         رجع من البنك
       </Button>
       {ask && (
@@ -72,7 +73,9 @@ export function ChequeActions({ v, size }: { v: Voucher; size?: 'sm' }) {
               ) : (
                 <Button
                   variant="danger"
-                  onClick={() => act('cancelVoucher', { id: v.id, reason: 'شيك مرتجع', bounced: true }).ok && setAsk(null)}
+                  onClick={async () =>
+                    (await act('cancelVoucher', { id: v.id, reason: 'شيك مرتجع', bounced: true })).ok && setAsk(null)
+                  }
                 >
                   تسجيل الارتجاع
                 </Button>

@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import type { PurchaseOrder } from '../../data/types';
-import { useDB } from '../../data/store';
-import { Badge, Button, Card, DataTable, PageHeader, Segmented, Stat, type Column } from '../../components/ui';
+import { useDB, useMay } from '../../data/store';
+import { Badge, Button, Card, DataTable, PageHeader, Segmented, Stat, type Column, PageLink } from '../../components/ui';
 import { ModuleSuggestions } from '../../components/ai';
 import { supplierMap } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
@@ -16,6 +16,7 @@ import { PO_STATUS } from './kinds';
 
 export default function PurchaseOrders() {
   const db = useDB(),
+    may = useMay(),
     nav = useNavigate(),
     sm = supplierMap(db);
   const [sp, setSp] = useSearchParams();
@@ -46,17 +47,12 @@ export default function PurchaseOrders() {
       header: 'الشحنة',
       cell: p =>
         p.shipmentId ? (
-          <button
-            className="num text-xs text-plum-700 hover:underline"
-            onClick={e => {
-              e.stopPropagation();
-              nav(`/shipments/${p.shipmentId}`);
-            }}
-          >
+          <PageLink to={`/shipments/${p.shipmentId}`} className="num text-xs">
             {p.shipmentId}
-          </button>
+          </PageLink>
         ) : orderReady(p) ? (
           <Button
+            op="shipmentSave"
             size="sm"
             variant="soft"
             onClick={e => {
@@ -87,7 +83,7 @@ export default function PurchaseOrders() {
         title="أوامر الشراء"
         sub="الطلب من المصانع السورية بالدولار، والاعتماد، والربط بالشحنة"
         actions={
-          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSp({ new: '1' })}>
+          <Button op="poAdd" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSp({ new: '1' })}>
             أمر شراء
           </Button>
         }
@@ -131,7 +127,7 @@ export default function PurchaseOrders() {
         />
         <ModuleSuggestions module="purchasing" />
       </div>
-      {sp.get('new') && <NewOrder onClose={() => setSp({})} />}
+      {sp.get('new') && may('poAdd') && <NewOrder onClose={() => setSp({})} />}
       {po && <OrderDrawer po={po} onClose={() => setOpen(null)} />}
     </div>
   );

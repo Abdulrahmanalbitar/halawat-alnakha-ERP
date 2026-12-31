@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, Receipt, Trash2 } from 'lucide-react';
 import type { CostLine, Shipment } from '../../data/types';
 import { ACC, VAT, landedCost } from '../../data/engine';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { Button, Field, IconButton, Input, Modal, NumberInput, Segmented, Select } from '../../components/ui';
 import { bankAccounts } from '../../lib/accounts';
 import { TODAY, addDays } from '../../lib/dates';
@@ -17,6 +17,7 @@ import { SupplierPick } from '../purchasing/SupplierPick';
 export function CostDialog({ s, cost, onClose }: { s: Shipment; cost?: string; onClose: () => void }) {
   const db = useDB(),
     act = useAct(),
+    pays = useMay()('finance.create'),
     bal = balances(db),
     [f, setF] = useState<CostForm>(() => {
       const key = cost ?? nextCost(s);
@@ -50,8 +51,8 @@ export function CostDialog({ s, cost, onClose }: { s: Shipment; cost?: string; o
       partyId: f.partyId || usualParty(db, key),
     });
   };
-  const save = () => {
-    if (act('shipmentCost', toCost(s, f, f.account === ACC.cash ? 'cash' : 'transfer')).ok) onClose();
+  const save = async () => {
+    if ((await act('shipmentCost', toCost(s, f, f.account === ACC.cash ? 'cash' : 'transfer'))).ok) onClose();
   };
   return (
     <Modal
@@ -90,16 +91,18 @@ export function CostDialog({ s, cost, onClose }: { s: Shipment; cost?: string; o
         <Field label="تاريخها">
           <Input type="date" max={TODAY} value={f.date} onChange={e => e.target.value && set({ date: e.target.value })} />
         </Field>
-        <Field label="الدفع">
-          <Segmented
-            value={f.account ? 'now' : 'later'}
-            onChange={v => set({ account: v === 'now' ? (accounts.find(a => (bal.get(a) ?? 0) >= total) ?? accounts[0]) : '' })}
-            items={[
-              { value: 'later', label: 'آجل' },
-              { value: 'now', label: 'دُفعت' },
-            ]}
-          />
-        </Field>
+        {pays && (
+          <Field label="الدفع">
+            <Segmented
+              value={f.account ? 'now' : 'later'}
+              onChange={v => set({ account: v === 'now' ? (accounts.find(a => (bal.get(a) ?? 0) >= total) ?? accounts[0]) : '' })}
+              items={[
+                { value: 'later', label: 'آجل' },
+                { value: 'now', label: 'دُفعت' },
+              ]}
+            />
+          </Field>
+        )}
         <Field label="العملة">
           <Segmented
             value={f.currency}

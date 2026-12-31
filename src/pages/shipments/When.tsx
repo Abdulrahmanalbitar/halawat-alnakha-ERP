@@ -1,5 +1,5 @@
 import { Field, Input } from '../../components/ui';
-import { rightNow } from '../../lib/shipments';
+import { rightNow } from '../../lib/dates';
 
 /** A day and an hour kept as one value, such as 2027-01-14T10:30. `past` is for things that already happened. */
 export function When({

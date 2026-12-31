@@ -1,5 +1,5 @@
-import type { DB, Batch, POStatus, Shipment } from '../data/types';
-import { ACC, ledgerTotals, partyBalances, invoiceOutstanding, billOutstanding, isDebitNature } from '../data/engine';
+import type { DB, Batch, Invoice, POStatus, Shipment } from '../data/types';
+import { ACC, freeOf, ledgerTotals, partyBalances, invoiceOutstanding, billOutstanding, isDebitNature } from '../data/engine';
 import { moneyAccounts } from './accounts';
 import { TODAY, daysFromToday, addDays, diffDays, fmtDate, fmtDateShort } from './dates';
 import { r2 } from './num';
@@ -57,15 +57,16 @@ export const vanQtyByBatch = (db: DB) =>
   });
 export const stockByProduct = (db: DB) =>
   memo(db, 'stock', () => {
-    const m = new Map<string, { qty: number; value: number; batches: number; sellable: number }>();
-    for (const p of db.products) m.set(p.id, { qty: 0, value: 0, batches: 0, sellable: 0 });
+    const m = new Map<string, { qty: number; value: number; batches: number; sellable: number; held: number }>();
+    for (const p of db.products) m.set(p.id, { qty: 0, value: 0, batches: 0, sellable: 0, held: 0 });
     for (const b of db.batches) {
       if (b.qty <= 0) continue;
       const s = m.get(b.productId)!;
       s.qty += b.qty;
       s.value += b.qty * b.unitCost;
       s.batches++;
-      if (b.status === 'available' && b.expiryDate > TODAY) s.sellable += b.qty;
+      s.held += b.held ?? 0;
+      if (b.status === 'available' && b.expiryDate > TODAY) s.sellable += freeOf(b);
     }
     return m;
   });
@@ -107,6 +108,14 @@ export const suppBalances = (db: DB) =>
 export const repCash = (db: DB) => memo(db, 'repcash', () => partyBalances(db, ACC.repCash));
 export const outstanding = (db: DB) => memo(db, 'out', () => invoiceOutstanding(db));
 export const billsOut = (db: DB) => memo(db, 'billsout', () => billOutstanding(db));
+/** Cartons of each batch on an invoice that did not come back yet. */
+export function returnable(db: DB, inv: Pick<Invoice, 'id' | 'lines'>) {
+  const m = new Map<string, number>(),
+    add = (batchId: string, qty: number) => m.set(batchId, (m.get(batchId) ?? 0) + qty);
+  for (const l of inv.lines) add(l.batchId, l.qty);
+  for (const n of db.creditNotes) if (n.invoiceId === inv.id) for (const l of n.lines) add(l.batchId, -l.qty);
+  return m;
+}
 
 /** The first day that has an entry; a company can enter older papers later, so it is not simply the first line. */
 export const firstDay = (db: DB) => memo(db, 'first', () => db.journal.reduce((a, j) => (j.date < a ? j.date : a), TODAY));

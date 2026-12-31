@@ -1,6 +1,7 @@
 import type { DB, Shipment, StageKey } from '../data/types';
+import { sees } from './access';
 import { arDays, arItems } from './ar';
-import { TODAY, diffDays, fmtDate, fmtDateShort } from './dates';
+import { TODAY, diffDays, fmtDate, fmtDateShort, rightNow } from './dates';
 import { isHeld } from './selectors';
 import { expiryChecks, loadChecks, some, type Check } from './shipForm';
 import { borderName } from './shipMove';
@@ -14,7 +15,6 @@ import {
   lastNews,
   missingPapers,
   paperInfo,
-  rightNow,
   truckOf,
   usualCosts,
 } from './shipments';
@@ -29,7 +29,7 @@ function beforeLeaving(db: DB, s: Shipment): Check[] {
   const out = loadChecks(db, s),
     days = diffDays(s.departDate, TODAY),
     papers = s.docs.filter(d => paperInfo(d.key)?.by === 'loading' && !['ok', 'na'].includes(d.status)),
-    unpriced = new Set(s.pallets.filter(p => p.priceUsd === undefined).map(p => p.productId)).size;
+    unpriced = sees(db, 'cost') ? new Set(s.pallets.filter(p => p.priceUsd === undefined).map(p => p.productId)).size : 0;
   if (days < 0)
     out.push({
       key: 'leave',
@@ -126,7 +126,7 @@ export function shipChecks(db: DB, s: Shipment): Check[] {
     out = isLoading(s) ? beforeLeaving(db, s) : done ? [] : onTheRoad(db, s),
     costs = usualCosts(s).map(k => COSTS[k].label);
   // Bills come after the Saudi border. Before it nobody has them, so asking would only be noise.
-  if (costs.length && (done || index(s, 'haditha') < s.cur))
+  if (costs.length && sees(db, 'cost') && (done || index(s, 'haditha') < s.cur))
     out.push({
       key: 'costs',
       tone: 'warn',

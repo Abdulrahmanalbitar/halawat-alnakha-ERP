@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, ShieldAlert, Truck, Warehouse as WhIcon, Van } from 'lucide-react';
 import type { Batch } from '../../data/types';
-import { useDB } from '../../data/store';
+import { useDB, useMay } from '../../data/store';
 import {
   Badge,
   Button,
@@ -44,7 +43,7 @@ import {
   parse,
   weekday,
 } from '../../lib/dates';
-import { arBatches, batchWord } from '../../lib/ar';
+import { arBatches, arCartons, batchWord } from '../../lib/ar';
 import { compact, money0, num, pct } from '../../lib/format';
 import { lifeLeft, lotsOf } from '../../lib/shipments';
 import { leftoverAtExpiry, paceKnown } from './shared';
@@ -59,8 +58,7 @@ const addMonths = (key: string, n: number) => {
 };
 
 export default function ExpiryCenter() {
-  const db = useDB(),
-    nav = useNavigate();
+  const db = useDB();
   const rows = expiryRows(db),
     left = leftoverAtExpiry(db),
     pm = productMap(db);
@@ -73,13 +71,16 @@ export default function ExpiryCenter() {
   const [month, setMonth] = useState(monthKey(TODAY));
   const [openId, setOpenId] = useState<string | null>(null);
   const open = openId ? batchMap(db).get(openId) : undefined;
-  const totalValue = rows.reduce((s, r) => s + r.b.qty * r.b.unitCost, 0);
+  // Weighed by what the goods cost, or by cartons for a person who does not see the costs
+  const byCost = useMay()('cost'),
+    worth = (b: Batch) => (byCost ? b.unitCost : 1);
+  const totalValue = rows.reduce((s, r) => s + r.b.qty * worth(r.b), 0);
   const sums = (['expired', 'd30', 'd60', 'd90', 'ok'] as ExpiryBucket[]).map(k => {
     const x = rows.filter(r => r.bucket === k);
     return { k, n: x.length, qty: x.reduce((s, r) => s + r.b.qty, 0), value: x.reduce((s, r) => s + r.b.qty * r.b.unitCost, 0) };
   });
-  const risk = rows.reduce((s, r) => s + (left.get(r.b.id) ?? 0) * r.b.unitCost, 0);
-  const avgLeft = rows.reduce((s, r) => s + Math.max(0, r.remainingPct) * r.b.qty * r.b.unitCost, 0) / Math.max(1, totalValue);
+  const risk = rows.reduce((s, r) => s + (left.get(r.b.id) ?? 0) * worth(r.b), 0);
+  const avgLeft = rows.reduce((s, r) => s + Math.max(0, r.remainingPct) * r.b.qty * worth(r.b), 0) / Math.max(1, totalValue);
   const weeks = useMemo(
     () =>
       Array.from({ length: 16 }, (_, i) => {
@@ -88,12 +89,12 @@ export default function ExpiryCenter() {
         const x = rows.filter(r => r.b.expiryDate >= from && r.b.expiryDate <= to);
         return {
           label: fmtDateShort(from).split(' ')[0] + '/' + (parse(from).getMonth() + 1),
-          value: Math.round(x.reduce((s, r) => s + r.b.qty * r.b.unitCost, 0)),
+          value: Math.round(x.reduce((s, r) => s + r.b.qty * (byCost ? r.b.unitCost : 1), 0)),
           sub: `${fmtDateShort(from)} - ${fmtDateShort(to)} · ${arBatches(x.length)}`,
           color: HEX[dayBucket(i * 7 + 1)],
         };
       }),
-    [rows],
+    [rows, byCost],
   );
   // month calendar
   const first = `${month}-01`,
@@ -142,6 +143,7 @@ export default function ExpiryCenter() {
     { key: 'q', header: 'كراتين', align: 'end', cell: r => num(r.b.qty), sort: r => r.b.qty },
     {
       key: 'v',
+      op: 'cost',
       header: 'القيمة ر.س',
       align: 'end',
       cell: r => money0(r.b.qty * r.b.unitCost),
@@ -233,18 +235,19 @@ export default function ExpiryCenter() {
               <span className="ms-1 text-xs font-normal text-ink-3">{batchWord(s.n)}</span>
             </div>
             <div className="mt-0.5 text-2xs text-ink-3 tabular-nums">
-              {num(s.qty)} كرتونة · {compact(s.value)} ر.س
+              {arCartons(s.qty)}
+              {byCost && ` · ${compact(s.value)} ر.س`}
             </div>
           </button>
         ))}
         <div className="rounded-2xl bg-plum-800 p-3.5 text-white">
           <div className="flex items-center gap-1.5 text-2xs text-lilac-200">
             <ShieldAlert className="h-3 w-3" />
-            قيمة معرضة للتلف
+            {byCost ? 'قيمة معرضة للتلف' : 'كمية معرضة للتلف'}
           </div>
           <div className="mt-1.5 text-2xl font-semibold tabular-nums">
             {compact(risk)}
-            <span className="ms-1 text-xs font-normal text-lilac-200">ر.س</span>
+            <span className="ms-1 text-xs font-normal text-lilac-200">{byCost ? 'ر.س' : 'كرتونة'}</span>
           </div>
           <div className="mt-0.5 text-2xs text-lilac-200">
             {paceKnown(db)
@@ -256,25 +259,30 @@ export default function ExpiryCenter() {
 
       <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,1fr)]">
         <Card>
-          <CardHeader title="قيمة البضاعة التي تنتهي كل أسبوع" sub="الأسابيع الستة عشر القادمة، بالتكلفة الواصلة" />
+          <CardHeader
+            title={byCost ? 'قيمة البضاعة التي تنتهي كل أسبوع' : 'البضاعة التي تنتهي كل أسبوع'}
+            sub={`الأسابيع الستة عشر القادمة، ${byCost ? 'بالتكلفة الواصلة' : 'بالكراتين'}`}
+          />
           <BarChart
             data={weeks}
             height={236}
             tip={d => (
               <>
                 <b>{d.sub}</b>
-                <div>{num(d.value)} ر.س</div>
+                <div>
+                  {num(d.value)} {byCost ? 'ر.س' : 'كرتونة'}
+                </div>
               </>
             )}
           />
           <div className="mt-2 grid grid-cols-3 gap-4 border-t border-line pt-3">
-            <Stat label="متوسط العمر المتبقي" value={pct(avgLeft, 0)} hint="مرجح بالقيمة" />
+            <Stat label="متوسط العمر المتبقي" value={pct(avgLeft, 0)} hint={byCost ? 'مرجح بالقيمة' : 'مرجح بالكمية'} />
             <Stat
               label="أقرب انتهاء"
               value={fmtDateShort(rows.find(r => r.days > 0)?.b.expiryDate)}
               hint={rows.find(r => r.days > 0)?.p.name}
             />
-            <Stat label="دفعات بالمستودع" value={rows.length} hint={`${num(rows.reduce((s, r) => s + r.b.qty, 0))} كرتونة`} />
+            <Stat label="دفعات بالمستودع" value={rows.length} hint={arCartons(rows.reduce((s, r) => s + r.b.qty, 0))} />
           </div>
         </Card>
         <Card>
@@ -450,7 +458,7 @@ export default function ExpiryCenter() {
               rows={road}
               empty="لا توجد بضاعة في الطريق"
               rowKey={x => x.ship + x.key}
-              onRow={x => nav(`/shipments/${x.ship}`)}
+              rowTo={x => `/shipments/${x.ship}`}
               search={x => `${x.p.name} ${x.lot} ${x.ship}`}
               columns={[
                 {

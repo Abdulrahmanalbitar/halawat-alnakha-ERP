@@ -65,6 +65,8 @@ export interface Perf {
   samples: number;
   newCustomers: number;
 }
+/** Whether a visit or a call ended with a sale: goods on the spot, or an order that is delivered later. */
+export const tookOrder = (v: Pick<Visit, 'invoiceId' | 'orderId'>) => !!(v.invoiceId || v.orderId);
 const noPerf = (): Perf => ({ sales: 0, collected: 0, invoices: 0, contacts: 0, orders: 0, samples: 0, newCustomers: 0 });
 /** Everything a rep did between two dates, read from the invoices, receipts, visits and customer files. */
 export function computePerf(db: DB, from: string, to: string) {
@@ -95,7 +97,7 @@ export function computePerf(db: DB, from: string, to: string) {
     const x = m.get(v.repId);
     if (!x || v.status !== 'done' || !within(v.date)) continue;
     x.contacts++;
-    if (v.invoiceId) x.orders++;
+    if (tookOrder(v)) x.orders++;
     if (v.samples) x.samples++;
   }
   for (const c of db.customers) {

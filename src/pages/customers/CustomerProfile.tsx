@@ -6,7 +6,9 @@ import {
   CalendarPlus,
   CheckCircle2,
   ClipboardPen,
+  FileText,
   MapPin,
+  PackagePlus,
   Pencil,
   Phone,
   Plus,
@@ -16,7 +18,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { Branch, CreditPaper } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { ACC, agingBuckets } from '../../data/engine';
 import {
   Avatar,
@@ -36,11 +38,14 @@ import {
   Progress,
   Stat,
   Tabs,
+  NotThere,
 } from '../../components/ui';
 import { BarChart, HBars } from '../../components/charts';
 import { Logo } from '../../components/brand';
 import { ContactModal, placeText, type ContactInput } from '../../components/visits';
 import { ContactLog } from '../../components/visits/ContactLog';
+import { CustomerDeals } from '../../components/orders/History';
+import { OrderEditor } from '../../components/orders/OrderEditor';
 import { CUSTOMER_STATUS, PRICE_LIST, missingPapers, shelfRule } from '../../lib/customers';
 import { CREDIT_PAPERS, GRADE, SHELF, branchPlans, branchVisits } from '../../lib/plan';
 import { arInvoices } from '../../lib/ar';
@@ -55,6 +60,7 @@ import {
   productMap,
   repMap,
 } from '../../lib/selectors';
+import { partyOf } from '../../lib/salesOrders';
 import { TODAY, diffDays, fmtDate, fmtMonth, monthKey } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
 import { printPage } from '../../lib/export';
@@ -65,12 +71,14 @@ export default function CustomerProfile() {
   const { id } = useParams(),
     db = useDB(),
     act = useAct(),
+    may = useMay(),
     nav = useNavigate();
-  const [tab, setTab] = useState<'statement' | 'invoices' | 'vouchers' | 'visits' | 'branches'>('statement'),
+  const [tab, setTab] = useState<'statement' | 'invoices' | 'orders' | 'vouchers' | 'visits' | 'branches'>('statement'),
     [lim, setLim] = useState<number | '' | null>(null),
     [edit, setEdit] = useState(false),
     [branch, setBranch] = useState<Branch | null>(null),
-    [contact, setContact] = useState<ContactInput | null>(null);
+    [contact, setContact] = useState<ContactInput | null>(null),
+    [order, setOrder] = useState<'order' | 'quote'>();
   const c = db.customers.find(x => x.id === id);
   const inv = useMemo(() => db.invoices.filter(i => i.customerId === id), [db, id]),
     back = useMemo(() => db.creditNotes.filter(n => n.customerId === id), [db, id]);
@@ -83,7 +91,7 @@ export default function CustomerProfile() {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
   }, [inv, back]);
-  if (!c) return <div className="p-10 text-center text-ink-3">العميل غير موجود</div>;
+  if (!c) return <NotThere title="العميل غير موجود" list="كل العملاء" to="/customers" />;
   const pm = productMap(db),
     bal = custBalances(db).get(c.id) ?? 0,
     adv = -(custAdvances(db).get(c.id) ?? 0),
@@ -92,10 +100,13 @@ export default function CustomerProfile() {
   const visits = db.visits.filter(v => v.customerId === c.id),
     contacts = visits.filter(v => v.date <= TODAY),
     branches = db.branches.filter(b => b.customerId === c.id),
+    deals =
+      db.orders.filter(o => o.customerId === c.id).length + db.quotes.filter(q => partyOf(db, q)?.customer?.id === c.id).length,
     missing = missingPapers(c);
   const togglePaper = (k: CreditPaper) => {
     const papers = c.papers?.includes(k) ? c.papers.filter(x => x !== k) : [...(c.papers ?? []), k],
-      done = c.status === 'review' && !missingPapers({ papers }).length;
+      // The account opens with the last paper, when the one who hands it in may open accounts
+      done = c.status === 'review' && may('customers.approve') && !missingPapers({ papers }).length;
     act('customerSave', { id: c.id, patch: { papers, ...(done ? { status: 'active', note: undefined } : {}) } });
   };
   const months = [...new Set(inv.map(i => monthKey(i.date)))].sort().map(m => ({
@@ -150,30 +161,25 @@ export default function CustomerProfile() {
             >
               كشف حساب
             </Button>
-            {c.creditLimit > 0 &&
-              (c.status !== 'active' ? (
-                <Button
-                  icon={<CheckCircle2 className="h-4 w-4" />}
-                  onClick={() => act('customerStatus', { id: c.id, status: 'active' })}
-                >
-                  {c.status === 'hold' ? 'إعادة الآجل' : 'اعتماد الآجل'}
-                </Button>
-              ) : (
-                <Button
-                  variant="danger"
-                  icon={<Ban className="h-4 w-4" />}
-                  onClick={() => act('customerStatus', { id: c.id, status: 'hold' })}
-                >
-                  إيقاف الآجل
-                </Button>
-              ))}
-            <Button icon={<ClipboardPen className="h-4 w-4" />} onClick={() => setContact({ mode: 'log', customerId: c.id })}>
+            <Button
+              op="visitAdd"
+              icon={<ClipboardPen className="h-4 w-4" />}
+              onClick={() => setContact({ mode: 'log', customerId: c.id })}
+            >
               متابعة
             </Button>
-            <Button icon={<Receipt className="h-4 w-4" />} onClick={() => nav(`/sales/invoices?new=1&customer=${c.id}`)}>
+            <Button op="orderSave" icon={<PackagePlus className="h-4 w-4" />} onClick={() => setOrder('order')}>
+              طلب
+            </Button>
+            <Button
+              op="sales.create"
+              icon={<Receipt className="h-4 w-4" />}
+              onClick={() => nav(`/sales/invoices?new=1&customer=${c.id}`)}
+            >
               فاتورة
             </Button>
             <Button
+              op="voucher"
               variant="primary"
               icon={<Wallet className="h-4 w-4" />}
               onClick={() => nav(`/finance/vouchers/new?kind=receipt&party=${c.id}`)}
@@ -199,7 +205,12 @@ export default function CustomerProfile() {
                   {placeText(c)}
                 </div>
               </div>
-              <IconButton label="تعديل البيانات" className="self-start border border-line-2" onClick={() => setEdit(true)}>
+              <IconButton
+                op="customerSave"
+                label="تعديل البيانات"
+                className="self-start border border-line-2"
+                onClick={() => setEdit(true)}
+              >
                 <Pencil className="h-3.5 w-3.5" />
               </IconButton>
             </div>
@@ -236,7 +247,7 @@ export default function CustomerProfile() {
             <CardHeader
               title="الائتمان"
               actions={
-                <Button size="sm" onClick={() => setLim(c.creditLimit)}>
+                <Button op="customerStatus" size="sm" onClick={() => setLim(c.creditLimit)}>
                   تعديل الحد
                 </Button>
               }
@@ -257,6 +268,29 @@ export default function CustomerProfile() {
               <KV k="أكثر من 60" v={<span className={ag.d90 + ag.d90p > 0 ? 'text-bad' : ''}>{money(ag.d90 + ag.d90p)}</span>} />
               {adv > 0.01 && <KV k="دفعات مقدمة" v={money(adv)} />}
             </div>
+            {c.creditLimit > 0 &&
+              (c.status !== 'active' ? (
+                <Button
+                  op="customerStatus"
+                  size="sm"
+                  className="mt-3 w-full"
+                  icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                  onClick={() => act('customerStatus', { id: c.id, status: 'active' })}
+                >
+                  {c.status === 'hold' ? 'إعادة البيع الآجل' : 'اعتماد البيع الآجل'}
+                </Button>
+              ) : (
+                <Button
+                  op="customerStatus"
+                  size="sm"
+                  variant="danger"
+                  className="mt-3 w-full"
+                  icon={<Ban className="h-3.5 w-3.5" />}
+                  onClick={() => act('customerStatus', { id: c.id, status: 'hold' })}
+                >
+                  إيقاف البيع الآجل
+                </Button>
+              ))}
             {c.creditLimit > 0 && (
               <div className="mt-3 border-t border-line pt-3">
                 <div className="mb-2 flex items-center justify-between text-xs">
@@ -270,6 +304,7 @@ export default function CustomerProfile() {
                         type="checkbox"
                         className="h-4 w-4 accent-plum-800"
                         checked={!!c.papers?.includes(k)}
+                        disabled={!may('customers.approve')}
                         onChange={() => togglePaper(k)}
                       />
                       {CREDIT_PAPERS[k]}
@@ -293,7 +328,13 @@ export default function CustomerProfile() {
           <div className="no-print grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
             <Card className="grid grid-cols-2 gap-5">
               <Stat label="صافي المشتريات" value={money0(net)} unit="ر.س" hint={bought ? arInvoices(bought) : 'لا فواتير بعد'} />
-              <Stat label="ربحنا منه" value={money0(net - cost)} unit="ر.س" hint={`هامش ${pct(net ? 1 - cost / net : 0)}`} />
+              <Stat
+                op="cost"
+                label="ربحنا منه"
+                value={money0(net - cost)}
+                unit="ر.س"
+                hint={`هامش ${pct(net ? 1 - cost / net : 0)}`}
+              />
               <Stat label="متوسط الفاتورة" value={money0(bought ? net / bought : 0)} unit="ر.س" />
               <Stat label="يسدد خلال" value={dso ? dso.toFixed(0) : '—'} unit="يوم" hint={`المتفق عليه ${c.termsDays}`} />
             </Card>
@@ -330,8 +371,9 @@ export default function CustomerProfile() {
               items={[
                 { value: 'statement', label: 'كشف الحساب', count: rows.length },
                 { value: 'invoices', label: 'الفواتير', count: inv.length },
+                { value: 'orders', label: 'الطلبات والعروض', count: deals },
                 { value: 'vouchers', label: 'سندات القبض', count: vs.length },
-                { value: 'visits', label: 'الزيارات والمتابعة', count: contacts.length },
+                { value: 'visits', label: 'الزيارات', count: contacts.length },
                 { value: 'branches', label: 'المعارض والفروع', count: branches.length },
               ]}
             />
@@ -343,15 +385,12 @@ export default function CustomerProfile() {
                   rowKey={r => r.jeId}
                   pageSize={14}
                   dense
-                  onRow={r =>
-                    r.ref &&
-                    nav(
-                      r.ref.startsWith('INV')
-                        ? `/sales/invoices/${r.ref}`
-                        : r.ref.startsWith('RV')
-                          ? `/finance/vouchers/${r.ref}`
-                          : `/finance/journal?je=${r.jeId}`,
-                    )
+                  rowTo={r =>
+                    r.ref?.startsWith('INV')
+                      ? `/sales/invoices/${r.ref}`
+                      : r.ref?.startsWith('RV')
+                        ? `/finance/vouchers/${r.ref}`
+                        : r.ref && `/finance/journal?je=${r.jeId}`
                   }
                   columns={[
                     { key: 'd', header: 'التاريخ', cell: r => fmtDate(r.date) },
@@ -393,7 +432,7 @@ export default function CustomerProfile() {
                 rows={inv.slice().reverse()}
                 empty="لا توجد فواتير لهذا العميل بعد"
                 rowKey={i => i.id}
-                onRow={i => nav(`/sales/invoices/${i.id}`)}
+                rowTo={i => `/sales/invoices/${i.id}`}
                 pageSize={14}
                 dense
                 columns={[
@@ -416,10 +455,29 @@ export default function CustomerProfile() {
                 ]}
               />
             )}
+            {tab === 'orders' && (
+              <div>
+                <div className="mb-3 flex justify-end gap-2">
+                  <Button op="quoteSave" size="sm" icon={<FileText className="h-3.5 w-3.5" />} onClick={() => setOrder('quote')}>
+                    عرض سعر
+                  </Button>
+                  <Button
+                    op="orderSave"
+                    size="sm"
+                    icon={<PackagePlus className="h-3.5 w-3.5" />}
+                    onClick={() => setOrder('order')}
+                  >
+                    طلب
+                  </Button>
+                </div>
+                <CustomerDeals id={c.id} />
+              </div>
+            )}
             {tab === 'visits' && (
               <div>
                 <div className="mb-3 flex justify-end">
                   <Button
+                    op="visitAdd"
                     size="sm"
                     icon={<CalendarPlus className="h-3.5 w-3.5" />}
                     onClick={() => setContact({ mode: 'plan', customerId: c.id })}
@@ -433,7 +491,12 @@ export default function CustomerProfile() {
             {tab === 'branches' && (
               <div>
                 <div className="mb-3 flex justify-end">
-                  <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setBranch(newBranch(c.id, c.city))}>
+                  <Button
+                    op="branchSave"
+                    size="sm"
+                    icon={<Plus className="h-3.5 w-3.5" />}
+                    onClick={() => setBranch(newBranch(c.id, c.city))}
+                  >
                     فرع
                   </Button>
                 </div>
@@ -478,7 +541,7 @@ export default function CustomerProfile() {
                 rows={vs.slice().reverse()}
                 empty="لا توجد سندات لهذا العميل بعد"
                 rowKey={v => v.id}
-                onRow={v => nav(`/finance/vouchers/${v.id}`)}
+                rowTo={v => `/finance/vouchers/${v.id}`}
                 pageSize={14}
                 dense
                 columns={[
@@ -507,6 +570,7 @@ export default function CustomerProfile() {
       {edit && <CustomerForm customer={c} onClose={() => setEdit(false)} />}
       {branch && <BranchForm branch={branch} onClose={() => setBranch(null)} />}
       {contact && <ContactModal {...contact} onClose={() => setContact(null)} />}
+      {order && <OrderEditor kind={order} customerId={c.id} onClose={() => setOrder(undefined)} />}
       {lim !== null && (
         <Modal
           open

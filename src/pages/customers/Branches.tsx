@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarPlus, ClipboardPen, Pencil, Plus } from 'lucide-react';
 import type { Branch, ShelfState } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { Badge, Button, Card, DataTable, Drawer, Empty, KV, PageHeader, Select, Stat, cn } from '../../components/ui';
 import { CsvButton } from '../../components/common';
 import { ContactModal, placeText, type ContactInput } from '../../components/visits';
@@ -10,7 +10,7 @@ import { ContactLog } from '../../components/visits/ContactLog';
 import { GRADE, SHELF, branchPlans, branchVisits } from '../../lib/plan';
 import { customerMap, repMap } from '../../lib/selectors';
 import { TODAY, diffDays, fmtDate, fmtDateShort } from '../../lib/dates';
-import { arDays } from '../../lib/ar';
+import { arCustomers, arDays } from '../../lib/ar';
 import { num } from '../../lib/format';
 import { BranchForm, newBranch } from './BranchForm';
 
@@ -81,7 +81,7 @@ export default function Branches() {
                 ])
               }
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEdit(newBranch())}>
+            <Button op="branchSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEdit(newBranch())}>
               معرض أو فرع
             </Button>
           </>
@@ -91,7 +91,7 @@ export default function Branches() {
         <Stat
           label="كل المواقع"
           value={num(db.branches.length)}
-          hint={`عند ${num(new Set(db.branches.map(b => b.customerId)).size)} عميلاً`}
+          hint={`عند ${arCustomers(new Set(db.branches.map(b => b.customerId)).size, 'of')}`}
         />
         {(Object.keys(SHELF) as ShelfState[]).map(k => (
           <Filter key={k} on={shelf === k} onClick={() => setShelf(shelf === k ? '' : k)}>
@@ -230,6 +230,7 @@ function BranchDrawer({
 }) {
   const db = useDB(),
     act = useAct(),
+    may = useMay(),
     nav = useNavigate(),
     c = customerMap(db).get(b.customerId),
     next = branchPlans(db).get(b.id),
@@ -243,17 +244,19 @@ function BranchDrawer({
       sub={c?.name}
       footer={
         <>
-          <Button icon={<Pencil className="h-4 w-4" />} onClick={onEdit}>
+          <Button op="branchSave" icon={<Pencil className="h-4 w-4" />} onClick={onEdit}>
             تعديل
           </Button>
           <span className="flex-1" />
           <Button
+            op="visitAdd"
             icon={<CalendarPlus className="h-4 w-4" />}
             onClick={() => setContact({ mode: 'plan', ...who, goal: 'display' })}
           >
             جدولة
           </Button>
           <Button
+            op="visitAdd"
             variant="primary"
             icon={<ClipboardPen className="h-4 w-4" />}
             onClick={() => setContact({ mode: 'log', ...who, goal: 'display' })}
@@ -271,10 +274,11 @@ function BranchDrawer({
               <button
                 key={k}
                 aria-pressed={b.shelf === k}
+                disabled={!may('branchSave')}
                 onClick={() => b.shelf !== k && act('branchSave', { branch: { ...b, shelf: k } })}
                 className={cn(
                   'flex items-center gap-2 rounded-xl border px-3 py-2 text-sm',
-                  b.shelf === k ? 'border-plum-400 bg-plum-50 font-semibold' : 'border-line-2 hover:bg-canvas',
+                  b.shelf === k ? 'border-plum-400 bg-plum-50 font-semibold' : 'border-line-2 enabled:hover:bg-canvas',
                 )}
               >
                 <span className={cn('h-2 w-2 rounded-full', DOT[k])} />

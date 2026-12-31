@@ -14,7 +14,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import type { Voucher } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { ACC } from '../../data/engine';
 import {
   Badge,
@@ -48,6 +48,7 @@ const ICON: Record<string, typeof Banknote> = {
 };
 export default function Banks() {
   const db = useDB(),
+    may = useMay(),
     act = useAct(),
     nav = useNavigate(),
     am = accountMap(db),
@@ -136,11 +137,11 @@ export default function Banks() {
         actions={
           <>
             {own && (
-              <Button icon={<Flag className="h-4 w-4" />} onClick={() => setParams({ open: '1' })}>
+              <Button op="openBalances" icon={<Flag className="h-4 w-4" />} onClick={() => setParams({ open: '1' })}>
                 أرصدة البداية
               </Button>
             )}
-            <Button variant="primary" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => setTr(true)}>
+            <Button op="journal" variant="primary" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => setTr(true)}>
               تحويل أو إيداع
             </Button>
           </>
@@ -214,6 +215,7 @@ export default function Banks() {
                   </span>
                   {x.kind === 'fee' ? (
                     <Button
+                      op="journal"
                       size="sm"
                       variant="dark"
                       onClick={() =>
@@ -232,6 +234,7 @@ export default function Banks() {
                     </Button>
                   ) : (
                     <Button
+                      op="voucher"
                       size="sm"
                       variant="dark"
                       onClick={() => nav(`/finance/vouchers/new?kind=receipt&party=${payer}&amt=${x.v}&ref=${pRef}`)}
@@ -303,7 +306,7 @@ export default function Banks() {
           rows={chq}
           empty="لا توجد شيكات"
           rowKey={v => v.id}
-          onRow={v => nav(`/finance/vouchers/${v.id}`)}
+          rowTo={v => `/finance/vouchers/${v.id}`}
           pageSize={15}
           search={v => `${v.chequeNo} ${v.partyName}`}
           columns={[
@@ -346,7 +349,7 @@ export default function Banks() {
           ]}
         />
       )}
-      {params.get('open') && <OpeningBalances onClose={() => setParams({})} />}
+      {params.get('open') && may('openBalances') && <OpeningBalances onClose={() => setParams({})} />}
       {tr && (
         <Modal
           open
@@ -359,8 +362,8 @@ export default function Banks() {
               <Button
                 variant="primary"
                 disabled={!amt || f === t || Number(amt) > (bal.get(f) ?? 0)}
-                onClick={() => {
-                  const r = act('journal', {
+                onClick={async () => {
+                  const r = await act('journal', {
                     date: TODAY,
                     memo: `تحويل من ${am.get(f)!.name} إلى ${am.get(t)!.name}`,
                     lines: [
@@ -414,7 +417,7 @@ function StatementCheck({ book }: { book: number }) {
     <Card>
       <CardHeader title="مطابقة مع كشف البنك" sub="اكتب الرصيد الظاهر في تطبيق البنك" />
       <Field label="رصيد كشف البنك">
-        <NumberInput value={stmt} onValue={setStmt} placeholder="0.00" />
+        <NumberInput signed value={stmt} onValue={setStmt} placeholder="0.00" />
       </Field>
       <div className="mt-4 flex justify-between text-sm">
         <span className="text-ink-3">الرصيد في الدفاتر</span>

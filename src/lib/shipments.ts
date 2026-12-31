@@ -12,10 +12,10 @@ import type {
   Truck,
 } from '../data/types';
 import { STOP_KEYS, TOWNS, originProgress } from '../data/geo/places';
-import { arCartons, arCount, arDays, arItems } from './ar';
-import { TODAY, diffDays, fmtDate, fmtDateShort, iso } from './dates';
+import { arCartons, arCount, arDays, arItemsAlone } from './ar';
+import { TODAY, diffDays, fmtDate, fmtDateShort, stamp } from './dates';
 import { num } from './format';
-import { pad, r2, sumBy } from './num';
+import { r2, sumBy } from './num';
 import { isHeld, memo, supplierMap } from './selectors';
 
 // ---------- the trip ----------
@@ -45,18 +45,12 @@ export const STOPS: Record<StageKey, Stop> = {
     status: 'delivered',
   },
 };
-const stamp = (t: number) => {
-  const d = new Date(t);
-  return `${iso(d)}T${pad(d.getHours(), 2)}:${pad(d.getMinutes(), 2)}`;
-};
 const HALF_HOUR = 1800000;
 /** Hours from one moment to a later one, both written as 2027-01-14T10:30. */
 export const hoursBetween = (from: string, to: string) => (new Date(to).getTime() - new Date(from).getTime()) / 3600000;
 /** A moment some hours after another, on the nearest half hour. */
 export const hoursAfter = (at: string, hours: number) =>
   stamp(Math.round((new Date(at).getTime() + hours * 3600000) / HALF_HOUR) * HALF_HOUR);
-/** The present moment, written the same way. */
-export const rightNow = () => stamp(Date.now());
 
 /** The stops of one trip with the time each one is planned for, spread between the day it leaves and the day it should arrive. */
 export function planStages(x: {
@@ -278,7 +272,7 @@ export function shipText(db: DB, s: Shipment) {
     `المكان: ${whereIs(s)}`,
     news && !isLoading(s) && `آخر خبر: ${news.text} (${fmtAt(news.time)})`,
     s.deliveredDate ? `استُلمت: ${fmtDate(s.deliveredDate)}` : `الوصول المتوقع: ${fmtDate(s.eta)}`,
-    `الحمولة: ${arItems(new Set(lots.map(l => l.productId)).size)}، ${arCartons(s.cartons)}، ${num(s.weightKg)} كغ`,
+    `الحمولة: ${arItemsAlone(new Set(lots.map(l => l.productId)).size)}، ${arCartons(s.cartons)}، ${num(s.weightKg)} كغ`,
     first && `أقرب انتهاء: ${fmtDate(first)}`,
     t.driver && `السائق: ${[t.driver, t.phone, t.plate].filter(Boolean).join('، ')}`,
   ]

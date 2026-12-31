@@ -3,6 +3,7 @@ import { landedCost } from '../../data/engine';
 import { arCartons, arCount, arItems } from '../ar';
 import { TODAY, diffDays, fmtDate, relDays } from '../dates';
 import { money, money0, num, pct } from '../format';
+import { ordered } from '../refill';
 import { isHeld, productMap, supplierMap } from '../selectors';
 import { shipChecks } from '../shipAdvice';
 import {
@@ -36,13 +37,13 @@ const named = ({ db, q }: Question): Shipment | undefined => {
   const words = wordsOf(q);
   return db.shipments.find(s => words.some(w => w === s.id.toLowerCase() || (/^\d{3}$/.test(w) && s.id.endsWith(`-${w}`))));
 };
-const NONE = {
-  text: 'لا توجد شحنة في الطريق الآن. افتح شحنة من أمر شراء معتمد، فتظهر شاحنتها وحمولتها وتواريخ صلاحيتها.',
+const noTruck = ({ may }: Question) => ({
+  text: `لا توجد شحنة في الطريق الآن.${may('shipmentSave') ? ' افتح شحنة من أمر شراء معتمد، فتظهر شاحنتها وحمولتها وتواريخ صلاحيتها.' : ''}`,
   links: [
     { label: 'شحنة جديدة', to: '/shipments/new', primary: true },
     { label: 'أوامر الشراء', to: '/purchasing/orders' },
   ],
-};
+});
 const file = (s: Shipment, primary = true) => ({ label: `ملف ${s.id}`, to: `/shipments/${s.id}`, primary });
 
 /** «شو في الشاحنة؟»: what is on board and when it runs out. */
@@ -50,7 +51,7 @@ const load: Rule = x => {
   if (!x.has(...TRUCK) || !x.has('حموله', 'شو في', 'شو علي', 'محمل', 'بضاعه', 'اصناف', 'صلاحي', 'انتهاء', 'تنتهي', 'كرتون'))
     return;
   const s = named(x) ?? nextOne(x.db);
-  if (!s) return NONE;
+  if (!s) return noTruck(x);
   const pm = productMap(x.db),
     lots = lotsOf(s).sort((a, b) => (a.expiryDate || '9').localeCompare(b.expiryDate || '9')),
     first = firstExpiry(s),
@@ -80,7 +81,7 @@ const papers: Rule = x => {
   if (!x.has('مستند', 'ورق', 'اوراق', 'وثيق', 'وثائق', 'شهاد', 'بيان', 'ناقص', 'ينقص')) return;
   const one = named(x),
     list = one ? [one] : live(x.db);
-  if (!list.length) return NONE;
+  if (!list.length) return noTruck(x);
   const rows = list.flatMap(s =>
     s.docs
       .map(d => [s.id, d.label, paperState(s, d)] as const)
@@ -98,7 +99,7 @@ const papers: Rule = x => {
           rows: rows.slice(0, 10).map(([id, l, state]) => [id, l, PAPER_STATE[state].label]),
         }
       : undefined,
-    links: [{ label: 'الجمارك والفسح', to: '/purchasing/customs', primary: true }],
+    links: [{ label: 'الجمارك والفسح', to: '/purchasing/customs', primary: true }, file(one ?? list[0], false)],
   };
 };
 /** «كم تكلف الكرتونة؟»: what a carton costs by the time it is on the shelf. */
@@ -149,7 +150,7 @@ const where: Rule = x => {
     };
   }
   const l = live(db);
-  if (!l.length) return NONE;
+  if (!l.length) return noTruck(x);
   const loading = l.filter(isLoading).length,
     moving = l.length - loading,
     state = [moving && `${count(moving)} بالطريق`, loading && `${count(loading)} في المصنع`].filter(Boolean).join(' و'),
@@ -171,7 +172,8 @@ const where: Rule = x => {
 };
 /** «وفي الطريق 240 كرتونة» for the answer about one item. */
 export const comingText = (db: DB, productId: string) => {
-  const n = onTheWay(db).get(productId);
-  return n ? ` وفي الطريق ${arCartons(n)}.` : '';
+  const n = onTheWay(db).get(productId),
+    more = ordered(db).get(productId);
+  return (n ? ` وفي الطريق ${arCartons(n)}.` : '') + (more ? ` ومطلوب من المصنع ${arCartons(more)} لم تُحمّل بعد.` : '');
 };
-export const SHIP_RULES = [load, papers, cost, where];
+export const SHIP_RULES = { load, papers, cost, where };

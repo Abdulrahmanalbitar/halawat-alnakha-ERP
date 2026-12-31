@@ -15,6 +15,7 @@ import type {
 } from '../types';
 import { PRODUCT_LIST, DEMAND, SUPPLIERS, REPS, VEHICLES, EMPLOYEES, USERS, buildCustomers } from './master';
 import { PLAN_RULES, emptyDB } from './empty';
+import { buildOrders } from './orders';
 import { buildSales } from './sales';
 import { STOP_KEYS, originProgress, stopProgress } from '../geo/places';
 import { offerLine } from '../../lib/offers';
@@ -1111,6 +1112,7 @@ export function buildDB(): DB {
   buildToday(db, rng);
   buildPeripheral(db, rng);
   buildSales(db);
+  buildOrders(db);
   return db;
 }
 
@@ -1422,39 +1424,6 @@ function buildPeripheral(db: DB, rng: ReturnType<typeof makeRng>) {
     db.payroll.push({ month: cm, status: 'draft', lines: db.employees.filter(e => onPayroll(e, cm)).map(e => payLine(e, cm)) });
   }
 
-  // quotes & orders
-  const someC = db.customers.filter(c => c.type === 'هايبر ماركت' || c.type === 'سوبرماركت');
-  for (let k = 0; k < 7; k++) {
-    const c = someC[(k * 5) % someC.length];
-    const lines = [0, 1, 2, 3].map(j => {
-      const p = db.products[(k * 3 + j * 5) % db.products.length];
-      return { productId: p.id, qty: rng.int(10, 40), price: p.priceKey };
-    });
-    db.quotes.push({
-      id: `QT-2026-${pad(310 + k, 4)}`,
-      date: D(-k * 3 - 1),
-      customerId: c.id,
-      lines,
-      validTo: D(-k * 3 + 14),
-      status: (['sent', 'accepted', 'draft', 'sent', 'expired', 'accepted', 'sent'] as const)[k],
-    });
-  }
-  for (let k = 0; k < 9; k++) {
-    const c = someC[(k * 3 + 1) % someC.length];
-    const lines = [0, 1, 2].map(j => {
-      const p = db.products[(k * 4 + j * 7) % db.products.length];
-      return { productId: p.id, qty: rng.int(6, 30), price: p.priceWholesale };
-    });
-    db.orders.push({
-      id: `SO-2026-${pad(880 + k, 4)}`,
-      date: D(-(k % 3)),
-      customerId: c.id,
-      repId: c.repId || 'R-06',
-      lines,
-      deliveryDate: D(1 + (k % 3)),
-      status: (['new', 'picking', 'ready', 'new', 'picking', 'delivered', 'new', 'ready', 'picking'] as const)[k],
-    });
-  }
   // stocktakes
   const zoneC = db.batches.filter(b => b.location.startsWith('C') && b.qty > 0).slice(0, 14);
   db.stocktakes.push({

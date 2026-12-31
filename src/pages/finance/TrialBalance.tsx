@@ -74,10 +74,10 @@ export default function TrialBalance() {
       <Card className="no-print mb-4">
         <div className="flex flex-wrap items-end gap-3">
           <Field label="من">
-            <Input type="date" value={from} onChange={e => setFrom(e.target.value)} />
+            <Input type="date" value={from} onChange={e => e.target.value && setFrom(e.target.value)} />
           </Field>
           <Field label="إلى">
-            <Input type="date" value={to} onChange={e => setTo(e.target.value)} />
+            <Input type="date" value={to} onChange={e => e.target.value && setTo(e.target.value)} />
           </Field>
           <Segmented
             value={zero}

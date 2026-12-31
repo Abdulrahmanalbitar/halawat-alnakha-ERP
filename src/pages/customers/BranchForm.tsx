@@ -35,8 +35,9 @@ export function BranchForm({ branch, onClose }: { branch: Branch; onClose: () =>
           <Button
             variant="primary"
             disabled={!b.customerId || !b.name.trim()}
-            onClick={() =>
-              act('branchSave', { branch: { ...b, name: b.name.trim(), note: b.note?.trim() || undefined } }).ok && onClose()
+            onClick={async () =>
+              (await act('branchSave', { branch: { ...b, name: b.name.trim(), note: b.note?.trim() || undefined } })).ok &&
+              onClose()
             }
           >
             حفظ

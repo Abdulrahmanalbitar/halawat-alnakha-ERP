@@ -52,6 +52,7 @@ export function Commission({ month }: { month: string }) {
           )}
           {!run && !running && (
             <Button
+              op="commissionApprove"
               variant="primary"
               disabled={!rows.length}
               icon={<CheckCircle2 className="h-4 w-4" />}
@@ -61,10 +62,19 @@ export function Commission({ month }: { month: string }) {
             </Button>
           )}
           {run?.status === 'approved' && (
-            <PayButton amount={run.total} label="صرف العمولات" onPay={bank => act('commissionPay', { month, bank })} />
+            <PayButton
+              op="commissionPay"
+              amount={run.total}
+              label="صرف العمولات"
+              onPay={bank => act('commissionPay', { month, bank })}
+            />
           )}
           {run && (
-            <Button icon={<FileText className="h-4 w-4" />} onClick={() => nav(`/finance/journal?je=${run.jeId}`)}>
+            <Button
+              op="finance.view"
+              icon={<FileText className="h-4 w-4" />}
+              onClick={() => nav(`/finance/journal?je=${run.jeId}`)}
+            >
               القيد
             </Button>
           )}

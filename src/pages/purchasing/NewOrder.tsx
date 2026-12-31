@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { Send, Trash2 } from 'lucide-react';
 import type { POStatus, Product } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
-import { Button, Field, IconButton, Input, Modal, NumberInput, Select } from '../../components/ui';
+import { Badge, Button, Field, IconButton, Input, Modal, NumberInput, Select } from '../../components/ui';
 import { ProductCell } from '../../components/common';
 import { freeId } from '../../data/opsKit';
 import { productMap, stockByProduct, supplierMap, velocity } from '../../lib/selectors';
-import { arCount } from '../../lib/ar';
+import { arCartons, arCount } from '../../lib/ar';
 import { TODAY, addDays } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
 import { priceOf } from '../../lib/shipForm';
+import { ordered, refill, unmet } from '../../lib/refill';
 import { TRUCK_CBM, TRUCK_KG, onTheWay } from '../../lib/shipments';
 import { Capacity } from '../shipments/shared';
 import { SupplierPick } from './SupplierPick';
@@ -23,14 +24,14 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
   const [cover, setCover] = useState<number | ''>(45);
   const stock = stockByProduct(db),
     vel = velocity(db),
-    onWay = onTheWay(db);
-  const refill = (p: Product, c: number) => ({
+    onWay = onTheWay(db),
+    sent = ordered(db);
+  const lineOf = (p: Product, days: number) => ({
     productId: p.id,
-    qty: (Math.max(0, Math.ceil(((vel.get(p.id) ?? 0) * c - stock.get(p.id)!.sellable - (onWay.get(p.id) ?? 0)) / 10) * 10) ||
-      '') as number | '',
+    qty: (refill(db, p.id, days) || '') as number | '',
     priceUsd: (priceOf(db, p) || '') as number | '',
   });
-  const suggest = (sid: string, c: number) => db.products.filter(p => sid && p.supplierId === sid).map(p => refill(p, c));
+  const suggest = (sid: string, days: number) => db.products.filter(p => sid && p.supplierId === sid).map(p => lineOf(p, days));
   // start from the supplier whose items need the biggest refill
   const need = (sid: string) => suggest(sid, 45).reduce((a, l) => a + Number(l.qty) * Number(l.priceUsd), 0);
   const [sup, setSup] = useState(() => [...goods].sort((a, b) => need(b.id) - need(a.id))[0]?.id ?? '');
@@ -49,8 +50,8 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
   const usd = act2.reduce((a, l) => a + Number(l.qty) * Number(l.priceUsd), 0),
     kg = act2.reduce((a, l) => a + Number(l.qty) * pm.get(l.productId)!.cartonKg, 0),
     cbm = act2.reduce((a, l) => a + Number(l.qty) * pm.get(l.productId)!.cartonCbm, 0);
-  const save = (status: POStatus) => {
-    const r = act('poAdd', {
+  const save = async (status: POStatus) => {
+    const r = await act('poAdd', {
       id: freeId(db.pos, `PO-${TODAY.slice(0, 4)}`, 4),
       supplierId: sup,
       date: TODAY,
@@ -71,7 +72,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       width={860}
       title="أمر شراء جديد"
-      sub="الكميات المقترحة محسوبة من سرعة البيع والمتاح وما هو في الطريق"
+      sub="الكميات المقترحة محسوبة من سرعة البيع، بعد خصم المتاح وما هو في الطريق أو مطلوب بأمر سابق"
       footer={
         <>
           <div className="me-auto text-sm">
@@ -98,10 +99,11 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
         </Field>
         <Field label="تغطية (أيام)">
           <NumberInput
+            whole
             value={cover}
             onValue={v => {
               setCover(v);
-              if (v) setLines(lines.map(l => ({ ...l, qty: refill(pm.get(l.productId)!, Number(v)).qty })));
+              if (v) setLines(lines.map(l => ({ ...l, qty: refill(db, l.productId, Number(v)) || '' })));
             }}
           />
         </Field>
@@ -109,7 +111,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
           <Input value={note} onChange={e => setNote(e.target.value)} placeholder="اختياري" />
         </Field>
       </div>
-      <div className="mt-4 overflow-x-auto rounded-xl border border-line">
+      <div className="x-scroll mt-4 rounded-xl border border-line">
         <table className="w-full text-sm">
           <thead className="bg-canvas/70 text-2xs text-ink-3">
             <tr>
@@ -127,12 +129,21 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
                 <tr key={l.productId} className="border-t border-line">
                   <td className="px-3 py-1.5">
                     <ProductCell p={p} size={28} />
+                    {unmet(db, p.id) > 0 && (
+                      <Badge tone="bad" className="mt-1">
+                        تنقص طلبات العملاء {arCartons(unmet(db, p.id))}
+                      </Badge>
+                    )}
                   </td>
                   <td className="px-3 tabular-nums">{num(stock.get(p.id)!.sellable)}</td>
-                  <td className="px-3 tabular-nums text-ink-3">{num(onWay.get(p.id) ?? 0)}</td>
+                  <td className="px-3 tabular-nums text-ink-3">
+                    {num(onWay.get(p.id) ?? 0)}
+                    {!!sent.get(p.id) && <span className="block whitespace-nowrap text-2xs">و{num(sent.get(p.id)!)} مطلوبة</span>}
+                  </td>
                   <td className="px-3 tabular-nums text-ink-3">{(vel.get(p.id) ?? 0).toFixed(1)}</td>
                   <td className="w-24 px-1">
                     <NumberInput
+                      whole
                       className="!h-8"
                       value={l.qty}
                       onValue={v => setLines(lines.map((x, k) => (k === i ? { ...x, qty: v } : x)))}
@@ -162,7 +173,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
               className="md:!w-80"
               aria-label="إضافة صنف"
               value=""
-              onChange={e => setLines([...lines, refill(pm.get(e.target.value)!, Number(cover || 45))])}
+              onChange={e => setLines([...lines, lineOf(pm.get(e.target.value)!, Number(cover || 45))])}
             >
               <option value="">أضف صنفاً...</option>
               {others.map(p => (

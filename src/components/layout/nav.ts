@@ -15,11 +15,12 @@ import {
   FileSpreadsheet,
   type LucideIcon,
 } from 'lucide-react';
+import type { Role } from '../../data/types';
+import { mayOpen } from '../../lib/access';
 
 export interface NavItem {
   to: string;
   label: string;
-  badge?: string;
 }
 export interface NavGroup {
   key: string;
@@ -56,6 +57,7 @@ export const NAV: NavGroup[] = [
     icon: Package,
     items: [
       { to: '/inventory/expiry', label: 'مركز الصلاحيات' },
+      { to: '/inventory/picking', label: 'تجهيز الطلبات' },
       { to: '/inventory/batches', label: 'الدفعات والتتبع' },
       { to: '/inventory/products', label: 'الأصناف' },
       { to: '/inventory/warehouse', label: 'خريطة المستودع' },
@@ -130,6 +132,18 @@ export const NAV: NavGroup[] = [
   { key: 'imp', label: 'استيراد من إكسل', icon: FileSpreadsheet, to: '/import' },
   { key: 'set', label: 'الإعدادات والصلاحيات', icon: Settings, to: '/settings' },
 ];
+/** The groups and pages that this role may open. */
+export const navFor = (role: Role | undefined) =>
+  NAV.map(g => ({ ...g, items: g.items?.filter(i => mayOpen(role, i.to)) })).filter(g =>
+    g.items ? g.items.length : mayOpen(role, g.to!),
+  );
 export const ALL_PAGES = NAV.flatMap(g =>
   g.items ? g.items.map(i => ({ ...i, group: g.label })) : [{ to: g.to!, label: g.label, group: '' }],
 );
+/** The menu entry that a page stands under: the longest address that its own begins with. A quote stands with the orders. */
+export function entryOf(path: string) {
+  const p = path.replace(/^\/sales\/quotes\b/, '/sales/orders');
+  return ALL_PAGES.map(i => i.to)
+    .filter(to => p === to || (to !== '/' && p.startsWith(`${to}/`)))
+    .sort((a, b) => b.length - a.length)[0];
+}

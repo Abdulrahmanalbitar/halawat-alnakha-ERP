@@ -2,8 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, MapPin, PackageCheck, Pencil, Play, Printer, Share2, Thermometer, Trash2, Truck, Undo2 } from 'lucide-react';
 import type { ShipDoc, Shipment } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
-import { Badge, Button, Card, CardHeader, Empty, IconButton } from '../../components/ui';
+import { useAct, useDB, useMay } from '../../data/store';
+import { Badge, Button, Card, CardHeader, IconButton, NotThere } from '../../components/ui';
 import { ReasonModal, SendText } from '../../components/common';
 import { AreaChart } from '../../components/charts';
 import { RegionMap } from '../../components/map/RegionMap';
@@ -38,17 +38,8 @@ import { Checks, SHIP_STATUS, StageBar, mapTruck, palletVis } from './shared';
 
 export default function ShipmentDetail() {
   const { id } = useParams(),
-    db = useDB(),
-    nav = useNavigate(),
-    s = db.shipments.find(x => x.id === id);
-  if (!s)
-    return (
-      <Empty
-        title="الشحنة غير موجودة"
-        sub="قد تكون حُذفت قبل انطلاقها"
-        action={<Button onClick={() => nav('/shipments/list')}>كل الشحنات</Button>}
-      />
-    );
+    s = useDB().shipments.find(x => x.id === id);
+  if (!s) return <NotThere title="الشحنة غير موجودة" sub="قد تكون حُذفت قبل انطلاقها" list="كل الشحنات" to="/shipments/list" />;
   return <File key={s.id} s={s} />;
 }
 
@@ -62,6 +53,7 @@ type Dialog =
 function File({ s }: { s: Shipment }) {
   const db = useDB(),
     act = useAct(),
+    may = useMay(),
     nav = useNavigate(),
     [dialog, setDialog] = useState<Dialog | null>(null),
     [open, setOpen] = useState(false),
@@ -107,6 +99,7 @@ function File({ s }: { s: Shipment }) {
         <div className="flex flex-wrap gap-2">
           {s.status === 'planned' && (
             <Button
+              op="shipmentSave"
               variant="primary"
               icon={<Play className="h-4 w-4" />}
               onClick={() => act('shipmentSave', { shipment: toDraft(db, { ...formOf(s), status: 'loading' }) })}
@@ -117,13 +110,14 @@ function File({ s }: { s: Shipment }) {
           {loading && (
             <>
               <Button
+                op="shipmentLeave"
                 variant={s.status === 'loading' ? 'primary' : 'outline'}
                 icon={<Truck className="h-4 w-4" />}
                 onClick={() => setDialog({ is: 'leave' })}
               >
                 انطلقت الشاحنة
               </Button>
-              <Button icon={<Pencil className="h-4 w-4" />} onClick={edit}>
+              <Button op="shipmentSave" icon={<Pencil className="h-4 w-4" />} onClick={edit}>
                 تعديل
               </Button>
             </>
@@ -131,6 +125,7 @@ function File({ s }: { s: Shipment }) {
           {!loading && !done && (
             <>
               <Button
+                op="shipmentMove"
                 variant={near ? 'outline' : 'primary'}
                 icon={<MapPin className="h-4 w-4" />}
                 onClick={() => setDialog({ is: 'move' })}
@@ -138,6 +133,7 @@ function File({ s }: { s: Shipment }) {
                 تحديث المكان
               </Button>
               <Button
+                op="receiveShipment"
                 variant={near ? 'primary' : 'outline'}
                 icon={<PackageCheck className="h-4 w-4" />}
                 onClick={() => nav(`/shipments/${s.id}/receive`)}
@@ -153,12 +149,22 @@ function File({ s }: { s: Shipment }) {
             إرسال
           </Button>
           {loading && (
-            <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => setDialog({ is: 'drop' })}>
+            <Button
+              op="shipmentDrop"
+              variant="danger"
+              icon={<Trash2 className="h-4 w-4" />}
+              onClick={() => setDialog({ is: 'drop' })}
+            >
               حذف
             </Button>
           )}
           {!loading && !done && (
-            <Button variant="ghost" icon={<Undo2 className="h-4 w-4" />} onClick={() => setDialog({ is: 'recall' })}>
+            <Button
+              op="shipmentRecall"
+              variant="ghost"
+              icon={<Undo2 className="h-4 w-4" />}
+              onClick={() => setDialog({ is: 'recall' })}
+            >
               تراجع عن الانطلاق
             </Button>
           )}
@@ -209,7 +215,7 @@ function File({ s }: { s: Shipment }) {
                 />
               </Card>
             )}
-            <Card>
+            <Card className="no-print">
               <CardHeader
                 icon={<Truck className="h-4 w-4" />}
                 title="المكان على الطريق"
@@ -233,29 +239,37 @@ function File({ s }: { s: Shipment }) {
               list={checks}
               fine="لا شيء ينتظر على هذه الشحنة"
               actions={{
-                leave: { label: 'تسجيل الانطلاق', run: () => setDialog({ is: 'leave' }) },
-                unpriced: { label: 'كتابة الأسعار', run: edit },
+                leave: { op: 'shipmentLeave', label: 'تسجيل الانطلاق', run: () => setDialog({ is: 'leave' }) },
+                unpriced: { op: 'shipmentSave', label: 'كتابة الأسعار', run: edit },
                 ...(loading
-                  ? { undated: { label: 'كتابة التواريخ', run: edit }, short: { label: 'تعديل الحمولة', run: edit } }
+                  ? {
+                      undated: { op: 'shipmentSave', label: 'كتابة التواريخ', run: edit },
+                      short: { op: 'shipmentSave', label: 'تعديل الحمولة', run: edit },
+                    }
                   : {}),
-                driver: { label: 'كتابة بيانات السائق', run: loading ? edit : () => setDialog({ is: 'truck' }) },
-                held: { label: 'تحديث المكان أو الموعد', run: () => setDialog({ is: 'move' }) },
-                late: { label: 'تحديث المكان والموعد', run: () => setDialog({ is: 'move' }) },
-                quiet: { label: 'كتابة المكان', run: () => setDialog({ is: 'move' }) },
+                driver: loading
+                  ? { op: 'shipmentSave', label: 'كتابة بيانات السائق', run: edit }
+                  : { op: 'shipmentMove', label: 'كتابة بيانات السائق', run: () => setDialog({ is: 'truck' }) },
+                held: { op: 'shipmentMove', label: 'تحديث المكان أو الموعد', run: () => setDialog({ is: 'move' }) },
+                late: { op: 'shipmentMove', label: 'تحديث المكان والموعد', run: () => setDialog({ is: 'move' }) },
+                quiet: { op: 'shipmentMove', label: 'كتابة المكان', run: () => setDialog({ is: 'move' }) },
                 declare: {
+                  op: 'shipmentDoc',
                   label: 'كتابة رقم البيان',
                   run: () => setDialog({ is: 'paper', doc: s.docs.find(d => d.key === 'customs') }),
                 },
-                costs: { label: 'إضافة مصروف', run: () => setDialog({ is: 'cost' }) },
+                costs: { op: 'shipmentCost', label: 'إضافة مصروف', run: () => setDialog({ is: 'cost' }) },
               }}
             />
           )}
           {s.risk && s.risk !== 'low' && <ModuleSuggestions module="shipments" />}
-          <CostsCard
-            s={s}
-            onAdd={cost => setDialog({ is: 'cost', cost })}
-            onDrop={billId => setDialog({ is: 'costDrop', billId })}
-          />
+          {may('cost') && (
+            <CostsCard
+              s={s}
+              onAdd={cost => setDialog({ is: 'cost', cost })}
+              onDrop={billId => setDialog({ is: 'costDrop', billId })}
+            />
+          )}
           <PapersCard s={s} onOpen={doc => setDialog({ is: 'paper', doc })} />
           <TripCard s={s} onEdit={done ? undefined : loading ? edit : () => setDialog({ is: 'truck' })} />
           <DiaryCard s={s} />
@@ -322,7 +336,7 @@ function Drop({ s, onClose }: { s: Shipment; onClose: () => void }) {
       sub="تُحذف قبل انطلاقها، وأوامر الشراء التي عليها ترجع معتمدة"
       reasons={['أُلغي الطلب', 'مسجلة مرتين', 'خطأ في الإدخال']}
       yes="حذف"
-      onYes={() => act('shipmentDrop', { id: s.id }).ok && nav('/shipments/list', { replace: true })}
+      onYes={async () => (await act('shipmentDrop', { id: s.id })).ok && nav('/shipments/list', { replace: true })}
       onClose={onClose}
     />
   );

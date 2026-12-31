@@ -1,23 +1,39 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Banknote, Check, ChevronLeft, Clock3, MapPin, Phone, Route, Wallet, X } from 'lucide-react';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { ACC } from '../../data/engine';
 import type { Rep, Visit } from '../../data/types';
-import { Avatar, Badge, Button, Card, CardHeader, cn, Empty, PageHeader, Progress, Stat, Tabs } from '../../components/ui';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  cn,
+  Empty,
+  PageHeader,
+  Progress,
+  Stat,
+  Tabs,
+  PageLink,
+} from '../../components/ui';
 import { CityMap } from '../../components/map/CityMap';
 import { ProductCell } from '../../components/common';
 import { ModuleSuggestions } from '../../components/ai';
 import { batchMap, customerMap, productMap, repCash } from '../../lib/selectors';
 import { bestOrder, routeKm } from '../../lib/route';
+import { dealOf } from '../../lib/salesOrders';
 import { TODAY, daysFromToday, fmtDateShort } from '../../lib/dates';
 import { compact, money, money0, num, pct } from '../../lib/format';
 import { arDays, arInvoices, arVisits } from '../../lib/ar';
 import { VISIT_GOAL } from '../../lib/plan';
 import { VisitBadge, partyInfo } from '../../components/visits';
+import { SOURCE } from '../finance/shared';
 
 export default function Reps() {
   const db = useDB(),
+    may = useMay(),
     act = useAct(),
     nav = useNavigate(),
     cm = customerMap(db),
@@ -74,7 +90,12 @@ export default function Reps() {
         .flatMap(j =>
           j.lines
             .filter(l => l.account === ACC.repCash && l.party === cur.r.id)
-            .map(l => ({ id: j.id, date: j.date, memo: j.memo, v: l.debit - l.credit })),
+            .map(l => ({
+              id: j.id,
+              date: j.date,
+              memo: j.memo || SOURCE[j.source.kind].label,
+              v: l.debit - l.credit,
+            })),
         )
         .reverse()
         .slice(0, 12)
@@ -99,10 +120,12 @@ export default function Reps() {
             sub="أضف المندوب مع هدفه الشهري وعدد زياراته ونسبة عمولته، أو استورد جدول المناديب من إكسل"
             action={
               <>
-                <Button variant="primary" onClick={() => nav('/distribution/plan?tab=targets')}>
+                <Button op="repSave" variant="primary" onClick={() => nav('/distribution/plan?tab=targets')}>
                   إضافة مندوب
                 </Button>
-                <Button onClick={() => nav('/import')}>استيراد من إكسل</Button>
+                <Button op="admin" onClick={() => nav('/import')}>
+                  استيراد من إكسل
+                </Button>
               </>
             }
           />
@@ -196,6 +219,7 @@ export default function Reps() {
                     <>
                       <Badge tone="ai">ترتيب أقصر: {Math.round(kmBest)} كم</Badge>
                       <Button
+                        op="optimiseRoute"
                         size="sm"
                         variant="dark"
                         className="ms-auto"
@@ -282,14 +306,13 @@ export default function Reps() {
                           i + 1
                         )}
                       </span>
-                      <button
-                        className="min-w-0 flex-1 text-right"
-                        onClick={() => nav(v.invoiceId ? `/sales/invoices/${v.invoiceId}` : `/customers/${c.id}`)}
-                      >
+                      <PageLink to={dealOf(db, v)?.to ?? `/customers/${c.id}`} className="min-w-0 flex-1 text-right" look="">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-sm font-medium">{c.name}</span>
                           {v.amount ? (
                             <b className="text-xs tabular-nums text-ok">{money0(v.amount)}</b>
+                          ) : v.orderId ? (
+                            <Badge tone="plum">طلب للتسليم</Badge>
                           ) : v.status === 'next' ? (
                             <Badge tone="plum">التالية</Badge>
                           ) : null}
@@ -305,7 +328,7 @@ export default function Reps() {
                           </span>
                           {v.note && <span className="text-warn">{v.note}</span>}
                         </div>
-                      </button>
+                      </PageLink>
                     </div>
                   );
                 })}
@@ -331,10 +354,12 @@ export default function Reps() {
                     </div>
                   );
                 })}
-                <div className="flex justify-between rounded-xl bg-canvas p-3 text-sm">
-                  <span>قيمة البضاعة بالتكلفة</span>
-                  <b className="tabular-nums">{money0(van.reduce((s, v) => s + v.qty * v.b.unitCost, 0))}</b>
-                </div>
+                {may('cost') && (
+                  <div className="flex justify-between rounded-xl bg-canvas p-3 text-sm">
+                    <span>قيمة البضاعة بالتكلفة</span>
+                    <b className="tabular-nums">{money0(van.reduce((s, v) => s + v.qty * v.b.unitCost, 0))}</b>
+                  </div>
+                )}
               </div>
             )}
             {tab === 'cash' && (
@@ -346,6 +371,7 @@ export default function Reps() {
                   </div>
                   <div className="mt-1 text-2xl font-bold tabular-nums">{money(cur.cash)}</div>
                   <Button
+                    op="repSettle"
                     className="mt-3 w-full !bg-white !text-plum-800"
                     icon={<Banknote className="h-4 w-4" />}
                     disabled={cur.cash <= 0.01}
@@ -357,15 +383,16 @@ export default function Reps() {
                 <CardHeader className="mt-4" title="حركة العهدة" />
                 {!cashLines.length && <div className="py-2 text-sm text-ink-3">لا توجد حركة هذا الشهر</div>}
                 {cashLines.map((l, i) => (
-                  <button
+                  <PageLink
                     key={l.id + i}
-                    onClick={() => nav(`/finance/journal?je=${l.id}`)}
+                    to={`/finance/journal?je=${l.id}`}
                     className="flex w-full items-center justify-between gap-2 border-b border-line/70 py-2 text-right text-xs"
+                    look="hover:bg-canvas/60"
                   >
                     <span className="min-w-0 flex-1 truncate text-ink-2">{l.memo}</span>
                     <span className="text-2xs text-ink-4">{fmtDateShort(l.date)}</span>
                     <b className={cn('num', l.v < 0 ? '' : 'text-ok')}>{money0(l.v)}</b>
-                  </button>
+                  </PageLink>
                 ))}
               </div>
             )}
@@ -395,7 +422,7 @@ function Today({ reps }: { reps: Rep[] }) {
             <Button size="sm" onClick={() => nav('/distribution/visits')}>
               كل الزيارات
             </Button>
-            <Button size="sm" variant="primary" onClick={() => nav('/distribution/visits?new=1')}>
+            <Button op="visitAdd" size="sm" variant="primary" onClick={() => nav('/distribution/visits?new=1')}>
               زيارة جديدة
             </Button>
           </>
@@ -406,10 +433,11 @@ function Today({ reps }: { reps: Rep[] }) {
         {rows.map(({ r, v }) => {
           const x = partyInfo(db, v);
           return (
-            <button
+            <PageLink
               key={v.id}
-              onClick={() => nav(x.link)}
-              className="flex w-full items-center gap-3 py-2.5 text-right hover:bg-canvas/60"
+              to={x.link}
+              className="flex w-full items-center gap-3 py-2.5 text-right"
+              look="hover:bg-canvas/60"
             >
               <span className="num w-12 shrink-0 text-xs text-ink-3">{v.checkIn ?? v.plannedTime}</span>
               <Avatar text={r.avatar} color={r.color} size={28} />
@@ -420,7 +448,7 @@ function Today({ reps }: { reps: Rep[] }) {
                 </span>
               </span>
               <VisitBadge v={v} />
-            </button>
+            </PageLink>
           );
         })}
       </div>

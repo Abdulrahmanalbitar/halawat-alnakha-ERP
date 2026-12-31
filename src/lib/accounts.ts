@@ -1,4 +1,4 @@
-import type { DB } from '../data/types';
+import type { Account, DB } from '../data/types';
 import { ACC } from '../data/engine';
 
 /** The group that holds the cash box, the banks, cheques and card money. */
@@ -9,6 +9,10 @@ export const moneyAccounts = (db: DB) =>
   db.accounts.filter(a => a.parent === CASH_GROUP && !a.isGroup).sort((a, b) => a.code.localeCompare(b.code));
 export const bankAccounts = (db: DB) => moneyAccounts(db).filter(a => !NOT_BANK.has(a.code));
 export const isBank = (db: DB, code: string) => bankAccounts(db).some(a => a.code === code);
+const NOT_OTHER = new Set<string>([ACC.sales, ACC.salesRet, ACC.salesDisc, ACC.retained]);
+/** What money can come in for besides sales: other income, the owners, and accounts that were added to those groups. */
+export const isOtherIncome = (a?: Account) =>
+  !!a && !a.isGroup && (a.parent === '4' || a.parent === '3') && !NOT_OTHER.has(a.code);
 
 /** The first free code for a new account under a group. */
 export function nextAccountCode(db: DB, parent: string) {

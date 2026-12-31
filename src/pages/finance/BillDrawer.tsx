@@ -4,7 +4,7 @@ import { Truck, Undo2, Wallet } from 'lucide-react';
 import type { Bill } from '../../data/types';
 import { openAdvances } from '../../data/engine';
 import { useAct, useDB } from '../../data/store';
-import { Badge, Button, Drawer, KV, Section, type Tone } from '../../components/ui';
+import { Badge, Button, Drawer, KV, Section, type Tone, PageLink } from '../../components/ui';
 import { ReasonModal } from '../../components/common';
 import { TODAY, daysFromToday, diffDays, fmtDate } from '../../lib/dates';
 import { arDays } from '../../lib/ar';
@@ -64,18 +64,25 @@ export function BillDrawer({ id, onClose }: { id: string; onClose: () => void })
         b.cancelled ? undefined : (
           <>
             {!why && (
-              <Button size="sm" variant="danger" icon={<Undo2 className="h-3.5 w-3.5" />} onClick={() => setDrop(true)}>
+              <Button
+                op="billCancel"
+                size="sm"
+                variant="danger"
+                icon={<Undo2 className="h-3.5 w-3.5" />}
+                onClick={() => setDrop(true)}
+              >
                 إلغاء الفاتورة
               </Button>
             )}
             <div className="flex-1" />
             {use > 0.01 && (
-              <Button size="sm" onClick={() => act('advanceApply', { billId: b.id, amount: use })}>
+              <Button op="advanceApply" size="sm" onClick={() => act('advanceApply', { billId: b.id, amount: use })}>
                 خصم {money(use)} من الدفعة المقدمة
               </Button>
             )}
             {open > 0.01 && (
               <Button
+                op="voucher"
                 size="sm"
                 variant="primary"
                 icon={<Wallet className="h-3.5 w-3.5" />}
@@ -117,10 +124,11 @@ export function BillDrawer({ id, onClose }: { id: string; onClose: () => void })
         {paid.length ? (
           <div className="divide-y divide-line">
             {paid.map((x, i) => (
-              <button
+              <PageLink
                 key={i}
-                className="flex w-full items-center justify-between gap-3 py-2 text-right text-sm hover:bg-canvas/60"
-                onClick={() => nav(`/finance/vouchers/${x.v.id}`)}
+                to={`/finance/vouchers/${x.v.id}`}
+                className="flex w-full items-center justify-between gap-3 py-2 text-right text-sm"
+                look="hover:bg-canvas/60"
               >
                 <span>
                   <span className="num font-medium text-plum-700">{x.v.id}</span>
@@ -130,7 +138,7 @@ export function BillDrawer({ id, onClose }: { id: string; onClose: () => void })
                   </span>
                 </span>
                 <b className="tabular-nums">{money(x.amount)}</b>
-              </button>
+              </PageLink>
             ))}
           </div>
         ) : (
@@ -139,12 +147,17 @@ export function BillDrawer({ id, onClose }: { id: string; onClose: () => void })
       </Section>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {b.shipmentId && (
-          <Button size="sm" icon={<Truck className="h-3.5 w-3.5" />} onClick={() => nav(`/shipments/${b.shipmentId}`)}>
+          <Button
+            op="shipments.view"
+            size="sm"
+            icon={<Truck className="h-3.5 w-3.5" />}
+            onClick={() => nav(`/shipments/${b.shipmentId}`)}
+          >
             ملف الشحنة <span className="num">{b.shipmentId}</span>
           </Button>
         )}
         {b.jeId && (
-          <Button size="sm" onClick={() => nav(`/finance/journal?je=${b.jeId}`)}>
+          <Button op="finance.view" size="sm" onClick={() => nav(`/finance/journal?je=${b.jeId}`)}>
             القيد المحاسبي
           </Button>
         )}

@@ -89,7 +89,7 @@ export default function Compliance() {
                 rows.map(x => [x.d.title, x.d.kind, x.d.ref, x.d.authority, who(x.d.entity), x.d.expiryDate, x.days, x.d.owner])
               }
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+            <Button op="docSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
               وثيقة
             </Button>
           </>
@@ -164,7 +164,7 @@ export default function Compliance() {
               title="لا توجد وثائق بعد"
               sub="أضف السجل التجاري ورخصة المستودع وتراخيص الغذاء والدواء وعقد الإيجار ليصلك تنبيه قبل انتهائها"
               action={
-                <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
+                <Button op="docSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm(true)}>
                   إضافة وثيقة
                 </Button>
               }
@@ -220,6 +220,7 @@ export default function Compliance() {
             cell: x =>
               x.days <= 90 ? (
                 <Button
+                  op="docRenew"
                   size="sm"
                   variant={x.days <= 30 ? 'primary' : 'soft'}
                   icon={<RefreshCw className="h-3.5 w-3.5" />}

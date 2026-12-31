@@ -1,4 +1,4 @@
-import { arDays, arItems } from '../../lib/ar';
+import { arCount, arDays, arItemsAlone } from '../../lib/ar';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LayoutGrid, List, Plus } from 'lucide-react';
@@ -102,11 +102,19 @@ export default function Products() {
       sort: p => info.get(p.id)!.cover,
     },
     { key: 'e', header: 'أقرب انتهاء', cell: p => fmtDate(info.get(p.id)!.next), sort: p => info.get(p.id)!.next ?? '9' },
-    { key: 'co', header: 'التكلفة', align: 'end', cell: p => money(info.get(p.id)!.cost), sort: p => info.get(p.id)!.cost },
+    {
+      key: 'co',
+      op: 'cost',
+      header: 'التكلفة',
+      align: 'end',
+      cell: p => money(info.get(p.id)!.cost),
+      sort: p => info.get(p.id)!.cost,
+    },
     { key: 'w', header: 'سعر الجملة', align: 'end', cell: p => money(p.priceWholesale), sort: p => p.priceWholesale },
     { key: 'r', header: 'سعر التجزئة', align: 'end', cell: p => money(p.priceRetail) },
     {
       key: 'm',
+      op: 'cost',
       header: 'هامش الجملة',
       align: 'end',
       cell: p => <span className={info.get(p.id)!.margin < 0.15 ? 'text-bad' : 'text-ok'}>{pct(info.get(p.id)!.margin)}</span>,
@@ -118,7 +126,11 @@ export default function Products() {
       <PageHeader
         crumbs={['المخزون', 'الأصناف']}
         title="الأصناف"
-        sub={db.products.length ? `${arItems(db.products.length)} في ${num(cats.length)} فئات` : undefined}
+        sub={
+          db.products.length
+            ? `${arItemsAlone(db.products.length)} في ${arCount(cats.length, ['فئة واحدة', 'فئتين', 'فئات', 'فئة'])}`
+            : undefined
+        }
         actions={
           <>
             <CsvButton
@@ -145,7 +157,12 @@ export default function Products() {
                 { value: 'list', label: <List className="h-4 w-4" /> },
               ]}
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAdd(true)}>
+            <Button
+              op="purchasing.create|sales.approve"
+              variant="primary"
+              icon={<Plus className="h-4 w-4" />}
+              onClick={() => setAdd(true)}
+            >
               صنف
             </Button>
           </>
@@ -155,6 +172,7 @@ export default function Products() {
         <Stat label="أصناف نافدة" value={db.products.filter(p => info.get(p.id)!.s.sellable === 0).length} />
         <Stat label="تغطي أقل من 14 يوماً" value={db.products.filter(p => info.get(p.id)!.cover < 14).length} />
         <Stat
+          op="cost"
           label="متوسط هامش الجملة"
           value={db.products.length ? pct(db.products.reduce((s, p) => s + info.get(p.id)!.margin, 0) / db.products.length) : '—'}
         />
@@ -182,7 +200,7 @@ export default function Products() {
           rows={rows}
           columns={cols}
           rowKey={p => p.id}
-          onRow={p => nav(`/inventory/products/${p.id}`)}
+          rowTo={p => `/inventory/products/${p.id}`}
           pageSize={24}
         />
       ) : (

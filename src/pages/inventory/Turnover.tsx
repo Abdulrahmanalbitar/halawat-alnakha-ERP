@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BadgePercent, Wand2 } from 'lucide-react';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import {
   Badge,
   Button,
@@ -30,6 +30,7 @@ const CLASS_BAR: Record<MoveClass, string> = { fast: 'bg-ok', medium: 'bg-info',
 
 export default function Turnover() {
   const db = useDB(),
+    may = useMay(),
     act = useAct(),
     nav = useNavigate(),
     [days, setDays] = useState<'30' | '60' | '90'>('30'),
@@ -43,13 +44,16 @@ export default function Turnover() {
       () => all.filter(r => (!cls || r.cls === cls) && (!state || r.state === state) && (!cat || r.p.category === cat)),
       [all, cls, state, cat],
     ),
-    value = sumBy(all, r => r.value),
+    // The stock is weighed by its cost, or by cartons for a person who does not see the costs
+    byCost = may('cost'),
+    worth = (r: TurnRow) => (byCost ? r.value : r.balance),
+    total = sumBy(all, worth),
     stuck = all.filter(r => r.balance > 0 && (r.cls === 'slow' || r.cls === 'idle')),
     // a limit is worth changing when it is far from what the sales of the period call for
     off = rows.filter(r => r.sold > 0 && Math.abs(r.suggested - r.p.minStock) > Math.max(5, r.p.minStock * 0.2)),
     changed = Object.entries(draft).filter(([id, v]) => v !== '' && v !== all.find(r => r.p.id === id)?.p.minStock);
-  const save = () => {
-    if (act('minStock', { items: changed.map(([id, min]) => ({ id, min: Number(min) })) }).ok) setDraft({});
+  const save = async () => {
+    if ((await act('minStock', { items: changed.map(([id, min]) => ({ id, min: Number(min) })) })).ok) setDraft({});
   };
   const cols: Column<TurnRow>[] = [
     {
@@ -80,7 +84,7 @@ export default function Turnover() {
       cell: r => <b className="font-semibold">{num(r.balance)}</b>,
       sort: r => r.balance,
     },
-    { key: 'v', header: 'القيمة', align: 'end', hideSm: true, cell: r => money0(r.value), sort: r => r.value },
+    { key: 'v', op: 'cost', header: 'القيمة', align: 'end', hideSm: true, cell: r => money0(r.value), sort: r => r.value },
     {
       key: 'r',
       header: 'معدل الدوران',
@@ -103,28 +107,32 @@ export default function Turnover() {
       key: 'm',
       header: 'حد التنبيه',
       width: 170,
-      cell: r => (
-        <div className="flex items-center gap-2">
-          <NumberInput
-            aria-label={`حد التنبيه ${r.p.name}`}
-            className={cn(
-              '!h-8 !w-20',
-              draft[r.p.id] !== undefined && draft[r.p.id] !== r.p.minStock && '!border-plum-400 bg-plum-50',
+      cell: r =>
+        !may('minStock') ? (
+          num(r.p.minStock)
+        ) : (
+          <div className="flex items-center gap-2">
+            <NumberInput
+              whole
+              aria-label={`حد التنبيه ${r.p.name}`}
+              className={cn(
+                '!h-8 !w-20',
+                draft[r.p.id] !== undefined && draft[r.p.id] !== r.p.minStock && '!border-plum-400 bg-plum-50',
+              )}
+              value={draft[r.p.id] ?? r.p.minStock}
+              onValue={v => setDraft({ ...draft, [r.p.id]: v })}
+            />
+            {r.sold > 0 && r.suggested !== (draft[r.p.id] ?? r.p.minStock) && (
+              <button
+                className="no-print text-2xs text-plum-700 hover:underline"
+                title={`يغطي مدة التوريد وأسبوعاً احتياطياً ببيع ${r.daily.toFixed(1)} كرتونة يومياً`}
+                onClick={() => setDraft({ ...draft, [r.p.id]: r.suggested })}
+              >
+                المقترح {num(r.suggested)}
+              </button>
             )}
-            value={draft[r.p.id] ?? r.p.minStock}
-            onValue={v => setDraft({ ...draft, [r.p.id]: v })}
-          />
-          {r.sold > 0 && r.suggested !== (draft[r.p.id] ?? r.p.minStock) && (
-            <button
-              className="no-print text-2xs text-plum-700 hover:underline"
-              title={`يغطي مدة التوريد وأسبوعاً احتياطياً ببيع ${r.daily.toFixed(1)} كرتونة يومياً`}
-              onClick={() => setDraft({ ...draft, [r.p.id]: r.suggested })}
-            >
-              المقترح {num(r.suggested)}
-            </button>
-          )}
-        </div>
-      ),
+          </div>
+        ),
       sort: r => r.p.minStock,
     },
   ];
@@ -193,16 +201,16 @@ export default function Turnover() {
         <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <Card>
             <CardHeader
-              title="توزيع قيمة المخزون حسب سرعة البيع"
+              title={byCost ? 'توزيع قيمة المخزون حسب سرعة البيع' : 'توزيع المخزون حسب سرعة البيع'}
               sub={`سريع من ${pct(db.plan.fast, 0)} ومتوسط من ${pct(db.plan.medium, 0)} من الكمية المتاحة في الفترة`}
             />
             <div className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-canvas">
               {(Object.keys(MOVE_CLASS) as MoveClass[]).map(k => {
                 const v = sumBy(
                   all.filter(r => r.cls === k),
-                  r => r.value,
+                  worth,
                 );
-                return v > 0 ? <span key={k} className={CLASS_BAR[k]} style={{ width: `${(v / value) * 100}%` }} /> : null;
+                return v > 0 ? <span key={k} className={CLASS_BAR[k]} style={{ width: `${(v / total) * 100}%` }} /> : null;
               })}
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -220,7 +228,9 @@ export default function Turnover() {
                       {MOVE_CLASS[k].label}
                     </div>
                     <div className="mt-1 text-lg font-semibold tabular-nums">{num(list.length)}</div>
-                    <div className="text-2xs tabular-nums text-ink-3">{money0(sumBy(list, r => r.value))} ر.س</div>
+                    <div className="text-2xs tabular-nums text-ink-3">
+                      {money0(sumBy(list, worth))} {byCost ? 'ر.س' : 'كرتونة'}
+                    </div>
                   </button>
                 );
               })}
@@ -235,12 +245,13 @@ export default function Turnover() {
               />
               <Stat
                 label="بضاعة بطيئة وراكدة"
-                value={money0(sumBy(stuck, r => r.value))}
-                unit="ر.س"
-                hint={`${arCartons(sumBy(stuck, r => r.balance))} في ${arItems(stuck.length, 'of')}`}
+                value={money0(sumBy(stuck, worth))}
+                unit={byCost ? 'ر.س' : 'كرتونة'}
+                hint={`${byCost ? `${arCartons(sumBy(stuck, r => r.balance))} ` : ''}في ${arItems(stuck.length, 'of')}`}
               />
             </div>
             <Button
+              op="promoAdd"
               variant="soft"
               className="no-print self-start"
               disabled={!stuck.length}
@@ -257,7 +268,12 @@ export default function Turnover() {
             <span className="flex-1">
               حد التنبيه بعيد عن حركة البيع في {arItems(off.length, 'of')}، والمقترح يغطي مدة التوريد وأسبوعاً احتياطياً
             </span>
-            <Button size="sm" variant="ai" onClick={() => setDraft(Object.fromEntries(off.map(r => [r.p.id, r.suggested])))}>
+            <Button
+              op="minStock"
+              size="sm"
+              variant="ai"
+              onClick={() => setDraft(Object.fromEntries(off.map(r => [r.p.id, r.suggested])))}
+            >
               تعبئة المقترح
             </Button>
           </div>

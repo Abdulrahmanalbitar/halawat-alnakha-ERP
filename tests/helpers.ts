@@ -1,12 +1,12 @@
 import { deflateRawSync } from 'node:zlib';
 import { expect } from 'vitest';
 import type { Customer, DB, Product, Rep, Supplier } from '../src/data/types';
-import { ACC, billOutstanding, invoiceOutstanding, ledgerTotals } from '../src/data/engine';
+import { ledgerTotals } from '../src/data/engine';
+import { figures, unsound } from '../src/data/health';
 import { applyOp } from '../src/data/ops';
 import { companyDB } from '../src/data/seed/empty';
 import { blankCustomer } from '../src/lib/customers';
 import { blankProduct, blankSupplier } from '../src/lib/products';
-import { r2 } from '../src/lib/num';
 import { blankRep } from '../src/lib/reps';
 
 export const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
@@ -14,29 +14,9 @@ export const bal = (db: DB, code: string) => {
   const t = ledgerTotals(db).get(code);
   return t ? t.debit - t.credit : 0;
 };
-/** The three rules every operation must keep: balanced books, stock equal to the ledger, sub-ledgers equal to their control accounts. */
-export function expectHealthy(db: DB) {
-  const t = [...ledgerTotals(db).values()];
-  expect(sum(t.map(x => x.debit))).toBeCloseTo(sum(t.map(x => x.credit)), 1);
-  for (const j of db.journal) expect(Math.abs(sum(j.lines.map(l => l.debit - l.credit)))).toBeLessThan(0.006);
-  expect(sum(db.batches.map(b => b.qty * b.unitCost))).toBeCloseTo(bal(db, ACC.inventory), 0);
-  expect(sum([...invoiceOutstanding(db).values()].filter(v => v > 0))).toBeCloseTo(bal(db, ACC.ar), 0);
-  expect(sum([...billOutstanding(db).values()])).toBeCloseTo(-bal(db, ACC.ap), 0);
-}
-/** What a company reads off its books: balances, stock, what is owed, and its shipments. */
-export const figures = (db: DB) => {
-  const owed = (m: Map<string, number>) => Object.fromEntries([...m].filter(([, v]) => v));
-  return {
-    accounts: Object.fromEntries(
-      [...ledgerTotals(db)].sort(([a], [b]) => a.localeCompare(b)).map(([code, t]) => [code, [r2(t.debit), r2(t.credit)]]),
-    ),
-    stock: db.batches.map(b => [b.id, b.productId, b.lot, b.qty, b.unitCost, b.expiryDate, b.status].join(' ')),
-    customers: owed(invoiceOutstanding(db)),
-    suppliers: owed(billOutstanding(db)),
-    shipments: db.shipments.map(s => [s.id, s.status, s.cartons, s.eta, s.costs.length].join(' ')),
-    records: { journal: db.journal.length, invoices: db.invoices.length, vouchers: db.vouchers.length, audit: db.audit.length },
-  };
-};
+/** The rules every operation must keep: balanced books, stock equal to the ledger, sub-ledgers equal to their control accounts. */
+export const expectHealthy = (db: DB) => expect(unsound(db)).toBeUndefined();
+export { figures };
 
 // ---------- a made-up company ----------
 export const product = (id: string, x: Partial<Product> = {}): Product => ({
@@ -124,6 +104,37 @@ export const sell = (db: DB, qty: number, x: Record<string, unknown> = {}, day =
   );
   return db.invoices.find(i => i.id === ref)!;
 };
+
+/** The company after two weeks of work on 14 January: a few sales, and quotes and orders in every state that they can have. */
+export function working(): DB {
+  const db = company(),
+    line = (qty: number, price = 90) => [{ productId: 'P-1', qty, price }],
+    batches = db.batches.filter(b => b.productId === 'P-1'),
+    quote = (x: object, send = true, day = '2027-01-14') =>
+      run(db, 'quoteSave', { quote: { id: '', customerId: 'C-0002', repId: 'R-01', validTo: '2027-01-28', ...x }, send }, day)
+        .ref!,
+    order = (x: object) =>
+      run(db, 'orderSave', { order: { id: '', customerId: 'C-0002', repId: 'R-01', deliveryDate: '2027-01-14', ...x } }).ref!,
+    pick = (id: string, batch: number, qty: number) =>
+      run(db, 'orderPick', { id, picks: [{ productId: 'P-1', batchId: batches[batch].id, qty }] });
+  sell(db, 10);
+  sell(db, 4, { customerId: 'C-0003', repId: 'R-02', payment: 'cash' });
+  // Five quotes: taken, waiting for an answer, waiting for someone who may give this price, turned down, and one that ran out
+  const taken = quote({ lines: line(12, 88) });
+  quote({ customerId: 'C-0003', repId: 'R-02', lines: line(20) });
+  quote({ lines: line(30, 80) }, false);
+  run(db, 'quoteClose', { id: quote({ lines: line(8) }), reason: 'السعر أعلى' });
+  quote({ lines: line(5), validTo: '2027-01-10' }, true, '2027-01-05');
+  // Five orders: gone, ready, being prepared, short of goods, and one that was called off
+  const gone = order({ lines: line(12, 88), quoteId: taken });
+  pick(gone, 0, 12);
+  run(db, 'orderPost', { id: gone, payment: 'credit', channel: 'warehouse' });
+  pick(order({ lines: line(10) }), 0, 10);
+  run(db, 'orderStart', { id: order({ customerId: 'C-0003', repId: 'R-02', lines: line(30) }) });
+  order({ lines: line(60), deliveryDate: '2027-01-20' });
+  run(db, 'orderCancel', { id: order({ lines: line(5) }), reason: 'اكتفى العميل' });
+  return { ...db };
+}
 
 // ---------- an Excel file made in memory ----------
 /** A plain value, a date as {d}, or a formula as {f} with the result that Excel stored next to it. */

@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { CalendarCheck2, MessageSquareText } from 'lucide-react';
 import { useAct, useDB } from '../../../data/store';
-import { Avatar, Badge, Button, Card, DataTable, Empty, Modal, Segmented, Textarea, cn } from '../../../components/ui';
+import { Avatar, Badge, Button, Card, DataTable, Empty, Modal, Segmented, Textarea } from '../../../components/ui';
 import { CsvButton } from '../../../components/common';
 import { RATING, weekRows, weeksOf, type WeekRow } from '../../../lib/plan';
 import { TODAY, addDays, dayName, fmtDate, fmtDateShort } from '../../../lib/dates';
-import { money0, num, pct } from '../../../lib/format';
+import { money0, num, pct, signed } from '../../../lib/format';
 import { r2 } from '../../../lib/num';
 
 export function Week({ month }: { month: string }) {
@@ -106,12 +106,7 @@ export function Week({ month }: { month: string }) {
             key: 'd',
             header: 'الفرق',
             align: 'end',
-            cell: x => (
-              <span dir="ltr" className={cn(x.diff >= 0 ? 'text-ok' : 'text-ink-2')}>
-                {x.diff > 0 ? '+' : ''}
-                {money0(x.diff)}
-              </span>
-            ),
+            cell: x => <span className={x.diff >= 0 ? 'text-ok' : 'text-ink-2'}>{signed(x.diff, money0)}</span>,
             sort: x => x.diff,
           },
           { key: 'p', header: 'الإنجاز', align: 'end', cell: x => pct(x.pct, 0), sort: x => x.pct },
@@ -132,6 +127,7 @@ export function Week({ month }: { month: string }) {
               <div className="flex items-center gap-2">
                 <span className="flex-1 text-xs leading-5 text-ink-2">{x.note}</span>
                 <Button
+                  op="weekNote"
                   size="sm"
                   className="no-print"
                   icon={<MessageSquareText className="h-3.5 w-3.5" />}
@@ -181,8 +177,8 @@ function NoteModal({ x, week, onClose }: { x: WeekRow; week: string; onClose: ()
           <Button onClick={onClose}>إلغاء</Button>
           <Button
             variant="primary"
-            onClick={() => {
-              if (act('weekNote', { repId: x.r.id, week, note: note.trim() }).ok) onClose();
+            onClick={async () => {
+              if ((await act('weekNote', { repId: x.r.id, week, note: note.trim() })).ok) onClose();
             }}
           >
             حفظ
