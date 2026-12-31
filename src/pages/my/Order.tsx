@@ -129,7 +129,10 @@ function Form({
     usual = (mine?.usual ?? []).filter(id => pm.get(id)?.active),
     onOffer = db.products.filter(p => p.active && runningOffer(db, p.id)),
     kinds = [...new Set(db.products.filter(p => p.active).map(p => p.category))],
-    [tab, setTab] = useState(() => (usual.length ? 'usual' : 'all'));
+    first = usual.length ? 'usual' : 'all',
+    [picked, setTab] = useState(wants.length ? 'chosen' : first),
+    // The list of what is in the order goes with its last item
+    tab = picked === 'chosen' && !wants.length ? first : picked;
   const lines = wants.map(w => lineOf(db, terms, w, asQuote)),
     t = totalsOf(lines),
     chosen = new Map(wants.map((w, i) => [w.productId, { w, line: lines[i] }])),
@@ -508,10 +511,10 @@ function Item({
           <div className={cn('text-[13px] leading-5', short || !s.here ? (s.road ? 'text-info' : 'text-bad') : 'text-ink-3')}>
             {s.here
               ? `متاح ${arCartons(s.here)}${s.expiry ? `، تنتهي ${fmtDate(s.expiry)}` : ''}`
-              : s.road
-                ? 'غير متوفر الآن'
-                : s.old
-                  ? `${arCartons(s.old)} صلاحيتها لا تكفيه`
+              : s.old
+                ? `${arCartons(s.old)} صلاحيتها لا تكفيه`
+                : s.road
+                  ? 'غير متوفر الآن'
                   : 'غير متوفر'}
             {(short || !s.here) &&
               s.road > 0 &&
@@ -541,13 +544,15 @@ function Item({
       {n > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
           <Stepper label={`كمية ${p.name}`} value={n} onValue={onQty} />
-          {last !== undefined && last !== n && last > 0 && (
+          {/* Two beside the number, so that they stay on one line of a phone */}
+          {last !== undefined && last !== n && last > 0 ? (
             <Quick onClick={() => onQty(last)}>
               مثل آخر مرة <b className="font-semibold">{last}</b>
             </Quick>
+          ) : (
+            <Quick onClick={() => onQty(n === 1 ? 10 : n + 10)}>{n === 1 ? '10' : '+10'}</Quick>
           )}
           <Quick onClick={() => onQty(n === 1 ? 5 : n + 5)}>{n === 1 ? '5' : '+5'}</Quick>
-          <Quick onClick={() => onQty(n === 1 ? 10 : n + 10)}>{n === 1 ? '10' : '+10'}</Quick>
           {free > 0 && (
             <span className="flex h-10 items-center gap-1.5 rounded-full bg-gold-50 px-3.5 text-[13px] font-medium text-gold-700">
               <Gift className="h-4 w-4" />

@@ -214,7 +214,7 @@ export function Chip({
       aria-pressed={!!on}
       onClick={onClick}
       className={cn(
-        'inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors',
+        'inline-flex h-10 shrink-0 scroll-mx-4 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors',
         dark
           ? on
             ? 'bg-white text-plum-800'

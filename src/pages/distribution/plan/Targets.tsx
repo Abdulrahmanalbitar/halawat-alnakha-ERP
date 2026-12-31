@@ -53,8 +53,13 @@ export function Targets() {
         <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-3 xl:grid-cols-6">
           {(
             [
-              ['الهدف العام شهرياً', `${money0(p.goal)} ر.س`],
-              ['مجموع أهداف المناديب', `${money0(total)} ر.س`],
+              // A rep sees neither the company's goal nor the targets of the others
+              ...(Number.isNaN(p.goal)
+                ? []
+                : [
+                    ['الهدف العام شهرياً', `${money0(p.goal)} ر.س`],
+                    ['مجموع أهداف المناديب', `${money0(total)} ر.س`],
+                  ]),
               ['أيام العمل في الشهر', num(p.workDays)],
               ['العمولة على', BASE[p.commissionBase]],
               ['يوم المراجعة', dayName(addDays(SUNDAY, p.reviewDay))],

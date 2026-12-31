@@ -360,7 +360,7 @@ function run(db: DB, op: Op): OpResult {
     case 'optimiseRoute': {
       optimiseRoute(db, p.repId, today, p.from);
       audit(db, 'تحسين مسار', 'مندوب', p.repId, 'إعادة ترتيب الزيارات المتبقية', op.at);
-      return { message: 'تم ترتيب المسار وإرساله لتطبيق المندوب' };
+      return { message: 'تم ترتيب الزيارات حسب الطريق' };
     }
     case 'leave': {
       const l = db.leaves.find(x => x.id === p.id)!;

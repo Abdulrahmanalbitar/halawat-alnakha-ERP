@@ -5,7 +5,7 @@ import type { Rep } from '../../data/types';
 import { SERVER } from '../../data/remote';
 import { useDB, useMay, useStore } from '../../data/store';
 import { QR, SendText } from '../../components/common';
-import { TabBar, Whose } from '../../components/my/Frame';
+import { TabBar, Whose, useAppLink } from '../../components/my/Frame';
 import { Arrived, partyInfo } from '../../components/visits';
 import { Avatar, Badge, Button, Card, CardHeader, Empty, PageHeader, Progress, cn } from '../../components/ui';
 import { arDays, arOrders } from '../../lib/ar';
@@ -13,7 +13,6 @@ import { TODAY, diffDays } from '../../lib/dates';
 import { custody, dayFigures, dayOf } from '../../lib/day';
 import { money0 } from '../../lib/format';
 import { OWN_ONLY } from '../../lib/own';
-import { appLink } from '../../lib/platform';
 import Day from '../my/Day';
 
 /** The reps' app from the office: where each rep is in his day, his phone as he sees it now, and how the app gets onto it. */
@@ -55,7 +54,7 @@ export default function RepApp() {
           />
         </Card>
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_330px]">
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[auto_auto_1fr] xl:grid-cols-[minmax(0,1fr)_330px]">
           <Card className="min-w-0">
             <CardHeader title="المناديب الآن" sub="اختر مندوباً ليظهر يومه على الجوال" />
             <div className="divide-y divide-line">
@@ -215,7 +214,9 @@ function Start({ rep }: { rep: Rep }) {
     nav = useNavigate(),
     [send, setSend] = useState(false),
     first = rep.name.split(' ')[0],
-    link = appLink(SERVER ? '/my' : `/distribution/app?open=${rep.id}`);
+    link = useAppLink(rep.id),
+    // In the office network, before the system has its own address on the internet
+    plain = !!link?.startsWith('http:');
   if (!SERVER && db.mode === 'company')
     return (
       <Card>
@@ -242,16 +243,21 @@ function Start({ rep }: { rep: Rep }) {
                 )}
               </Step>
               <Step n={2} title="يفتح الرابط على جواله ويدخل">
-                يوجّه الكاميرا إلى الرمز، أو ترسله له بالواتساب.
+                {link
+                  ? `يوجّه الكاميرا إلى الرمز، أو ترسله له بالواتساب.${plain ? ' يعمل ما دام جواله على واي فاي الشركة.' : ''}`
+                  : 'وصّل هذا الكمبيوتر بواي فاي الشركة، فيظهر هنا رمز يفتحه على جواله.'}
               </Step>
             </>
           ) : (
-            <Step n={1} title="افتح الكاميرا ووجّهها إلى الرمز">
-              يفتح على جوالك تطبيق {first} بالبيانات التجريبية. جرّب ما تشاء، لا يتأثر أحد.
+            <Step n={1} title={link ? 'افتح الكاميرا ووجّهها إلى الرمز' : 'افتح النظام على جوالك'}>
+              {link ? `يفتح على جوالك تطبيق ${first}` : `من رابطه على الإنترنت، ثم ادخل هذه الصفحة وافتح تطبيق ${first}`}{' '}
+              بالبيانات التجريبية. جرّب ما تشاء، لا يتأثر أحد.
             </Step>
           )}
           <Step n={SERVER ? 3 : 2} title="يثبّته على الشاشة الرئيسية">
-            من زر «المزيد» في أعلى التطبيق. بعدها يفتح بضغطة مثل أي تطبيق.
+            {plain
+              ? 'عندما يعمل النظام على رابطه الآمن في الإنترنت. قبل ذلك يفتحه من المتصفح.'
+              : 'من زر «المزيد» في أعلى التطبيق. بعدها يفتح بضغطة مثل أي تطبيق.'}
           </Step>
           {link && (
             <Button icon={<MessageCircle className="h-4 w-4 text-ok" />} onClick={() => setSend(true)}>
@@ -269,7 +275,7 @@ function Start({ rep }: { rep: Rep }) {
         <SendText
           title="رابط تطبيق المندوب"
           sub={`إلى ${rep.name}`}
-          text={`مرحباً ${first}، هذا رابط تطبيق المندوب في ${db.company.name}:\n${link}\nافتحه من جوالك ثم ثبّته على الشاشة الرئيسية من زر «المزيد».`}
+          text={`مرحباً ${first}، هذا رابط تطبيق المندوب في ${db.company.name}:\n${link}\n${plain ? 'افتحه من جوالك وهو على واي فاي الشركة.' : 'افتحه من جوالك ثم ثبّته على الشاشة الرئيسية من زر «المزيد».'}`}
           phone={rep.phone}
           onClose={() => setSend(false)}
         />

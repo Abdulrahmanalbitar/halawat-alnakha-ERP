@@ -935,9 +935,12 @@ describe('requests', () => {
       expect((await o.device().get(path)).status, path).toBe(404);
     // Behind a certificate the cookies are for that address alone, and the first set-up always asks for the code
     const d = o.device('far', { origin: 'https://erp.example.com', 'x-forwarded-for': '6.6.6.6, 203.0.113.7' });
-    expect((await d.get('/api/session')).body.here).toBe(false);
+    const asked = (await d.get('/api/session')).body;
+    expect([asked.here, asked.at]).toEqual([false, undefined]);
     const r = await d.post('/api/setup', { ...BOSS, code: o.door.setupCode });
     expect(r.headers['set-cookie']![0]).toMatch(/^__Host-hn=.+; Path=\/; HttpOnly; SameSite=Strict; Secure$/);
     expect(o.door.events()[0].ip).toBe('203.0.113.7'); // the address that the program in front has seen itself
+    // Whoever is inside learns where the phones find the system
+    expect((await d.get('/api/session')).body.at).toBe('https://erp.example.com');
   });
 });

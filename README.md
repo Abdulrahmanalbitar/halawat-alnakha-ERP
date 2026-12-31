@@ -151,6 +151,22 @@ sh /root/halawat.sh install erp.example.com THE-CODE-YOU-CHOSE
 
 الطلب لا يكتب قيداً في الدفاتر. القيد يُكتب مع الفاتورة عند خروج البضاعة.
 
+## تطبيق المندوب على الجوال
+
+يفتحه المندوب من رابط النظام نفسه ويدخل بحسابه، بدون متجر تطبيقات. ومن زر «المزيد» يثبّته على شاشة جواله بأيقونة الشركة.
+
+1. **يومي:** زيارات اليوم بالترتيب، مع الاتصال والطريق إلى كل محل. يرتبها له النظام حسب أقصر طريق، ويقترح من يحتاج زيارة: خطوة حان موعدها، مبلغ متأخر، رف ناقص، عميل لم يزره من مدة.
+2. **الزيارة:** «وصلت» عند الباب، ثم طلب أو تحصيل أو عينات، ثم النتيجة والخطوة القادمة وموعدها.
+3. **الطلب وعرض السعر:** أصناف العميل المعتادة أولاً، ومعها المتاح وتاريخ صلاحيته والعروض السارية. السعر الأقل من القائمة يصل المدير ليوافق عليه. وما كُتب ولم يُسجّل يبقى على الجوال حتى يرجع إليه.
+4. **التحصيل:** سند قبض، وإيصال يُرسل للعميل بالواتساب. النقد يبقى عهدة على المندوب حتى يستلمه الصندوق بسند، وإذا تأخر ثلاثة أيام يظهر تنبيه في المكتب.
+5. **العملاء:** ملف العميل وكشف حسابه وفروعه، وإضافة عميل جديد أو محتمل من عند المحل. الحساب الجديد يشتري نقداً إلى أن يعتمده المدير.
+6. **الجديد:** جرس بما عمله المكتب والمستودع لعملائه: سعر تمت الموافقة عليه، طلب صار جاهزاً، دفعة وصلت.
+7. **أرقامي:** الهدف والزيارات والعمولة والنقد الذي معه.
+
+يصل إلى جوال المندوب عملاؤه وحدهم، ولا تصله التكلفة ولا الأرباح ولا مبيعات غيره. ويُحفظ مكانه مرة واحدة عندما يضغط «وصلت»، ولا يُتتبع بين الزيارات.
+
+المدير يتابعهم من «تطبيق المندوب» في قسم التوزيع: أين وصل كل واحد في يومه، وجواله كما هو الآن، والرمز الذي يفتح به المندوب التطبيق. وربط الحساب بالمندوب في الإعدادات، صفحة المستخدمين.
+
 ## ما في النظام
 
 | القسم           | أهم ما فيه                                                                                               |
@@ -162,6 +178,7 @@ sh /root/halawat.sh install erp.example.com THE-CODE-YOU-CHOSE
 | المبيعات        | عروض الأسعار، الطلبات وتسليمها، الفواتير وزاتكا، نقطة البيع، المرتجعات، الكمية المجانية (10 + 1)         |
 | العملاء         | كشف الحساب، حد الائتمان، مستندات فتح الآجل، الفروع والمعارض، العملاء المحتملون، التحصيل والتذكير         |
 | التوزيع         | المناديب على الخريطة، الأهداف والمتابعة الأسبوعية والعمولات، خطة 90 يوماً، الزيارات، الأسطول              |
+| تطبيق المندوب   | يومه وزياراته، الطلب والتحصيل من عند العميل، ملف العميل، أرقامه، جرس بما عمله المكتب لعملائه             |
 | المالية         | سندات القبض والصرف، الشيكات، القيود، الدليل، ميزان المراجعة، القوائم، البنوك، الموردون، الضريبة          |
 | الموارد البشرية | الموظفون، مسير الرواتب والتأمينات، الحضور والإجازات                                                      |
 | الامتثال        | صلاحية الإقامات والتراخيص والشهادات والاستمارات                                                          |
@@ -200,7 +217,7 @@ src/
     store.ts       the user's actions, kept as a log and replayed: one log for the demo, one for the company
     live.ts        the same when the company's server keeps the log
     entry.ts       what an entry goes through before it is recorded: the role, its shape (shapes.ts), its sense (rules.ts)
-    ops.ts         the operations, with salesOps.ts, orderOps.ts, shipOps.ts, companyOps.ts and adminOps.ts for their parts
+    ops.ts         the operations, with salesOps.ts, orderOps.ts, fieldOps.ts, shipOps.ts, companyOps.ts and adminOps.ts for their parts
     engine.ts      posting rules: invoices, vouchers, credit notes, receiving, landed cost
     seed/          demo data rebuilt relative to today's date, the chart of accounts, a new company's empty books
     geo/           outlines for the maps
@@ -208,11 +225,12 @@ src/
     import/        which Excel sheets are known, what is read from them, and the mistakes found in them
     reports/       the 32 reports
     assistant/     the questions the assistant understands
-    access.ts      what each role may see and do
+    access.ts      what each role may see and do, and own.ts what a rep does: only his own customers
+    day.ts         a rep's day: where he is, whom to visit next, the cash he carries. news.ts is his bell
     *.ts           dates, Arabic number words, ZATCA QR, plan and commissions, quotes and orders, shipments, turnover, VAT return, Excel reader
-  components/      shared UI, charts, maps, printed papers, 3D truck
-  pages/           one folder per section
-tests/             postings, plan, import, shipments, reports, assistant, roles, entry checks and server, and a month of work replayed on later days
+  components/      shared UI, charts, maps, printed papers, 3D truck, the frame of the reps' app (my/)
+  pages/           one folder per section; my/ is the reps' app
+tests/             postings, plan, import, shipments, reports, assistant, roles, the reps' app, entry checks and server, and a month of work replayed on later days
 ```
 
 <div dir="rtl">

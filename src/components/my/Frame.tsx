@@ -30,7 +30,7 @@ import { inApp } from '../layout/nav';
 import { Cut, Guard, NewDay, Seat, Toasts, leave } from '../layout/notices';
 import { Avatar, cn } from '../ui';
 import type { Rep } from '../../data/types';
-import { SERVER } from '../../data/remote';
+import { SERVER, useSession } from '../../data/remote';
 import { useDB, useMay, useOpens } from '../../data/store';
 import { appLink } from '../../lib/platform';
 import { Install } from './Install';
@@ -448,12 +448,17 @@ const Unlinked = () => (
   </div>
 );
 
+/** Where a phone opens the app: on the company's server each rep signs in, in the demo it is the app of this one. */
+export const useAppLink = (repId = '') =>
+  appLink(
+    SERVER ? '/my' : `/distribution/app?open=${repId}`,
+    useSession(s => s.at),
+  );
 /** On a computer the app stands in the middle as it looks on the phone, with the way to put it there. */
 function Desk({ children }: { children: ReactNode }) {
   const nav = useNavigate(),
     opens = useOpens(),
-    db = useDB(),
-    link = appLink(SERVER ? '/my' : `/distribution/app?open=${db.me.rep ?? ''}`);
+    link = useAppLink(useDB().me.rep);
   return (
     <div className="flex h-dvh items-center justify-center gap-12 overflow-hidden bg-gradient-to-br from-lilac-100 via-canvas to-plum-100 p-6 print:block print:h-auto print:bg-none print:p-0">
       <div className="h-full max-h-[880px] w-[430px] shrink-0 rounded-[44px] bg-ink p-2.5 shadow-pop print:h-auto print:w-full print:bg-transparent print:p-0">

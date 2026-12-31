@@ -62,7 +62,7 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
   return (
     <aside
       className={cn(
-        'no-print flex shrink-0 flex-col border-l border-line bg-white',
+        'no-print flex shrink-0 flex-col border-l border-line bg-white pb-[env(safe-area-inset-bottom)]',
         'max-lg:fixed max-lg:inset-y-0 max-lg:start-0 max-lg:z-50 max-lg:w-[280px] max-lg:shadow-pop max-lg:transition-[transform,visibility] max-lg:duration-200',
         !shown && 'max-lg:invisible max-lg:translate-x-full',
         'lg:sticky lg:top-0 lg:h-screen lg:transition-all',

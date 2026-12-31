@@ -46,6 +46,7 @@ async function loadSession(): Promise<Session> {
   useSession.setState({
     need: s.need,
     here: s.here,
+    at: s.at,
     me: s.me ?? (s.need === 'login' ? was : undefined), // his name is still in the field when he comes back
     people: s.people,
     copyDue: s.copyDue,

@@ -621,8 +621,13 @@ export function Drawer({
             <X className="h-4 w-4" />
           </IconButton>
         </div>
-        <div className="flex-1 overflow-auto px-5 py-4">{children}</div>
-        {footer && <div className="no-print flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
+        {/* An iPhone draws its line over the foot of an installed app */}
+        <div className={cn('flex-1 overflow-auto px-5 pt-4', footer ? 'pb-4' : 'safe-b')}>{children}</div>
+        {footer && (
+          <div className="no-print flex items-center justify-end gap-2 border-t border-line px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,

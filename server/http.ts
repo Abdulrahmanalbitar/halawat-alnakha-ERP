@@ -106,7 +106,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     role: (id: string) => books.role(id)?.name ?? id,
     rep: (id: string) => books.db.reps.find(r => r.id === id)?.name ?? id,
   };
-  /** What a person who gets an account types in his browser. */
+  /** What a person who gets an account types in his browser, and what a phone reads from the code on the manager's screen. */
   const address = () => set.site ?? set.near?.()[0];
   const known = (id: unknown) => {
     if (!books.role(String(id))) throw new Refusal(400, 'اختر دور المستخدم');
@@ -128,6 +128,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         /** The screens go by the server's clock: the one on a phone can be wrong. */
         now: Date.now(),
         here: door.empty && a.here,
+        at: a.me && address(),
         me: a.me && card(a.me),
         out: !a.me && door.sentOut(cookies(a.req).get(COOKIE)),
         // For the manager's first steps: whether anyone else can enter yet

@@ -35,7 +35,7 @@ export function Toasts({ top }: { top?: boolean }) {
     <div
       className={cn(
         'toasts no-print pointer-events-none fixed inset-x-4 z-[60] flex flex-col items-center gap-2',
-        top ? 'top-[calc(env(safe-area-inset-top)+12px)]' : 'bottom-5',
+        top ? 'top-[calc(env(safe-area-inset-top)+12px)]' : 'bottom-[calc(env(safe-area-inset-bottom)+20px)]',
       )}
     >
       {toasts.map(t => (

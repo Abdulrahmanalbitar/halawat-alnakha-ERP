@@ -95,6 +95,8 @@ export interface Session {
   need?: Need;
   /** The first set-up, at the server itself. */
   here?: boolean;
+  /** Where other devices find the system. The page may have been opened at the server itself, by a name that is only good there. */
+  at?: string;
   me?: Me;
   /** This device was sent out, by the manager or by its owner. A session that only grew old does not say so. */
   out?: boolean;
