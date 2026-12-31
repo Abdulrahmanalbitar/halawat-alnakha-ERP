@@ -6,7 +6,7 @@ import { useAct, useDB, useMay } from '../../data/store';
 import { ProductIcon } from '../../components/brand';
 import { CoverHint } from '../../components/orders/parts';
 import { Badge, Empty, NotThere, NumberInput, cn } from '../../components/ui';
-import { Sheet, useRep } from '../../components/my/Frame';
+import { Sheet, sheetGone, useRep } from '../../components/my/Frame';
 import { Act, Block, Chip, ChipRow, Find, Group, Page, Stepper, finds } from '../../components/my/parts';
 import { PickDay, PickParty } from '../../components/my/pick';
 import { special, offered } from '../../lib/access';
@@ -43,6 +43,7 @@ export default function Order() {
   const db = useDB(),
     nav = useNavigate(),
     [params] = useSearchParams(),
+    [busy, setBusy] = useState(false),
     get = (k: string) => params.get(k) ?? undefined,
     order = db.orders.find(o => o.id === get('id')),
     quote = db.quotes.find(q => q.id === (get('quote') ?? get('from') ?? order?.quoteId)),
@@ -58,8 +59,8 @@ export default function Order() {
         <NotThere title="هذا المستند غير موجود" list="رجوع إلى الطلبات" to="/my/orders" />
       </Page>
     );
-  // It has moved on since this page was opened
-  if ((order && order.status !== 'new') || (!order && source && quote!.status !== 'draft' && quote!.status !== 'sent'))
+  // It has moved on since this page was opened, and not because of what is being saved here
+  if (!busy && ((order && order.status !== 'new') || (!order && source && quote!.status !== 'draft' && quote!.status !== 'sent')))
     return <Navigate to={`/my/orders/${source!.id}`} replace />;
   if (!party)
     return (
@@ -77,7 +78,7 @@ export default function Order() {
   // An order takes the name of a customer: a lead gets his account first
   if (!asQuote && !party.customer)
     return <Navigate to={`/my/new?lead=${party.id}${quote ? `&quote=${quote.id}` : ''}`} replace />;
-  return <Form key={`${asQuote}-${asked}-${party.id}`} party={party} asQuote={asQuote} source={source} visitId={get('visit')} />;
+  return <Form key={`${asQuote}-${asked}-${party.id}`} {...{ party, asQuote, source, busy, setBusy }} visitId={get('visit')} />;
 }
 
 function Form({
@@ -85,11 +86,15 @@ function Form({
   asQuote,
   source,
   visitId,
+  busy,
+  setBusy,
 }: {
   party: Party;
   asQuote: boolean;
   source?: { id: string; quoteId?: string; lines: OrderLine[]; note?: string; deliveryDate?: string; validTo?: string };
   visitId?: string;
+  busy: boolean;
+  setBusy: (on: boolean) => void;
 }) {
   const db = useDB(),
     act = useAct(),
@@ -113,8 +118,7 @@ function Form({
     }),
     [note, setNote] = useState(left?.note ?? was?.note ?? ''),
     [q, setQ] = useState(''),
-    [review, setReview] = useState(false),
-    [busy, setBusy] = useState(false);
+    [review, setReview] = useState(false);
   useEffect(() => {
     if (!source) keepDraft(db, rep.id, whose, { wants, day, note, at: rightNow() });
   }, [wants, day, note]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -196,9 +200,9 @@ function Form({
             },
             visitId: visitId ?? here,
           });
-    setBusy(false);
-    if (!r.ok) return;
+    if (!r.ok) return setBusy(false);
     keepDraft(db, rep.id, whose);
+    await sheetGone();
     nav(`/my/orders/${r.ref}`, { replace: true, state: { fresh: was ? 'edit' : 'new' } });
   };
   const chip = (id: string, label: string, count?: number) => (
@@ -386,7 +390,7 @@ function Form({
             className="mt-4 h-12 w-full rounded-2xl border border-line-2 px-4 outline-none placeholder:text-ink-4 focus:border-plum-400"
           />
           <div className="mt-4 space-y-1.5 rounded-2xl bg-canvas p-4 text-sm">
-            <Sum label="قبل الضريبة" value={money(t.subtotal)} />
+            <Sum label="قبل الضريبة" value={money(t.net)} />
             <Sum label="ضريبة القيمة المضافة 15%" value={money(t.vat)} />
             <Sum strong label="الإجمالي" value={`${money(t.total)} ر.س`} />
           </div>

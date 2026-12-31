@@ -6,7 +6,7 @@ import { placeText } from '../visits';
 import { TODAY, addDays, dayName, diffDays, fmtDateShort } from '../../lib/dates';
 import { dayOf } from '../../lib/day';
 import { money0 } from '../../lib/format';
-import { HEAT, isOpenLead, isWorkday, partyOf } from '../../lib/plan';
+import { HEAT, dueRows, isOpenLead, isWorkday, partyOf } from '../../lib/plan';
 import { buyers } from '../../lib/salesOrders';
 import { custBalances } from '../../lib/selectors';
 import { useRep } from './Frame';
@@ -17,7 +17,16 @@ export interface Chosen {
   leadId?: string;
 }
 /** Who it is about. The ones he sees today stand first, because that is mostly where he is. */
-export function PickParty({ leads, onPick }: { leads?: boolean; onPick: (x: Chosen) => void }) {
+export function PickParty({
+  leads,
+  owing,
+  onPick,
+}: {
+  leads?: boolean;
+  /** Those who owe something in front, the ones who are late first. */
+  owing?: boolean;
+  onPick: (x: Chosen) => void;
+}) {
   const db = useDB(),
     rep = useRep(),
     [q, setQ] = useState(''),
@@ -25,23 +34,34 @@ export function PickParty({ leads, onPick }: { leads?: boolean; onPick: (x: Chos
     bal = custBalances(db),
     day = dayOf(db, rep),
     now = new Set([...(day.here ? [day.here] : []), ...day.open.map(l => l.v), ...day.over].map(partyOf)),
+    late = new Map(dueRows(db).late.map(x => [x.c.id, x.total])),
     all = buyers(db).filter(c => has(`${c.name} ${c.district} ${c.city} ${c.contact} ${c.phone}`)),
     maybe = leads ? db.leads.filter(l => isOpenLead(l) && has(`${l.name} ${l.district} ${l.city} ${l.contact} ${l.phone}`)) : [];
   const customer = (c: (typeof all)[number]) => {
-    const b = bal.get(c.id) ?? 0;
+    const b = bal.get(c.id) ?? 0,
+      l = late.get(c.id) ?? 0;
     return (
       <Row
         key={c.id}
         title={c.name}
         sub={[placeText(c), c.contact].filter(Boolean).join(' · ')}
         end={b > 0.5 ? money0(b) : undefined}
-        endSub={b > 0.5 ? 'عليه' : undefined}
+        endSub={b > 0.5 ? l > 0.5 ? <span className="text-bad">متأخر {money0(l)}</span> : 'عليه' : undefined}
         onClick={() => onPick({ customerId: c.id })}
       />
     );
   };
-  const today = q ? [] : all.filter(c => now.has(c.id)),
-    others = all.filter(c => !today.includes(c));
+  const today = q || owing ? [] : all.filter(c => now.has(c.id)),
+    debt = (c: (typeof all)[number]) => bal.get(c.id) ?? 0,
+    debtors = owing
+      ? all
+          .filter(c => debt(c) > 0.5)
+          .sort(
+            (a, b) =>
+              Number(now.has(b.id)) - Number(now.has(a.id)) || (late.get(b.id) ?? 0) - (late.get(a.id) ?? 0) || debt(b) - debt(a),
+          )
+      : [],
+    others = all.filter(c => !today.includes(c) && !debtors.includes(c));
   return (
     <div>
       <Find value={q} onChange={setQ} placeholder="اسم العميل أو حيّه أو جواله" />
@@ -53,9 +73,17 @@ export function PickParty({ leads, onPick }: { leads?: boolean; onPick: (x: Chos
           </Block>
         </>
       )}
+      {debtors.length > 0 && (
+        <>
+          <Group>عليهم مبالغ</Group>
+          <Block flush className="divide-y divide-line overflow-hidden">
+            {debtors.map(customer)}
+          </Block>
+        </>
+      )}
       {others.length > 0 && (
         <>
-          <Group>{today.length ? 'باقي عملائي' : 'عملائي'}</Group>
+          <Group>{debtors.length ? 'لا شيء عليهم' : today.length ? 'باقي عملائي' : 'عملائي'}</Group>
           <Block flush className="divide-y divide-line overflow-hidden">
             {others.map(customer)}
           </Block>

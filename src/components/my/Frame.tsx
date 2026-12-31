@@ -55,6 +55,28 @@ export function useBack() {
 
 /** A sheet that is on its way out. If the next one opens at the same moment, it takes over its place in the history. */
 let closing: ReturnType<typeof setTimeout> | undefined;
+/** The sheet whose place in the history is being left. The browser takes a moment for that, and it must be asked only once. */
+let leaving: string | undefined;
+const leavePlace = (id: string) => {
+  if (leaving === id) return;
+  leaving = id;
+  window.history.back();
+};
+/** Closes the open sheet and waits until its place in the history is gone, so that a new page can take the place of this one. */
+export const sheetGone = () =>
+  new Promise<void>(done => {
+    const id: string | undefined = window.history.state?.sheet;
+    if (!id) return done();
+    clearTimeout(closing);
+    closing = undefined;
+    const gone = () => {
+      if (window.history.state?.sheet === id) return;
+      window.removeEventListener('popstate', gone);
+      done();
+    };
+    window.addEventListener('popstate', gone);
+    leavePlace(id);
+  });
 /** The phone's own back button closes a sheet and does not leave the page. */
 function useBackCloses(onClose: () => void) {
   const close = useRef(onClose);
@@ -81,7 +103,7 @@ function useBackCloses(onClose: () => void) {
         closing = setTimeout(() => {
           closing = undefined;
           // A page that was opened from the sheet meanwhile stands in its place
-          if (mine()) window.history.back();
+          if (mine()) leavePlace(id);
         });
     };
   }, []);

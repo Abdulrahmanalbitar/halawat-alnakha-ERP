@@ -20,7 +20,7 @@ import type { LeadHeat, LeadStage, ShelfState, Visit as V } from '../../data/typ
 import { useAct, useDB, useMay } from '../../data/store';
 import { Badge, NotThere, cn } from '../../components/ui';
 import { MISSED, QUICK, nextWorkday, partyInfo } from '../../components/visits';
-import { Sheet } from '../../components/my/Frame';
+import { Sheet, sheetGone, useBack } from '../../components/my/Frame';
 import { Act, Block, Chip, ChipWrap, Group, Page, Reach, Row, RowIcon } from '../../components/my/parts';
 import { PickDay } from '../../components/my/pick';
 import { useArrive } from '../../components/my/useArrive';
@@ -252,7 +252,7 @@ function Inside({ v }: { v: V }) {
     who = v.leadId ? `lead=${v.leadId}` : `customer=${v.customerId}`,
     away = offBy(db, v),
     since = v.arrived ? Math.max(0, mins(v.arrived, timeNow())) : undefined,
-    collect = () => nav(`/my/collect?${who}&visit=${v.id}`);
+    collect = () => nav(`/my/collect?${who}`);
   return (
     <Page
       title={p.name}
@@ -373,7 +373,7 @@ function Made({ v }: { v: V }) {
             }
             sub={x.method === 'cash' ? 'نقداً' : x.method === 'mada' ? 'مدى' : 'شيك'}
             end={money0(x.amountSar)}
-            onClick={() => nav(`/my/collect?receipt=${x.id}`)}
+            onClick={() => nav(`/my/receipts/${x.id}`)}
           />
         ))}
         {quotes.map(q => (
@@ -469,7 +469,7 @@ const add = (text: string, x: string) => (text.includes(x) ? text : text ? `${te
 function Finish({ v, onClose }: { v: V; onClose: () => void }) {
   const db = useDB(),
     act = useAct(),
-    nav = useNavigate(),
+    back = useBack(),
     { orders, receipts } = doneAt(db, v),
     p = partyInfo(db, v),
     lead = p.lead && isOpenLead(p.lead) ? p.lead : undefined;
@@ -504,7 +504,9 @@ function Finish({ v, onClose }: { v: V; onClose: () => void }) {
       ...(lead && { lead: { stage, heat } }),
     });
     setBusy(false);
-    if (r.ok) nav('/my', { replace: true });
+    if (!r.ok) return;
+    await sheetGone();
+    back('/my');
   };
   return (
     <Sheet
@@ -633,7 +635,7 @@ function Move({ v, onClose }: { v: V; onClose: () => void }) {
 }
 function NotDone({ v, onClose }: { v: V; onClose: () => void }) {
   const act = useAct(),
-    nav = useNavigate(),
+    back = useBack(),
     [note, setNote] = useState(''),
     [again, setAgain] = useState(''),
     [busy, setBusy] = useState(false);
@@ -655,7 +657,9 @@ function NotDone({ v, onClose }: { v: V; onClose: () => void }) {
         },
       });
     setBusy(false);
-    if (r.ok) nav('/my', { replace: true });
+    if (!r.ok) return;
+    await sheetGone();
+    back('/my');
   };
   return (
     <Sheet
