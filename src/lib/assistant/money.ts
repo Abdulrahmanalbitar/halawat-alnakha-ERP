@@ -1,4 +1,4 @@
-import { arCount, arCustomers, arDays } from '../ar';
+import { arCount, arOwing, arDays } from '../ar';
 import { openingCash } from '../accounts';
 import { TODAY, addDays, diffDays, fmtDate, fmtMonth, monthKey, addMonths, monthEnd, monthStart, relDays } from '../dates';
 import { compact, money, money0, num, pct } from '../format';
@@ -45,7 +45,7 @@ const overdue: Rule = ({ db, has }) => {
     links = [{ label: 'التحصيل والتذكير', to: '/customers/collection?tab=late' }];
   if (!l.length) return { text: 'لا يوجد عملاء متأخرون بالدفع.', links };
   return {
-    text: `${arCustomers(l.length)} عليهم مبالغ متأخرة مجموعها ${money0(sumBy(l, x => x[1].v))} ر.س. هؤلاء أكبرهم:`,
+    text: `${arOwing(l.length)} مبالغ متأخرة مجموعها ${money0(sumBy(l, x => x[1].v))} ر.س${l.length > 8 ? '. هؤلاء أكبرهم' : ''}:`,
     table: {
       head: ['العميل', 'المتأخر', 'أقدم تأخير'],
       rows: l.slice(0, 8).map(([k, x]) => [customerMap(db).get(k)!.name, money0(x.v), arDays(x.d)]),

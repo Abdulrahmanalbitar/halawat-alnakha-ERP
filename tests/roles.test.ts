@@ -12,16 +12,11 @@ import { forecast } from '../src/lib/forecast';
 import { REPORTS, seen } from '../src/lib/reports';
 import { countForm, splitCount, type CountLine } from '../src/lib/shipForm';
 import { setupSteps } from '../src/lib/setup';
-import { company, expectHealthy, run, sell } from './helpers';
+import { company, expectHealthy, run, working } from './helpers';
 import { buyer, cost, leave, open } from './shipping';
 
 const demo = buildDB();
-const working = (() => {
-  const db = company();
-  sell(db, 10);
-  sell(db, 4, { customerId: 'C-0003', repId: 'R-02', payment: 'cash' });
-  return { ...db };
-})();
+const atWork = working();
 /** The books as they reach the screens of someone with this role. */
 const seenBy = (db: DB, role: Role): DB => {
   const v = viewFor({ ...db, roles: [...db.roles.filter(r => r.id !== role.id), role] }, role);
@@ -93,11 +88,26 @@ const asked = (db: DB) => [
   `شو وضع ${name(db.products)}؟`,
   `شو وضع ${name(db.reps)}؟`,
   `شو وضع ${name(db.leads)}؟`,
+  'شو الطلبات المطلوب تجهيزها؟',
+  'شو وضع الطلبات؟',
+  'الطلبات المتأخرة',
+  'شو الطلبات الناقصة؟',
+  'الطلبات الجاهزة',
+  'شو وضع عروض الأسعار؟',
+  ...db.orders.slice(0, 5).map(o => `الطلب ${o.id}`),
+  ...db.quotes.slice(0, 5).map(q => `عرض السعر ${q.id}`),
+  `طلبات ${name(realCustomers(db))}`,
+  `سجل طلب لـ ${name(realCustomers(db))}`,
+  `اعمل عرض سعر لـ ${name(realCustomers(db))}`,
+  'كيف أسجل طلب عميل؟',
+  'كيف أجهز طلب؟',
+  'كيف ألغي طلب عميل؟',
+  'كيف أعمل عرض سعر؟',
 ];
 
 describe.each([
   ['the demo', demo],
-  ['a company at work', working],
+  ['a company at work', atWork],
 ])('%s', (_, db) => {
   describe.each(ROLES.map(r => [r.id, r] as const))('as %s', (_, role) => {
     const mine = seenBy(db, role);

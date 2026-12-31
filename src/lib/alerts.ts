@@ -1,6 +1,6 @@
 import type { DB, SalesOrder } from '../data/types';
 import { can, mayOpen, roleOf } from './access';
-import { arCartons, arCount, arCustomers, arDays, arItems } from './ar';
+import { arCartons, arCount, arDays, arItems, arOwing } from './ar';
 import { TODAY, addDays, dayName, fmtDateShort, weekday } from './dates';
 import { money0, num } from './format';
 import { sumBy } from './num';
@@ -68,7 +68,7 @@ export const alerts = (db: DB): Alert[] =>
       key: 'pending',
       tone: 'warn',
       text: `${arItems(pending)} بدون تاريخ صلاحية`,
-      sub: 'لا تدخل المخزون ولا تُباع قبل كتابة التاريخ',
+      sub: 'البضاعة لا تدخل المخزون ولا تُباع قبل كتابة تاريخها',
       to: '/inventory/receive',
       cta: 'كتابة التواريخ',
     }));
@@ -205,7 +205,7 @@ export const alerts = (db: DB): Alert[] =>
     add(late.length, () => ({
       key: 'late',
       tone: 'warn',
-      text: `${arCustomers(late.length)} عليهم ${money0(sumBy(late, x => x.total))} ر.س تجاوزت موعدها`,
+      text: `${arOwing(late.length)} ${money0(sumBy(late, x => x.total))} ر.س تجاوزت موعدها`,
       sub: `أقدم تأخير ${arDays(-Math.min(...late.map(x => x.days)))}`,
       to: '/customers/collection?tab=late',
       cta: 'المتابعة',
@@ -213,7 +213,7 @@ export const alerts = (db: DB): Alert[] =>
     add(near.length, () => ({
       key: 'near',
       tone: 'info',
-      text: `${arCustomers(near.length)} يستحق عليهم ${money0(sumBy(near, x => x.total))} ر.س خلال ${arDays(db.plan.remindDays)}`,
+      text: `${arCount(near.length, ['عميل واحد يستحق عليه', 'عميلان يستحق عليهما', 'عملاء يستحق عليهم', 'عميلاً يستحق عليهم'])} ${money0(sumBy(near, x => x.total))} ر.س خلال ${arDays(db.plan.remindDays)}`,
       sub: 'ذكّرهم قبل الموعد',
       to: '/customers/collection',
       cta: 'التذكير',

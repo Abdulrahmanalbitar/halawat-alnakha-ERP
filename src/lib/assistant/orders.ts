@@ -31,16 +31,21 @@ const total = (x: Pick<SalesOrder, 'lines'>) => totalsOf(x.lines).total,
 const worth = ({ may }: Question, l: Pick<SalesOrder, 'lines'>[]) =>
   may('money') ? `، بقيمة ${money0(sumBy(l, total))} ر.س شاملة الضريبة` : '';
 
-/** «SO-2026-0885» or «الطلب 885»: a paper that is asked for by its number. */
-function named<T extends { id: string }>(q: string, list: T[], word: string): T | undefined {
+/**
+ * «SO-2026-0885», «طلب رقم 5» or «الطلب 5»: a paper that is asked for by its number. «طلب 5 كراتين» is not. The word is given with
+ * its article, and without it.
+ */
+function named<T extends { id: string }>(q: string, list: T[], the: string, a: string): T | undefined {
   const codes = wordsOf(q),
-    m = q.match(new RegExp(`(?:^|\\s)(?:ال)?${word}\\s+(?:رقم\\s+(\\d+)|(\\d{3,}))(?:\\s|$)`)),
-    n = Number(m?.[1] ?? m?.[2]);
-  return list.find(x => codes.includes(x.id.toLowerCase())) ?? list.findLast(x => Number(x.id.split('-').at(-1)) === n);
+    m = q.match(new RegExp(`(?:^|\\s)(?:(?:${the}|${a})\\s+رقم|${the})\\s+(\\d+)(?=\\s|$)(?!\\s+(?:كر|صن|اصن|يوم|ايام|ريال))`));
+  return (
+    list.find(x => codes.includes(x.id.toLowerCase())) ??
+    list.findLast(x => Number(x.id.split('-').at(-1)) === Number(m?.[1] ?? NaN))
+  );
 }
 const theOrder: Rule = x => {
   const { db, q } = x,
-    o = named(q, db.orders, '(?:طلب|طلبيه|اوردر)');
+    o = named(q, db.orders, 'ال(?:طلب|طلبيه|اوردر)', '(?:طلب|طلبيه|اوردر)');
   if (!o) return;
   const covers = allocate(db).covers.get(o.id),
     pm = productMap(db),
@@ -73,7 +78,7 @@ const theOrder: Rule = x => {
   };
 };
 const theQuote: Rule = ({ db, q }) => {
-  const x = named<Quote>(q, db.quotes, 'عرض\\s+(?:ال)?سعر');
+  const x = named<Quote>(q, db.quotes, 'عرض السعر', 'عرض سعر');
   if (!x) return;
   const s = quoteState(db, x),
     alive = s === 'sent' || s === 'approval' || s === 'draft';

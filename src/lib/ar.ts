@@ -16,6 +16,8 @@ export const arMinutes = noun('دقيقة', 'دقيقتين', 'دقائق', 'د�
 export const arHours = noun('ساعة', 'ساعتين', 'ساعات', 'ساعة');
 export const arInvoices = noun('فاتورة', 'فاتورتين', 'فواتير', 'فاتورة');
 export const arCustomers = noun('عميل', 'عميلان', 'عملاء', 'عميلاً');
+/** «3 عملاء عليهم», with the amount after it. */
+export const arOwing = (n: number) => arCount(n, ['عميل واحد عليه', 'عميلان عليهما', 'عملاء عليهم', 'عميلاً عليهم']);
 export const arVisits = noun('زيارة', 'زيارتان', 'زيارات', 'زيارة');
 export const arCartons = noun('كرتونة', 'كرتونتين', 'كراتين', 'كرتونة');
 export const arItems = noun('صنف', 'صنفان', 'أصناف', 'صنفاً');

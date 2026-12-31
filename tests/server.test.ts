@@ -18,7 +18,8 @@ import type { DB } from '../src/data/types';
 import { apply, fromServer } from '../src/data/mirror';
 import { RULES } from '../src/data/rules';
 import { OPS } from '../src/lib/access';
-import month from './released/2026-12-30.json';
+import { pickPlan } from '../src/lib/salesOrders';
+import month from './released/2026-12-31.json';
 
 // Passwords are slow to check on purpose
 vi.setConfig({ testTimeout: 30000 });
@@ -689,23 +690,26 @@ describe('what each person sees', () => {
     all.journal.flatMap(j => j.lines).find(l => l.account === '1101')!.debit = 51.1237; // the cash box
     all.shipments[0].costs[0].amount = 52.1237;
     all.audit[0].detail = '53.1237';
+    all.orders[0].lines[0].price = 54.1237;
+    all.quotes[0].lines[0].price = 55.1237;
     const secret: Record<string, RegExp> = {
         cost: /4[128]\.1237|52\.1237/,
         bills: /49\.1237/,
-        money: /4[67]\.1237/,
+        money: /4[67]\.1237|54\.1237/,
+        quotes: /55\.1237/,
         pay: /43\.1237|SA441237|45\.1237/,
         books: /51\.1237/,
         log: /53\.1237/,
       },
       sees: Record<string, string[]> = {
-        finance_manager: ['cost', 'bills', 'money', 'pay', 'books'],
-        accountant: ['cost', 'bills', 'money', 'books'],
+        finance_manager: ['cost', 'bills', 'money', 'quotes', 'pay', 'books'],
+        accountant: ['cost', 'bills', 'money', 'quotes', 'books'],
         purchasing: ['cost', 'bills'],
         warehouse: [],
-        sales_manager: ['money'],
-        rep: ['money'],
+        sales_manager: ['money', 'quotes'],
+        rep: ['money', 'quotes'],
         quality: [],
-        auditor: ['cost', 'bills', 'money', 'books'],
+        auditor: ['cost', 'bills', 'money', 'quotes', 'books'],
         admin: Object.keys(secret),
       };
     for (const [role, list] of Object.entries(sees)) {
@@ -724,6 +728,82 @@ describe('what each person sees', () => {
     const seen = fromServer(o.books.state('quality'), true) as { books: DB };
     expect(seen.books.batches[0].unitCost).toBeNaN();
     expect(seen.books.batches[0].qty).toBe(all.batches[0].qty);
+    // An order goes to the warehouse with everything but its prices
+    const store = (fromServer(o.books.state('warehouse'), true) as { books: DB }).books;
+    expect(store.orders.map(x => [x.id, x.status, x.lines[0].qty])).toEqual(
+      all.orders.map(x => [x.id, x.status, x.lines[0].qty]),
+    );
+    expect(store.orders.flatMap(x => x.lines).every(l => Number.isNaN(l.price))).toBe(true);
+  });
+  it('lets an order go from the seller to the warehouse and back, each in his own books', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      seller = await hired(o, boss, 'seller', 'rep', 'سامر'),
+      store = await hired(o, boss, 'store', 'warehouse', 'وليد'),
+      first = (await store.get('/api/state')).body,
+      line = await listen(store, first),
+      what = { id: '', customerId: 'C-0002', repId: 'R-01', lines: [{ productId: 'P-1', qty: 45, price: 90 }] };
+    let shelf = first.books as DB;
+    const hear = async (n: number) => {
+      for (const [, , c] of await line.next(n)) shelf = apply(shelf, c);
+      expect(shelf).toEqual((await store.get('/api/state')).body.books);
+    };
+    const quote = await seller.act('quoteSave', { quote: { ...what, validTo: '2027-01-28' }, send: true }),
+      order = await seller.act('orderSave', { order: { ...what, quoteId: quote.ref, deliveryDate: '2027-01-16' } }),
+      id = order.ref;
+    expect([quote.ref, id]).toEqual(['QT-2027-0001', 'SO-2027-0001']);
+    await hear(2);
+    expect(shelf.quotes).toEqual([]);
+    expect(shelf.orders[0]).toMatchObject({ id, status: 'new', lines: [{ productId: 'P-1', qty: 45, price: null }] });
+    // His screen finds the batches in the books that he has
+    const { picks } = pickPlan(shelf, shelf.orders[0]),
+      no = { ok: false, error: 'ليست لديك صلاحية لهذه العملية' },
+      gone = { id, payment: 'credit', channel: 'warehouse' };
+    expect(picks.map(x => x.qty)).toEqual([40, 5]);
+    expect(await seller.act('orderPick', { id, picks })).toMatchObject(no);
+    expect(await store.act('orderPick', { id, picks })).toMatchObject({ ok: true });
+    expect(await store.act('orderPost', gone)).toMatchObject(no);
+    const inv = await seller.act('orderPost', gone);
+    await hear(2);
+    expect(shelf.orders[0]).toMatchObject({ status: 'delivered', invoiceId: inv.ref });
+    expect(shelf.orders[0].steps!.map(x => [x.what, x.by])).toEqual([
+      ['new', 'سامر'],
+      ['ready', 'وليد'],
+      ['delivered', 'سامر'],
+    ]);
+    expect(o.books.db.invoices.find(i => i.id === inv.ref)).toMatchObject({ orderId: id, total: 4657.5 });
+    expectHealthy(o.books.db);
+  });
+  it('gives the last cartons to one of two orders that are prepared at the same moment', async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      store = await hired(o, boss, 'store', 'warehouse'),
+      batchId = o.books.db.batches.find(b => b.qty === 60)!.id,
+      ids: string[] = [];
+    for (const customerId of ['C-0002', 'C-0003'])
+      ids.push(
+        (
+          await boss.act('orderSave', {
+            order: {
+              id: '',
+              customerId,
+              repId: '',
+              lines: [{ productId: 'P-1', qty: 40, price: 90 }],
+              deliveryDate: '2027-01-16',
+            },
+          })
+        ).ref,
+      );
+    const [a, b] = await Promise.all(
+      ids.map((id, i) => [boss, store][i].act('orderPick', { id, picks: [{ productId: 'P-1', batchId, qty: 40 }] })),
+    );
+    expect([a.ok, b.ok]).toEqual([true, false]);
+    expect(b.error).toMatch(/أقل من 40/);
+    expect((await boss.act('invoice', sale(20, { items: [{ productId: 'P-1', qty: 21, price: 90, batchId }] }))).ok).toBe(false);
+    expect(o.books.db.batches.find(x => x.id === batchId)).toMatchObject({ qty: 60, held: 40 });
+    expectHealthy(o.books.db);
   });
   it('has a rule for every kind of entry', () => {
     const kinds = new Set(month.log.map(x => x.t));
