@@ -438,7 +438,12 @@ export function OrderEditor({ kind, quote, order, visitId, onClose, ...given }: 
         {!asQuote && over > 0.5 && (
           <div className="mt-3 flex items-start gap-2 rounded-xl bg-warn-bg px-3 py-2 text-xs leading-5 text-warn">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            مع هذا الطلب يتجاوز العميل حد الائتمان بـ {money(over)} ر.س. يُسجّل الطلب، وعند التسليم تحصّل دفعة أو يدفع نقداً.
+            {items.length
+              ? 'مع هذا الطلب يتجاوز العميل'
+              : others.length
+                ? 'مع طلباته المفتوحة يتجاوز العميل'
+                : 'العميل متجاوز'}{' '}
+            حد الائتمان بـ {money(over)} ر.س. يُسجّل الطلب، وعند التسليم تحصّل دفعة أو يدفع نقداً.
           </div>
         )}
         {!asQuote && items.length > 0 && (

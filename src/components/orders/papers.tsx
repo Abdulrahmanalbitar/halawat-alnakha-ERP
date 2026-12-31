@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import type { OrderLine, Picked } from '../../data/types';
 import { useDB } from '../../data/store';
-import { Card } from '../ui';
+import { Card, cn } from '../ui';
 import { PaperHead } from '../print/PaperHead';
-import { PaperFacts, PaperParty, PaperTable, PaperTotals } from '../print/parts';
+import { NARROW, PaperFacts, PaperParty, PaperTable, PaperTotals, WIDE } from '../print/parts';
 import { SignLines } from '../print/PrintSheet';
 import { arCartons } from '../../lib/ar';
 import { fmtDate } from '../../lib/dates';
@@ -57,7 +57,7 @@ export function SalesPaper({
     <Sheet>
       <PaperHead title={title} en={en} />
       <Top party={party} facts={facts} />
-      <PaperTable heads={['#', 'الصنف', 'الكمية', 'السعر', 'الخصم', 'الصافي', 'الضريبة', 'الإجمالي']}>
+      <PaperTable heads={['#', 'الصنف', 'الكمية', 'السعر', 'الخصم', 'الصافي', 'الضريبة', 'الإجمالي']} wide={[3, 4, 5, 6]}>
         {lines.map((l, i) => {
           const p = pm.get(l.productId)!,
             free = freeCartons(db, l),
@@ -68,14 +68,18 @@ export function SalesPaper({
               <td className="px-2 py-2">
                 <div className="font-medium">{p.name}</div>
                 <div className="text-2xs text-ink-3">{p.pack}</div>
+                <div className={cn('text-2xs text-ink-2', NARROW)}>
+                  السعر {money(l.price)}
+                  {!free && !!l.discPct && `، والخصم ${discText(l.discPct)}`}
+                </div>
                 {free > 0 && <div className="text-2xs text-gold-700">منها {arCartons(free)} مجاناً ضمن العرض</div>}
                 {hint && <div className="no-print mt-1">{hint(l, i)}</div>}
               </td>
               <td className="px-2 text-left tabular-nums">{num(l.qty)}</td>
-              <td className="px-2 text-left tabular-nums">{money(l.price)}</td>
-              <td className="px-2 text-left tabular-nums">{l.discPct ? discText(l.discPct) : '—'}</td>
-              <td className="px-2 text-left tabular-nums">{money(t.net)}</td>
-              <td className="px-2 text-left tabular-nums">{money(t.vat)}</td>
+              <td className={cn('px-2 text-left tabular-nums', WIDE)}>{money(l.price)}</td>
+              <td className={cn('px-2 text-left tabular-nums', WIDE)}>{l.discPct ? discText(l.discPct) : '—'}</td>
+              <td className={cn('px-2 text-left tabular-nums', WIDE)}>{money(t.net)}</td>
+              <td className={cn('px-2 text-left tabular-nums', WIDE)}>{money(t.vat)}</td>
               <td className="px-2 text-left font-medium tabular-nums">{money(t.total)}</td>
             </tr>
           );
@@ -111,23 +115,26 @@ export function DeliveryNote({
     <Sheet>
       <PaperHead title="سند تسليم" en="Delivery Note" />
       <Top party={party} facts={facts} phone />
-      <PaperTable words={4} heads={['#', 'الصنف', 'رقم الدفعة', 'تاريخ الانتهاء', 'كرتونة', 'المستلم فعلاً']}>
+      <PaperTable words={4} heads={['#', 'الصنف', 'رقم الدفعة', 'تاريخ الانتهاء', 'كرتونة', 'المستلم فعلاً']} wide={[2, 3, 5]}>
         {lines.map((l, i) => {
           const p = pm.get(l.productId)!,
             b = bm.get(l.batchId);
           return (
             <tr key={i} className="border-b border-line">
               <td className="px-2 py-2.5 text-ink-4">{i + 1}</td>
-              <td className="px-2">
+              <td className="px-2 py-1.5">
                 <div className="font-medium">{p.name}</div>
                 <div className="text-2xs text-ink-3">{p.pack}</div>
+                <div className={cn('text-2xs text-ink-2', NARROW)}>
+                  <span className="num">{b?.lot ?? '—'}</span> · تنتهي {fmtDate(b?.expiryDate)}
+                </div>
               </td>
-              <td className="px-2">
+              <td className={cn('px-2', WIDE)}>
                 <span className="num text-xs">{b?.lot ?? '—'}</span>
               </td>
-              <td className="px-2 font-medium">{fmtDate(b?.expiryDate)}</td>
+              <td className={cn('px-2 font-medium', WIDE)}>{fmtDate(b?.expiryDate)}</td>
               <td className="px-2 text-left font-semibold tabular-nums">{num(l.qty)}</td>
-              <td className="w-28 px-2 text-left text-ink-4">........</td>
+              <td className={cn('w-28 px-2 text-left text-ink-4', WIDE)}>........</td>
             </tr>
           );
         })}

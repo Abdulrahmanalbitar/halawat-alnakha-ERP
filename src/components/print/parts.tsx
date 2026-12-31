@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { KV } from '../ui';
+import { KV, cn } from '../ui';
 import { money } from '../../lib/format';
 import { tafqit } from '../../lib/tafqit';
 
@@ -65,14 +65,30 @@ export const PaperTotals = ({ t }: { t: { subtotal: number; discount: number; ne
     </div>
   </div>
 );
-/** The heads of a table on paper. The first ones are words, the others are figures. */
-export const PaperTable = ({ heads, words = 2, children }: { heads: string[]; words?: number; children: ReactNode }) => (
+/** For the cells of a column that a phone has no room for, and for what stands under the item instead of them. */
+export const WIDE = 'max-sm:hidden',
+  NARROW = 'sm:hidden';
+/** The heads of a table on paper. The first ones are words, the others are figures. `wide`: columns that a phone leaves out. */
+export const PaperTable = ({
+  heads,
+  words = 2,
+  wide = [],
+  children,
+}: {
+  heads: string[];
+  words?: number;
+  wide?: number[];
+  children: ReactNode;
+}) => (
   <div className="overflow-x-auto">
-    <table className="w-full text-sm max-sm:min-w-[620px]">
+    <table className="w-full text-sm">
       <thead>
         <tr className="bg-plum-800 text-2xs text-white">
           {heads.map((h, k) => (
-            <th key={h} className={`px-2 py-2 font-medium ${k >= words ? 'text-left' : 'text-right'}`}>
+            <th
+              key={h}
+              className={cn('px-2 py-2 font-medium', k >= words ? 'text-left' : 'text-right', wide.includes(k) && WIDE)}
+            >
               {h}
             </th>
           ))}

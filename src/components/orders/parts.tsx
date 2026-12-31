@@ -26,9 +26,15 @@ export function CoverHint({ cover, day, className }: { cover: Cover; day: string
     <span className={cn('flex flex-wrap items-center gap-1.5', className)}>
       {here > 0 && <Badge tone="ok">{road.length || missing ? `${arCartons(here)} في المستودع` : 'متوفر في المستودع'}</Badge>}
       {road.map(r => (
-        <Badge key={r.ship.id} tone={r.ship.eta > day || r.ship.eta < TODAY ? 'warn' : 'info'}>
-          {arCartons(r.qty)} مع الشاحنة <span className="num">{r.ship.id}</span>، {arrival(r.ship.eta)}
-          {r.ship.eta > day && ' بعد موعد التسليم'}
+        <Badge
+          key={r.ship.id}
+          tone={r.ship.eta > day || r.ship.eta < TODAY ? 'warn' : 'info'}
+          className="max-sm:whitespace-normal"
+        >
+          <span>
+            {arCartons(r.qty)} مع الشاحنة <span className="num">{r.ship.id}</span>، {arrival(r.ship.eta)}
+            {r.ship.eta > day && ' بعد موعد التسليم'}
+          </span>
         </Badge>
       ))}
       {missing > 0 && <Badge tone="bad">ينقص {arCartons(missing)}</Badge>}

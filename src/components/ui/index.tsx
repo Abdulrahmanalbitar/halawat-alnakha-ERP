@@ -559,11 +559,11 @@ export function Modal({
       <div className="no-print absolute inset-0 bg-plum-900/30 backdrop-blur-[3px]" onClick={onClose} />
       <div
         {...dialog(title)}
-        className="overlay-panel relative max-h-[92vh] w-full overflow-auto rounded-2xl bg-white shadow-pop animate-fadeUp"
+        className="overlay-panel relative flex max-h-full w-full flex-col overflow-hidden rounded-2xl bg-white shadow-pop animate-fadeUp"
         style={{ maxWidth: width }}
       >
         {title && (
-          <div className="no-print flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div className="no-print flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
             <div>
               <div className="text-base font-semibold">{title}</div>
               {sub && <div className="mt-0.5 text-xs text-ink-3">{sub}</div>}
@@ -573,9 +573,12 @@ export function Modal({
             </IconButton>
           </div>
         )}
-        <div className="px-5 py-4">{children}</div>
+        {/* A long form scrolls between its title and its buttons */}
+        <div className="min-h-0 overflow-auto px-5 py-4">{children}</div>
         {footer && (
-          <div className="no-print flex items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>
+          <div className="no-print flex shrink-0 items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">
+            {footer}
+          </div>
         )}
       </div>
     </div>,

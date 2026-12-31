@@ -144,8 +144,18 @@ export function AddItem({
                       </span>
                     }
                   />
+                  {/* A phone has no room for it beside the name */}
+                  {offer && (
+                    <Badge tone="gold" className="ms-10 mt-1 sm:hidden">
+                      {offerLabel(offer)}
+                    </Badge>
+                  )}
                 </span>
-                {offer && <Badge tone="gold">{offerLabel(offer)}</Badge>}
+                {offer && (
+                  <Badge tone="gold" className="max-sm:hidden">
+                    {offerLabel(offer)}
+                  </Badge>
+                )}
                 <b className="shrink-0 text-sm tabular-nums">{money(priceFor(p, terms))}</b>
               </button>
             );

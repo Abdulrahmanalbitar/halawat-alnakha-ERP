@@ -3,12 +3,24 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Printer, RefreshCw, RotateCcw, ShieldCheck, Wallet } from 'lucide-react';
 import { useAct, useDB, useMay } from '../../data/store';
 import type { Invoice } from '../../data/types';
-import { Badge, Button, Card, CardHeader, IconButton, KV, NotThere, PageHeader, PageLink, Segmented } from '../../components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  IconButton,
+  KV,
+  NotThere,
+  PageHeader,
+  PageLink,
+  Segmented,
+  cn,
+} from '../../components/ui';
 import { DeliveryNote } from '../../components/orders/papers';
 import { partyOf } from '../../lib/salesOrders';
 import { QR } from '../../components/common';
 import { PaperHead } from '../../components/print/PaperHead';
-import { PaperFacts, PaperParty, PaperTable, PaperTotals } from '../../components/print/parts';
+import { NARROW, PaperFacts, PaperParty, PaperTable, PaperTotals, WIDE } from '../../components/print/parts';
 import { PAY_STATE, batchMap, customerMap, outstanding, payState, productMap, repMap } from '../../lib/selectors';
 import { fmtDate, fmtHijri } from '../../lib/dates';
 import { money, num, pct } from '../../lib/format';
@@ -154,6 +166,7 @@ function InvoicePaper({ i }: { i: Invoice }) {
               <PaperTable
                 words={3}
                 heads={['#', 'الصنف', 'الدفعة والانتهاء', 'الكمية', 'السعر', 'الخصم', 'الصافي', 'الضريبة', 'الإجمالي']}
+                wide={[2, 4, 5, 6, 7]}
               >
                 {i.lines.map((l, k) => {
                   const n = l.qty * l.price * (1 - l.discPct / 100),
@@ -163,8 +176,15 @@ function InvoicePaper({ i }: { i: Invoice }) {
                   return (
                     <tr key={k} className="border-b border-line">
                       <td className="px-2 py-2 text-ink-4">{k + 1}</td>
-                      <td className="px-2">
+                      <td className="px-2 py-1.5">
                         <div className="font-medium">{p.name}</div>
+                        <div className={cn('text-2xs text-ink-2', NARROW)}>
+                          <span className="num">{b?.lot}</span> · تنتهي {fmtDate(b?.expiryDate)}
+                          <span className="block">
+                            السعر {money(l.price)}
+                            {!!l.discPct && `، والخصم ${discText(l.discPct)}`}
+                          </span>
+                        </div>
                         {free > 0 && i.lines.findIndex(x => x.productId === l.productId) === k && (
                           <div className="text-2xs text-gold-700">منها {arCartons(free)} مجاناً ضمن العرض</div>
                         )}
@@ -172,15 +192,15 @@ function InvoicePaper({ i }: { i: Invoice }) {
                           {p.nameEn}
                         </div>
                       </td>
-                      <td className="px-2 text-xs">
+                      <td className={cn('px-2 text-xs', WIDE)}>
                         <span className="num">{b?.lot}</span>
                         <div className="text-2xs text-ink-3">ينتهي {fmtDate(b?.expiryDate)}</div>
                       </td>
                       <td className="px-2 text-left tabular-nums">{num(l.qty)}</td>
-                      <td className="px-2 text-left tabular-nums">{money(l.price)}</td>
-                      <td className="px-2 text-left tabular-nums">{l.discPct ? discText(l.discPct) : '—'}</td>
-                      <td className="px-2 text-left tabular-nums">{money(n)}</td>
-                      <td className="px-2 text-left tabular-nums">{money(n * 0.15)}</td>
+                      <td className={cn('px-2 text-left tabular-nums', WIDE)}>{money(l.price)}</td>
+                      <td className={cn('px-2 text-left tabular-nums', WIDE)}>{l.discPct ? discText(l.discPct) : '—'}</td>
+                      <td className={cn('px-2 text-left tabular-nums', WIDE)}>{money(n)}</td>
+                      <td className={cn('px-2 text-left tabular-nums', WIDE)}>{money(n * 0.15)}</td>
                       <td className="px-2 text-left font-medium tabular-nums">{money(n * 1.15)}</td>
                     </tr>
                   );

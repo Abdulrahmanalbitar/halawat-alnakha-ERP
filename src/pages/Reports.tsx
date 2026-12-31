@@ -159,7 +159,8 @@ function Page({ list: reports }: { list: Report[] }) {
           })}
           {!found.length && <div className="px-2 py-6 text-center text-sm text-ink-3">لا يوجد تقرير بهذا الاسم</div>}
         </Card>
-        <div className="print-sheet min-w-0 space-y-4">
+        {/* Many columns need a sheet on its side */}
+        <div className={cn('print-sheet min-w-0 space-y-4', out.cols.length > 8 && 'print-wide')}>
           <Card>
             <div className="print-only mb-3">
               <Logo />

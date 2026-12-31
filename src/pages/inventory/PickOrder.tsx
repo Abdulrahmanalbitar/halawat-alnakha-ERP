@@ -19,13 +19,14 @@ import {
   cn,
 } from '../../components/ui';
 import { ProductCell } from '../../components/common';
+import { ProductIcon } from '../../components/brand';
 import { BackOrder, PostOrder } from '../../components/orders/dialogs';
 import { DeliveryNote } from '../../components/orders/papers';
 import { DueDate, OrderBadge } from '../../components/orders/parts';
 import { PaperHead } from '../../components/print/PaperHead';
 import { PaperFacts, PaperParty, PaperTable } from '../../components/print/parts';
 import { SignLines } from '../../components/print/PrintSheet';
-import { arCartons } from '../../lib/ar';
+import { arCartons, arDays } from '../../lib/ar';
 import { shelfRule } from '../../lib/customers';
 import { TODAY, dayName, daysFromToday, fmtDate } from '../../lib/dates';
 import { printPage } from '../../lib/export';
@@ -266,17 +267,20 @@ function Pick({ o }: { o: SalesOrder }) {
                   <span className="w-[68px] shrink-0 rounded-lg bg-plum-800 py-1.5 text-center text-sm font-bold text-white">
                     <span className="num">{b.location}</span>
                   </span>
+                  {/* On a phone the name, the batch and its date have a line each, and the picture makes room for them */}
+                  <span className="max-sm:hidden">
+                    <ProductIcon {...pm.get(x.productId)!} size={30} />
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <ProductCell
-                      p={pm.get(x.productId)!}
-                      size={30}
-                      sub={
-                        <>
-                          <span className="num">{b.lot}</span> · تنتهي {fmtDate(b.expiryDate)}
-                        </>
-                      }
-                    />
-                    {days <= 60 && <Badge tone={days <= 30 ? 'bad' : 'warn'}>باقي {num(days)} يوماً</Badge>}
+                    <span className="block font-medium leading-5">{pm.get(x.productId)!.name}</span>
+                    <span className="block text-2xs leading-4 text-ink-3">
+                      <span className="num">{b.lot}</span>
+                      <span className="max-sm:hidden"> · </span>
+                      <span className="max-sm:block">
+                        تنتهي <span className="font-medium text-ink-2">{fmtDate(b.expiryDate)}</span>
+                      </span>
+                    </span>
+                    {days <= 60 && <Badge tone={days <= 30 ? 'bad' : 'warn'}>باقي {arDays(days)}</Badge>}
                   </span>
                   <span className="shrink-0 text-center">
                     <b className="block text-xl leading-6 tabular-nums">{num(x.qty)}</b>
