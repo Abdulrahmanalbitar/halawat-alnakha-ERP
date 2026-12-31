@@ -5,7 +5,7 @@ import { applyOp, type Op } from '../src/data/ops';
 import { companyDB } from '../src/data/seed/empty';
 import type { DB, Role } from '../src/data/types';
 import { viewFor } from '../src/lib/access';
-import month from './released/2026-12-31.json';
+import month from './released/2027-01-01.json';
 
 const plain = (x: object) => {
   const { me: _, accountIndex: __, ...rest } = JSON.parse(JSON.stringify(x));

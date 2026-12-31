@@ -15,11 +15,12 @@ import { Updates } from '../server/updates';
 import { START, expectHealthy } from './helpers';
 import { BOSS, hired, listen, office, opened, type Office, type Step } from './office';
 import type { DB } from '../src/data/types';
+import { ACC } from '../src/data/engine';
 import { apply, fromServer } from '../src/data/mirror';
 import { RULES } from '../src/data/rules';
 import { OPS } from '../src/lib/access';
 import { pickPlan } from '../src/lib/salesOrders';
-import month from './released/2026-12-31.json';
+import month from './released/2027-01-01.json';
 
 // Passwords are slow to check on purpose
 vi.setConfig({ testTimeout: 30000 });
@@ -804,6 +805,74 @@ describe('what each person sees', () => {
     expect((await boss.act('invoice', sale(20, { items: [{ productId: 'P-1', qty: 21, price: 90, batchId }] }))).ok).toBe(false);
     expect(o.books.db.batches.find(x => x.id === batchId)).toMatchObject({ qty: 60, held: 40 });
     expectHealthy(o.books.db);
+  });
+  it("is only his own customers for a rep, on his card and on nobody else's", async () => {
+    january();
+    const o = await start(),
+      boss = await opened(o, START),
+      person = { name: 'سامر', login: 'samer', role: 'rep' },
+      ids = (b: DB) => b.customers.filter(c => !c.guest).map(c => c.id),
+      books = async (d: typeof boss) => (await d.get('/api/state')).body.books as DB;
+    // The account of a rep is tied to one of the reps, and each of them has one
+    for (const rep of [undefined, '', 'R-09', { id: 'R-01' }])
+      expect((await boss.post('/api/people', { ...person, rep })).body.error).toBe('اختر المندوب صاحب هذا الحساب');
+    const samer = await hired(o, boss, 'samer', 'rep', 'سامر', 'R-01');
+    expect((await boss.post('/api/people', { ...person, login: 'other', rep: 'R-01' })).body.error).toMatch(/مربوط بحساب سامر/);
+    expect((await samer.get('/api/session')).body.me).toMatchObject({ role: 'rep', rep: 'R-01' });
+    expect(o.door.people().map(p => [p.login, p.rep])).toEqual([
+      ['boss', undefined],
+      ['samer', 'R-01'],
+    ]);
+    const all = (await samer.get('/api/state')).body;
+    expect(ids(all.books)).toEqual(['C-0002']);
+    expect(JSON.stringify(all)).not.toContain('C-0003');
+
+    // What he sends for a customer of somebody else is refused, and the manager can read that he tried
+    const take = (customerId: string) => ({ repId: 'R-02', customerId, method: 'cash', amount: 150, memo: '' });
+    expect(await samer.act('repCollect', take('C-0003'))).toMatchObject({ ok: false, error: 'هذا العميل ليس من عملائك' });
+    expect(o.door.events()[0]).toMatchObject({ kind: 'refused' });
+    const paid = await samer.act('repCollect', take('C-0002'));
+    expect(o.books.db.vouchers.find(v => v.id === paid.ref)).toMatchObject({ repId: 'R-01', cashAccount: ACC.repCash });
+
+    // A customer is given to him while his screen is open: it fetches the books again, and he has both
+    const now = (await samer.get('/api/state')).body,
+      line = await listen(samer, now);
+    await boss.act('invoice', sale(2, { customerId: 'C-0003', repId: 'R-02' }));
+    const [, , told] = (await line.next(1))[0];
+    expect(told.map(c => c[0])).toEqual(['batches']); // of a sale to somebody else's customer: fewer cartons, and no more
+    await boss.act('customerSave', { id: 'C-0003', patch: { repId: 'R-01' } });
+    expect(await line.ended).toContain('event: again');
+    expect(ids(await books(samer))).toEqual(['C-0002', 'C-0003']);
+
+    // Another card, another role, and back
+    const id = o.door.people()[1].id,
+      change = async (x: object) => (await boss.post('/api/people/change', { id, ...x })).body.error,
+      open2 = await listen(samer, (await samer.get('/api/state')).body);
+    expect(await change({ role: 'rep', rep: 'R-02' })).toBeUndefined();
+    expect(await open2.ended).toContain('event: again');
+    expect(ids(await books(samer))).toEqual([]);
+    expect(await change({ role: 'warehouse' })).toBeUndefined();
+    expect(o.door.people()[1].rep).toBeUndefined();
+    expect(await change({ role: 'rep' })).toBe('اختر المندوب صاحب هذا الحساب');
+    // Whoever is stopped leaves the card free, and cannot come back to it while another has it
+    await change({ role: 'rep', rep: 'R-01' });
+    await change({ active: false });
+    await hired(o, boss, 'omar', 'rep', 'عمر', 'R-01');
+    expect(await change({ active: true })).toMatch(/مربوط بحساب عمر/);
+    expect(await change({ active: true, role: 'rep', rep: 'R-02' })).toBeUndefined();
+    expect(JSON.stringify(o.door.events())).toContain('الحساب للمندوب مندوب R-02');
+  });
+  it('opens a file from before the reps had accounts', async () => {
+    const o = await start();
+    await opened(o, START);
+    await o.close();
+    open = [];
+    const file = join(o.data, 'company.db'),
+      sql = new DatabaseSync(file);
+    sql.exec('ALTER TABLE people DROP COLUMN rep');
+    sql.close();
+    const again = await start({ data: o.data });
+    expect(again.door.people()).toMatchObject([{ login: 'boss', role: 'admin', rep: undefined }]);
   });
   it('has a rule for every kind of entry', () => {
     const kinds = new Set(month.log.map(x => x.t));

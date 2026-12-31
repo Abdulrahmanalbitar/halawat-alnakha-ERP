@@ -513,6 +513,44 @@ const MONTH: [string, Step[]][] = [
       ['voucher', pay({ date: '2027-02-07' })],
       ['cancelVoucher', db => ({ id: db.vouchers.at(-1)!.id, reason: 'سند مكرر' })],
       ['optimiseRoute', { repId: 'R-01' }],
+      [
+        'visitPlan',
+        {
+          repId: 'R-02',
+          date: '2027-02-07',
+          visits: [
+            { customerId: 'C-0003', kind: 'visit', goal: 'collect', plannedTime: '11:00' },
+            { customerId: 'C-0002', kind: 'visit', goal: 'order', plannedTime: '12:00' },
+          ],
+        },
+      ],
+      ['visitArrive', db => ({ id: db.visits.at(-2)!.id, spot: { lat: 24.7, lon: 46.7, m: 12 } })],
+      [
+        'visitClose',
+        db => ({ id: db.visits.at(-2)!.id, patch: { status: 'done', result: 'تحصيل', action: 'زيارة', nextDate: '2027-02-14' } }),
+      ],
+      ['optimiseRoute', { repId: 'R-02', from: { lat: 24.8, lon: 46.8 } }],
+      ['invoice', sale({ date: '2027-02-07', customerId: 'C-0003', repId: 'R-02', items: [line(3)] })],
+      [
+        'repCollect',
+        db => ({
+          ...{ repId: 'R-02', customerId: 'C-0003', method: 'cash', amount: 250, memo: 'دفعة' },
+          allocations: [{ docId: db.invoices.at(-1)!.id, amount: 250 }],
+        }),
+      ],
+      ['repCollect', { repId: 'R-01', customerId: 'C-0002', method: 'mada', amount: 90, memo: '' }],
+      [
+        'repCollect',
+        {
+          ...{ repId: 'R-01', customerId: 'C-0002', method: 'cheque', amount: 70, memo: '' },
+          ...{ chequeNo: '9', chequeBank: 'بنك', chequeDue: '2027-03-01' },
+        },
+      ],
+      ['repSettle', { repId: 'R-02' }],
+      // A customer is given to the other rep, who takes money for what the first one sold
+      ['customerSave', { id: 'C-0002', patch: { repId: 'R-02', pinned: true, lat: 24.71, lon: 46.72 } }],
+      ['repCollect', { repId: 'R-02', customerId: 'C-0002', method: 'cash', amount: 320, memo: '' }],
+      ['orderSave', { order: { ...wanted, customerId: 'C-0002', lines: [line(2)], deliveryDate: '2027-02-09' } }],
     ],
   ],
 ];
@@ -566,7 +604,7 @@ it('gives the same books whenever the log is opened', async () => {
   }
   // An operation that is added later belongs in this month too
   const done = new Set((JSON.parse(saved) as Op[]).map(o => o.t));
-  for (const file of ['salesOps', 'orderOps', 'companyOps', 'adminOps', 'shipOps'] as const) {
+  for (const file of ['salesOps', 'fieldOps', 'orderOps', 'companyOps', 'adminOps', 'shipOps'] as const) {
     const ops = Object.values(await import(`../src/data/${file}.ts`)).find(x => typeof x === 'object') as object;
     for (const t of Object.keys(ops)) expect(done, `${file}: ${t}`).toContain(t);
   }
