@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { Archive, ArchiveRestore, HardDriveDownload, KeyRound, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, cn, DataTable, Modal, Segmented, type Tone } from '../../components/ui';
+import { ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Badge, Card, CardHeader, DataTable, Segmented, type Tone } from '../../components/ui';
 import { CsvButton } from '../../components/common';
-import { arCount } from '../../lib/ar';
-import { fmtDate, TODAY } from '../../lib/dates';
+import { TODAY } from '../../lib/dates';
 import { deviceName } from '../../lib/device';
-import { ask } from '../../data/remote';
-import { Password, useSend, Wrong } from '../door/parts';
+import { Copies, type CopiesState } from './Copies';
+import { Program, type ProgramState } from './Program';
 import { Rules } from './Rules';
 import { tell, useAsk } from './useAsk';
 
@@ -20,17 +19,12 @@ interface Happening {
 }
 export interface Safety {
   events: Happening[];
-  copies: {
-    failed: string;
-    files: { day: string; size: number }[];
-    /** Day of the last copy that is not on the server. */
-    away?: string;
-    /** Set when each night's copy goes outside by itself, with the reason if the last one did not. */
-    outside?: { failed: string };
-  };
+  copies: CopiesState;
   codeForced: boolean;
   /** Number of the first entry that was changed behind the system's back, or 0. */
   broken: number;
+  /** Where the machine can bring a newer version of the system. */
+  program?: ProgramState;
 }
 const KIND: Record<string, [string, Tone]> = {
   in: ['دخول', 'ok'],
@@ -42,94 +36,16 @@ const KIND: Record<string, [string, Tone]> = {
   person: ['مستخدمون', 'plum'],
   out: ['إخراج من الأجهزة', 'neutral'],
   backup: ['نسخة احتياطية', 'neutral'],
+  update: ['تحديث النظام', 'info'],
 };
 const WATCH = new Set(['fail', 'lock', 'refused']);
-export const sizeText = (n: number) =>
-  n < 1e6 ? `${Math.max(1, Math.round(n / 1024))} كيلوبايت` : `${(n / 1048576).toFixed(1)} ميجابايت`;
 
-const Failed = ({ what, why }: { what: string; why: string }) => (
-  <div className="mb-3 rounded-xl bg-bad-bg px-3 py-2 text-xs leading-5 text-bad">
-    {what}: {why}
-  </div>
-);
-const Copy = ({ icon: Icon, good, title, sub }: { icon: typeof Archive; good: boolean; title: string; sub: string }) => (
-  <div className="flex items-center gap-3">
-    <span
-      className={cn(
-        'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
-        good ? 'bg-ok-bg text-ok' : 'bg-warn-bg text-warn',
-      )}
-    >
-      <Icon className="h-5 w-5" />
-    </span>
-    <div>
-      <div className="text-sm font-semibold">{title}</div>
-      <div className="text-xs text-ink-3">{sub}</div>
-    </div>
-  </div>
-);
-/** Should the server be lost one day, the copies outside open with this and with nothing else. */
-function CopyKey({ onClose }: { onClose: () => void }) {
-  const [password, setPassword] = useState(''),
-    [key, setKey] = useState(''),
-    { busy, error, send } = useSend(),
-    show = () => send(async () => setKey((await ask<{ key: string }>('security/copy-key', { password })).key));
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title="مفتاح النسخ الخارجية"
-      sub="تُفتح به النسخ المشفرة إذا ضاع السيرفر"
-      width={420}
-      footer={
-        <>
-          <Button onClick={onClose}>{key ? 'تم' : 'إلغاء'}</Button>
-          {!key && (
-            <Button variant="primary" disabled={!password || busy} onClick={show}>
-              إظهار المفتاح
-            </Button>
-          )}
-        </>
-      }
-    >
-      {key ? (
-        <>
-          <div dir="ltr" className="select-all rounded-xl bg-canvas px-4 py-3 text-center text-lg font-semibold leading-8">
-            {key}
-          </div>
-          <p className="mt-3 text-sm leading-6 text-ink-2">
-            اكتبه على ورقة واحفظها خارج الشركة. بدونه لا يفتح أحد هذه النسخ، ولا نحن.
-          </p>
-        </>
-      ) : (
-        <form
-          className="space-y-3"
-          onSubmit={e => {
-            e.preventDefault();
-            if (password) void show();
-          }}
-        >
-          <Password
-            label="كلمة السر للتأكيد"
-            autoComplete="current-password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-          />
-          {error && <Wrong>{error}</Wrong>}
-        </form>
-      )}
-    </Modal>
-  );
-}
 /** What guards the company's server, and everything that happened at its door. */
 export function Guarding() {
   const { data, error, again } = useAsk<Safety>('security'),
-    [show, setShow] = useState<'all' | 'watch'>('all'),
-    [key, setKey] = useState(false);
+    [show, setShow] = useState<'all' | 'watch'>('all');
   if (!data) return <div className="py-16 text-center text-sm text-ink-3">{error || 'جاري القراءة من السيرفر...'}</div>;
-  const events = data.events.filter(e => show === 'all' || WATCH.has(e.kind)),
-    { away, outside, failed, files } = data.copies,
-    [last] = files;
+  const events = data.events.filter(e => show === 'all' || WATCH.has(e.kind));
   return (
     <div className="space-y-4">
       {data.broken > 0 && (
@@ -141,7 +57,7 @@ export function Guarding() {
         </div>
       )}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <Rules safe={{ forced: data.codeForced, outside: !!outside }} />
+        <Rules safe={{ forced: data.codeForced, outside: !!data.copies.outside }} />
         <div className="space-y-4">
           <Card>
             <CardHeader
@@ -163,43 +79,8 @@ export function Guarding() {
               عند الإلزام يطلبه النظام منهم فوراً، وأنت أولهم. جهّز جوالك قبل الضغط.
             </p>
           </Card>
-          <Card>
-            <CardHeader
-              title="النسخ الاحتياطية"
-              icon={<Archive className="h-4 w-4" />}
-              actions={
-                outside && (
-                  <Button size="sm" icon={<KeyRound className="h-4 w-4" />} onClick={() => setKey(true)}>
-                    المفتاح
-                  </Button>
-                )
-              }
-            />
-            {failed && <Failed what="آخر نسخة على السيرفر لم تنجح" why={failed} />}
-            {outside?.failed && <Failed what="النسخة المشفرة لم تخرج من السيرفر" why={outside.failed} />}
-            <div className="space-y-3">
-              <Copy
-                icon={ArchiveRestore}
-                good={!!last}
-                title={last ? `على السيرفر: نسخة ${fmtDate(last.day)}` : 'على السيرفر: أول نسخة الليلة'}
-                sub={
-                  last
-                    ? `${sizeText(last.size)} · المحفوظ ${arCount(files.length, ['نسخة واحدة', 'نسختان', 'نسخ', 'نسخة'])}`
-                    : 'يفتحها السيرفر ويفحصها قبل اعتمادها'
-                }
-              />
-              <Copy
-                icon={HardDriveDownload}
-                good={!!away}
-                title={away ? `خارج السيرفر: نسخة ${fmtDate(away)}` : 'خارج السيرفر: لا توجد نسخة بعد'}
-                sub={outside ? 'تخرج نسخة مشفرة كل ليلة لوحدها' : 'نزّلها على جهازك من تبويب «البيانات» كل أسبوع'}
-              />
-            </div>
-            <p className="mt-3 text-xs leading-5 text-ink-3">
-              تبقى على السيرفر نسخة كل ليلة لمدة 30 يوماً، وواحدة من كل شهر لسنة.
-            </p>
-          </Card>
-          {key && <CopyKey onClose={() => setKey(false)} />}
+          <Copies copies={data.copies} again={again} />
+          {data.program?.version && <Program program={data.program} again={again} />}
         </div>
       </div>
       <DataTable

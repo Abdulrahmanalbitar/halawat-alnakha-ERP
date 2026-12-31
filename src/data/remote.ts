@@ -100,6 +100,8 @@ export interface Session {
   people?: number;
   /** For the manager: all that the company has is on the server alone, for a week by now. */
   copyDue?: boolean;
+  /** For the manager: the server can have a newer version of the system. */
+  newer?: boolean;
   /** The server's clock. */
   now: number;
   version: string;

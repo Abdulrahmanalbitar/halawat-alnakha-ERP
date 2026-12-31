@@ -1,5 +1,5 @@
 // Puts the company's server and its screens together, ready for a machine that has nothing else on it. Run it with `npm run pack`:
-//   dist-pack/halawat-server.tar.gz   what install/halawat.sh brings to a Linux machine, with its .sha256 beside it
+//   dist-pack/halawat-server.tar.gz   what install/halawat.sh brings to a Linux machine, with its .sha256 and VERSION beside it
 //   dist-pack/halawat-windows.zip     only with `npm run pack -- windows`: to try the system on a Windows computer
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -73,6 +73,8 @@ writeFileSync(join(linux, 'NODE'), `${NODE.version} ${NODE.x64} ${NODE.arm64}\n`
 cpSync(join(root, 'install/halawat.sh'), join(linux, 'halawat.sh'));
 run('tar', ['-czf', join(out, 'halawat-server.tar.gz'), '-C', linux, '.']);
 writeFileSync(join(out, 'halawat-server.tar.gz.sha256'), `${sum(readFileSync(join(out, 'halawat-server.tar.gz')))}\n`);
+// By this a server sees that there is a newer version
+writeFileSync(join(out, 'VERSION'), `${version}\n`);
 cpSync(join(root, 'install/halawat.sh'), join(out, 'halawat.sh'));
 rmSync(linux, { recursive: true });
 

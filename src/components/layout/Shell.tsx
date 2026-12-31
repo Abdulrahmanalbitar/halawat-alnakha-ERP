@@ -419,6 +419,7 @@ const DEMO = 'نسخة عرض · بيانات تجريبية',
   COPY = 'بيانات الشركة · خذ نسخة احتياطية',
   LINKED = 'متصل بسيرفر الشركة',
   AWAY = 'خذ نسخة احتياطية على جهازك',
+  NEWER = 'نسخة جديدة من النظام جاهزة',
   UNLINKED = 'لا يوجد اتصال بالسيرفر';
 /** What can be started from anywhere, with the operation it leads to. */
 const CREATE: [label: string, to: string, op: string][] = [
@@ -481,14 +482,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const db = useDB(),
     pending = db.suggestions.filter(s => s.status === 'pending').length,
     own = db.mode === 'company',
-    { linked, copyDue } = useSession(),
+    { linked, copyDue, newer } = useSession(),
     may = useMay(),
     role = roleOf(db),
     start = CREATE.filter(([, to, op]) => may(op) && mayOpen(role, to)),
     alone = useStore(backupDue),
     due = SERVER ? !linked || !!copyDue : alone,
-    state = SERVER ? (!linked ? UNLINKED : copyDue ? AWAY : LINKED) : due ? COPY : own ? OWN : DEMO,
-    toData = () => mayOpen(role, '/settings') && nav('/settings?tab=data'),
+    state = SERVER ? (!linked ? UNLINKED : copyDue ? AWAY : newer ? NEWER : LINKED) : due ? COPY : own ? OWN : DEMO,
+    toData = () => mayOpen(role, '/settings') && nav(`/settings?tab=${state === NEWER ? 'security' : 'data'}`),
     urgent = alerts(db).some(a => a.tone === 'bad' || a.tone === 'warn');
   useEffect(() => {
     document.documentElement.dataset.mode = db.mode; // printed papers say which data they come from
@@ -594,7 +595,7 @@ export function Shell({ children }: { children: ReactNode }) {
           className={cn(
             'no-print px-3 py-1 text-center text-2xs font-medium lg:hidden',
             due ? 'bg-warn-bg text-warn' : own ? 'bg-ok-bg text-ok' : 'bg-info-bg text-info',
-            SERVER && !copyDue && 'hidden',
+            SERVER && !copyDue && !newer && 'hidden',
           )}
         >
           {state}

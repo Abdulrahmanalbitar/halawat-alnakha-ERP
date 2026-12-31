@@ -10,6 +10,7 @@ import { serve } from './http';
 import { Keeper } from './keeper';
 import { openParcel } from './parcel';
 import { Store } from './store';
+import { Updates } from './updates';
 
 /**
  * The company's server: one program and one folder.
@@ -23,8 +24,9 @@ import { Store } from './store';
  * Settings come from the environment: PORT, HOST, DATA (folder of the company's file), APP (folder of the screens), COPIES (where
  * a closed copy goes each night: a folder outside this machine, or an address that takes files with PUT), CODE (for the first
  * set-up, when nobody can read what the server prints) and SITE, the address on the internet when a program in front of this one
- * holds the certificate. Then only that program can reach this one, unless HOST says otherwise. OPEN is for a trial on somebody's
- * own computer: it opens the browser, and takes another port when this one is not free.
+ * holds the certificate. Then only that program can reach this one, unless HOST says otherwise. UPDATES is where the newest version
+ * is named, when the machine can bring it. OPEN is for a trial on somebody's own computer: it opens the browser, and takes another
+ * port when this one is not free.
  */
 const folder = dirname(fileURLToPath(import.meta.url)),
   env = process.env,
@@ -68,7 +70,13 @@ if (command === 'password' || command === 'code-off') {
 
 function start(books: Books) {
   const keeper = new Keeper(data, store, books, env.COPIES && (/^https?:/.test(env.COPIES) ? env.COPIES : resolve(env.COPIES))),
-    { server, close } = serve(books, door, keeper, { app: resolve(env.APP ?? join(folder, 'app')), site: env.SITE, near }),
+    updates = env.UPDATES ? new Updates(folder, data, env.UPDATES) : undefined,
+    { server, close } = serve(books, door, keeper, {
+      app: resolve(env.APP ?? join(folder, 'app')),
+      site: env.SITE,
+      near,
+      updates,
+    }),
     listen = () => server.listen(port, env.HOST ?? (env.SITE ? '127.0.0.1' : '0.0.0.0'));
   server.on('error', (e: NodeJS.ErrnoException) => {
     if (e.code !== 'EADDRINUSE') stop(e.message);
@@ -85,8 +93,12 @@ function start(books: Books) {
   });
   listen();
   if (env.CODE && door.empty && !door.choose(env.CODE)) stop('CODE has to be 12 letters or digits at least.');
-  void keeper.tick();
-  const night = setInterval(() => void keeper.tick(), 5 * 60000);
+  const tick = () => {
+    void keeper.tick();
+    void updates?.look();
+  };
+  tick();
+  const night = setInterval(tick, 5 * 60000);
   const end = async () => {
     clearInterval(night);
     await close();

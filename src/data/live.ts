@@ -43,6 +43,7 @@ async function loadSession(): Promise<Session> {
     me: s.me ?? (s.need === 'login' ? was : undefined), // his name is still in the field when he comes back
     people: s.people,
     copyDue: s.copyDue,
+    newer: s.newer,
     linked: true,
     stale: s.version !== SERVER,
   });

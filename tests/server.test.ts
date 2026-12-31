@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ import { openParcel } from '../server/parcel';
 import { Shadow } from '../server/rooms';
 import { codeAt, stepAt, stepOf, weak } from '../server/secrets';
 import { Store } from '../server/store';
+import { Updates } from '../server/updates';
 import { START, expectHealthy } from './helpers';
 import { BOSS, hired, listen, office, opened, type Office, type Step } from './office';
 import type { DB } from '../src/data/types';
@@ -429,7 +430,7 @@ describe('the books', () => {
       await o.keeper.tick();
       full = false;
       await o.keeper.tick(); // a moment later it does not bother them again, and still says what went wrong
-      expect([got.size, o.keeper.copies().outside]).toEqual([0, { failed: expect.stringContaining('HTTP 507') }]);
+      expect([got.size, o.keeper.copies().outside?.failed]).toEqual([0, expect.stringContaining('HTTP 507')]);
       expect(o.keeper.copies().away).toBeUndefined();
       expect(quiet).toHaveBeenCalledOnce();
       vi.setSystemTime(new Date('2027-01-14T11:31:00+03:00'));
@@ -444,6 +445,104 @@ describe('the books', () => {
     } finally {
       bucket.close();
     }
+  });
+  it('lets the manager name the place of the closed copies, and keeps only one that takes them', async () => {
+    january();
+    const sent: string[] = [],
+      bucket = vi.spyOn(globalThis, 'fetch').mockImplementation(async (to, x) => {
+        sent.push(`${x?.method} ${to}`);
+        if (String(to).includes('nowhere')) throw new TypeError('fetch failed');
+        return new Response(null, { status: String(to).includes('closed') ? 404 : 200 });
+      });
+    try {
+      const o = await start(),
+        boss = await opened(o, START),
+        name = (to: string, password = BOSS.password) => boss.post('/api/security/copies', { to, password }),
+        copies = async () => (await boss.get('/api/security')).body.copies;
+      expect(await copies()).toMatchObject({ files: [], fixed: false });
+      expect((await name('http://bucket.example/o/')).body.error).toMatch(/https/);
+      expect((await name('https://bucket.example/o/', 'not this one')).status).toBe(401);
+      expect(sent).toEqual([]);
+      expect((await name('https://bucket.example/closed/')).body.error).toMatch(/HTTP 404/);
+      expect((await name('https://nowhere.example/o/')).body.error).toMatch(/لم نصل/);
+      expect((await copies()).outside).toBeUndefined();
+
+      sent.length = 0;
+      const { body } = await name(' https://bucket.example/p/secret/o/ ');
+      expect(body).toEqual({ key: o.keeper.key });
+      expect(await copies()).toMatchObject({ away: '2027-01-14', outside: { failed: '', host: 'bucket.example' } });
+      await o.keeper.tick();
+      vi.setSystemTime(new Date('2027-01-15T03:00:00+03:00'));
+      await o.keeper.tick();
+      await boss.post('/api/login', BOSS); // his session ended in the night
+      expect(sent).toEqual([14, 15].map(d => `PUT https://bucket.example/p/secret/o/halawat-2027-01-${d}.hn`));
+
+      // The link opens the bucket for writing, so it is not in the list that others may read one day
+      const events = JSON.stringify((await boss.get('/api/security')).body.events);
+      expect([events.includes('bucket.example'), events.includes('secret')]).toEqual([true, false]);
+      const acc = await hired(o, boss, 'acc', 'accountant');
+      expect((await acc.post('/api/security/copies', { to: '', password: BOSS.password })).status).toBe(403);
+      expect((await name('')).body).toEqual({});
+      expect((await copies()).outside).toBeUndefined();
+
+      const set = await start({ outside: join(o.data, 'disk') }),
+        own = await opened(set, START);
+      expect((await own.post('/api/security/copies', { to: '', password: BOSS.password })).status).toBe(409);
+      expect((await own.get('/api/security')).body.copies).toMatchObject({ fixed: true });
+    } finally {
+      bucket.mockRestore();
+    }
+  });
+  it('tells the manager about a newer version, and leaves his wish to have it for the machine', async () => {
+    const place = mkdtempSync(join(tmpdir(), 'place-')),
+      program = join(place, 'versions', '2027.01.05-aaaaaaa'),
+      data = join(place, 'data'),
+      newest = join(place, 'VERSION'),
+      word = join(place, 'update');
+    mkdirSync(program, { recursive: true });
+    mkdirSync(data);
+    writeFileSync(join(program, 'VERSION'), '2027.01.05-aaaaaaa\n');
+    writeFileSync(newest, '<html>Not found</html>');
+    const updates = new Updates(program, data, newest),
+      o = await start({ data, updates }),
+      boss = o.device('manager'),
+      seen = async () => (await boss.get('/api/security')).body.program,
+      newer = async () => (await boss.get('/api/session')).body.newer;
+    await boss.post('/api/setup', BOSS);
+    expect(await seen()).toEqual({ version: '2027.01.05-aaaaaaa', newest: '', busy: false });
+    expect(await newer()).toBe(false);
+    writeFileSync(newest, '2027.01.09-bbbbbbb\n');
+    await updates.look(0);
+    expect(await seen()).toMatchObject({ newest: '2027.01.09-bbbbbbb', busy: false });
+    expect(await newer()).toBe(true);
+    const store = await hired(o, boss, 'store', 'warehouse');
+    expect((await store.get('/api/session')).body.newer).toBe(false);
+    expect((await store.post('/api/security/update')).status).toBe(403);
+
+    expect((await boss.post('/api/security/update')).status).toBe(200);
+    expect(await seen()).toMatchObject({ busy: true });
+    // What the machine does with it, step by step
+    rmSync(join(data, 'update'));
+    writeFileSync(word, 'busy');
+    expect(await seen()).toMatchObject({ busy: true });
+    writeFileSync(word, 'back 2027.01.09-bbbbbbb');
+    expect(await seen()).toMatchObject({ busy: false, failed: 'back' });
+    expect(await newer()).toBe(false);
+    writeFileSync(word, 'lost');
+    expect(await seen()).toMatchObject({ busy: false, failed: 'lost' });
+    writeFileSync(word, 'ok');
+    expect(await seen()).toEqual({ version: '2027.01.05-aaaaaaa', newest: '2027.01.09-bbbbbbb', busy: false });
+    expect(await newer()).toBe(true);
+    // A machine that does not look after the mark
+    writeFileSync(join(data, 'update'), '');
+    utimesSync(join(data, 'update'), new Date(), new Date(Date.now() - 3 * 60_000));
+    expect(await seen()).toMatchObject({ busy: false, failed: 'lost' });
+
+    const plain = await start(),
+      other = plain.device('manager');
+    await other.post('/api/setup', BOSS);
+    expect((await other.get('/api/security')).body.program).toBeUndefined();
+    expect((await other.post('/api/security/update')).status).toBe(409);
   });
   it('takes a code that was chosen for the first set-up, and no short one', async () => {
     const o = await start(),

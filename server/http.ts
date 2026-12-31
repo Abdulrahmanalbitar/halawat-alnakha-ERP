@@ -5,6 +5,7 @@ import { Refusal, type Door, type From } from './door';
 import type { Keeper } from './keeper';
 import { readSite } from './site';
 import type { Person, Session } from './store';
+import type { Updates } from './updates';
 import { can } from '../src/lib/access';
 
 export interface Setting {
@@ -14,6 +15,8 @@ export interface Setting {
   app: string;
   /** Without an address on the internet: where a phone in the office finds it. */
   near?: () => string[];
+  /** Where the machine can bring a newer version of the program. */
+  updates?: Updates;
 }
 interface Ask {
   req: IncomingMessage;
@@ -118,6 +121,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
         // For the manager's first steps: whether anyone else can enter yet
         people: a.me?.role === 'admin' ? door.people().filter(p => p.active).length : undefined,
         copyDue: a.me?.role === 'admin' && keeper.due,
+        newer: a.me?.role === 'admin' && !!set.updates?.newer,
       }),
     ],
     'POST /api/setup': ['open', async a => (letIn(a, await door.setup(a.body, a.from, a.here)), {})],
@@ -203,7 +207,45 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     'POST /api/people/out': ['manager', a => (door.sendOut(String(a.body.id), a.me!, a.from.ip), {})],
     'GET /api/security': [
       'manager',
-      () => ({ events: door.events(), copies: keeper.copies(), codeForced: keeper.codeForced, broken: books.broken }),
+      async () => {
+        await set.updates?.look(10);
+        return {
+          events: door.events(),
+          copies: keeper.copies(),
+          codeForced: keeper.codeForced,
+          broken: books.broken,
+          program: set.updates?.state(),
+        };
+      },
+    ],
+    'POST /api/security/update': [
+      'manager',
+      a => {
+        if (!set.updates) throw new Refusal(409, 'هذا السيرفر لا يُحدّث من الشاشة');
+        door.note('update', a.me, a.from.ip, 'طلب آخر نسخة من النظام');
+        set.updates.ask();
+        return {};
+      },
+    ],
+    /** Where the closed copies go. The answer holds their key, because nobody opens them without it. */
+    'POST /api/security/copies': [
+      'manager',
+      async a => {
+        const to = String(a.body.to ?? '').trim();
+        if (keeper.copies().fixed) throw new Refusal(409, 'مكان النسخ محدد على السيرفر نفسه، ويغيّره من ركّبه');
+        if (to && !(to.startsWith('https://') && URL.canParse(to)))
+          throw new Refusal(400, 'الرابط غير مكتمل. انسخه كاملاً، ويبدأ بـ https');
+        await door.confirm(a.me!, a.body.password, a.from);
+        await keeper.place(to).catch((e: Error) => {
+          if (/^HTTP/.test(e.message))
+            throw new Refusal(400, `هذا المكان لم يقبل النسخة (${e.message}). تأكد أن الرابط يسمح بالكتابة وأن مدته لم تنتهِ`);
+          if (e instanceof TypeError || e.name === 'TimeoutError')
+            throw new Refusal(400, 'لم نصل إلى هذا المكان. تأكد أن الرابط منسوخ كاملاً');
+          throw e;
+        });
+        door.note('backup', a.me, a.from.ip, to ? `النسخ المشفرة تذهب إلى ${new URL(to).host}` : 'أوقف خروج النسخ المشفرة');
+        return to ? { key: keeper.key } : {};
+      },
     ],
     'POST /api/security/code-forced': [
       'manager',

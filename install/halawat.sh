@@ -6,23 +6,28 @@
 # installs it with a certificate for that address, which has to point to this machine. The code is for the first set-up, 12 letters
 # or digits at least. Without one the server makes its own and prints it at the end. After that this file is a command:
 #
-#   sudo halawat update             brings the newest version, and goes back by itself if that one does not start
+#   sudo halawat update             brings the newest version, and goes back by itself if that one does not start. The manager can
+#                                   ask for it on the screen as well: Settings, then Safety
 #   sudo halawat back               goes back to the version before
 #   sudo halawat status             which version runs, and since when
 #   sudo halawat log                what the server said lately
-#   sudo halawat copies [where]     where a closed copy goes each night: a folder, or an address that takes files with PUT
+#   sudo halawat copies [where]     where a closed copy goes each night: a folder, or an address that takes files with PUT. An
+#                                   address can be given on the screen as well
 #   sudo halawat password <login>   a new first password, when nobody can enter any more
 #   sudo halawat code-off <login>   takes the second step off an account whose phone is lost
 #   sudo halawat open <copy>        starts from a closed copy, on a new machine. It asks for the key
 set -eu
 umask 022
 
-SOURCE=${SOURCE:-https://abdulrahmanalbitar.github.io/halawat-alnakha-ERP/server/halawat-server.tar.gz}
 PLACE=/opt/halawat
 DATA=/var/lib/halawat
 SETTINGS=/etc/halawat.env
-UNIT=/etc/systemd/system/halawat.service
+UNITS=/etc/systemd/system
 PORT=8080
+# Where the program comes from. A machine that was installed from another place stays with it
+HOME_OF_IT=https://abdulrahmanalbitar.github.io/halawat-alnakha-ERP/server/halawat-server.tar.gz
+SOURCE=${SOURCE:-$(sed -n 's/^SOURCE=//p' "$SETTINGS" 2>/dev/null || true)}
+SOURCE=${SOURCE:-$HOME_OF_IT}
 
 fail() {
   echo "$*" >&2
@@ -30,6 +35,13 @@ fail() {
 }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+# One at a time: the manager on the screen, and somebody on the machine itself
+alone() {
+  mkdir -p "$PLACE"
+  exec 9> "$PLACE/lock"
+  flock -n 9 || fail 'Something else is being changed on this machine right now. Try again in a minute.'
+}
 
 # One setting of the server. An empty one is taken away
 setting() {
@@ -40,10 +52,13 @@ setting() {
   mv "$SETTINGS.new" "$SETTINGS"
 }
 
+# On the first day nobody is there to say it again, so a line that breaks does not end it
+fetch() { curl -fsSL --retry 9 --retry-all-errors --retry-max-time 300 "$@"; }
+
 # Brings the newest version into a folder of its own, with the exact Node it was tested on
 bring() {
   case $SOURCE in
-    https://*) curl -fsSL "$SOURCE" -o "$work/server.tar.gz" && curl -fsSL "$SOURCE.sha256" -o "$work/sum" ;;
+    https://*) fetch "$SOURCE" -o "$work/server.tar.gz" && fetch "$SOURCE.sha256" -o "$work/sum" ;;
     *) cp "$SOURCE" "$work/server.tar.gz" && cp "$SOURCE.sha256" "$work/sum" ;;
   esac
   [ "$(sha256sum < "$work/server.tar.gz" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$work/sum")" ] ||
@@ -61,7 +76,7 @@ bring() {
     *) fail 'This machine is neither x64 nor arm64.' ;;
   esac
   if [ ! -x "$PLACE/node-$node/node" ]; then
-    curl -fsSL "https://nodejs.org/dist/$node/node-$node-linux-$arch.tar.xz" -o "$work/node.tar.xz"
+    fetch "https://nodejs.org/dist/$node/node-$node-linux-$arch.tar.xz" -o "$work/node.tar.xz"
     echo "$sum  $work/node.tar.xz" | sha256sum -c --quiet - || fail 'Node did not arrive whole. Try again.'
     mkdir -p "$PLACE/node-$node.new"
     tar -xJf "$work/node.tar.xz" -C "$PLACE/node-$node.new" --no-same-owner --strip-components=2 "node-$node-linux-$arch/bin/node"
@@ -114,19 +129,20 @@ use() {
     cp -p "$DATA/before"/* "$DATA/"
   fi
   ln -sfn "$old" "$PLACE/current"
-  if [ -f "$work/unit" ]; then
-    cp "$work/unit" "$UNIT"
+  if [ -f "$work/halawat.service" ]; then
+    cp "$work"/halawat*.* "$UNITS/"
     systemctl daemon-reload
   fi
   start
   answers || fail 'Neither the new version nor the one before it starts. The books are untouched.'
+  echo "back $1" > "$PLACE/update"
   fail "Version $1 did not start, so ${old#versions/} works on. Nothing was lost."
 }
 
 # The program may write into its own folder and nowhere else, and holds no right on the machine
-unit() {
-  [ ! -f "$UNIT" ] || cp "$UNIT" "$work/unit"
-  cat > "$UNIT" << END
+units() {
+  cp "$UNITS"/halawat*.* "$work/" 2>/dev/null || true
+  cat > "$UNITS/halawat.service" << END
 [Unit]
 Description=Halawat Alnakha ERP
 After=network-online.target
@@ -136,7 +152,7 @@ Wants=network-online.target
 User=halawat
 Group=halawat
 EnvironmentFile=$SETTINGS
-Environment=DATA=$DATA
+Environment=DATA=$DATA UPDATES=${SOURCE%/*}/VERSION
 ExecStart=$PLACE/current/node $PLACE/current/server.mjs
 Restart=always
 RestartSec=5
@@ -171,19 +187,38 @@ SystemCallErrorNumber=EPERM
 [Install]
 WantedBy=multi-user.target
 END
+  # It cannot change itself either. When the manager wants the newest version it leaves a mark, and the machine brings that version
+  cat > "$UNITS/halawat-update.path" << END
+[Unit]
+Description=The manager's wish for the newest Halawat Alnakha ERP
+
+[Path]
+PathExists=$DATA/update
+
+[Install]
+WantedBy=multi-user.target
+END
+  cat > "$UNITS/halawat-update.service" << END
+[Unit]
+Description=Brings the newest Halawat Alnakha ERP
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/halawat asked
+END
   systemctl daemon-reload
-  systemctl enable -q halawat
+  systemctl enable -q halawat halawat-update.path
 }
 
 # Caddy stands in front: it gets the certificate, renews it, and lets nothing through that is not encrypted
 front() {
   if ! command -v caddy > /dev/null; then
     apt_get install -yq debian-keyring debian-archive-keyring apt-transport-https gnupg
-    curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key |
-      gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-    curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt > /etc/apt/sources.list.d/caddy-stable.list
+    fetch https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o "$work/caddy.key"
+    gpg --homedir "$work" --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg "$work/caddy.key"
+    fetch https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o /etc/apt/sources.list.d/caddy-stable.list
     chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
-    apt_get update -q
+    lists
     apt_get install -yq caddy
   fi
   printf '%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$1" "$PORT" > /etc/caddy/halawat.caddy
@@ -215,6 +250,29 @@ doors() {
 }
 
 apt_get() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 "$@"; }
+# On its first day a new machine is busy with its own updates, and lets nobody else near the lists meanwhile
+lists() {
+  n=0
+  until apt_get update -q; do
+    n=$((n + 1))
+    [ $n -lt 40 ] || fail 'The lists of programs do not arrive. Is this machine on the internet?'
+    sleep 15
+  done
+}
+
+# Nobody looks after the machine day by day, so it brings what makes it safer by itself each night, and starts again when one of
+# these updates needs that: at 04:30 in Riyadh, where the clock of the machine shows 01:30
+care() {
+  apt_get install -yq unattended-upgrades
+  cat > /etc/apt/apt.conf.d/52halawat << 'END'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Origins-Pattern { "site=dl.cloudsmith.io"; };
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "01:30";
+DPkg::Options { "--force-confdef"; "--force-confold"; };
+END
+}
 
 # Runs one of the server's own commands while it stands still, as the account it runs under
 still() {
@@ -232,24 +290,28 @@ case $command in
     site=${1:-}
     case $site in '' | *[!a-z0-9.-]*) fail 'Say the address of the system, such as: sudo sh halawat.sh install erp.example.com' ;; esac
     [ -d /run/systemd/system ] && command -v apt-get > /dev/null || fail 'This needs a machine with Ubuntu or Debian.'
-    apt_get update -q
+    alone
+    lists
     apt_get install -yq ca-certificates curl libatomic1 xz-utils # Node needs the third
     id halawat > /dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin halawat
-    mkdir -p "$PLACE"
     setting PORT "$PORT"
     setting SITE "https://$site"
     [ -z "${2:-}" ] || setting CODE "$2"
-    unit
+    [ "$SOURCE" = "$HOME_OF_IT" ] || setting SOURCE "$SOURCE"
     bring
+    units
     use "$version"
+    systemctl start halawat-update.path
     front "$site"
     doors
+    care
     echo
     echo "Ready: https://$site"
     journalctl -u halawat -n 30 --no-pager -o cat | grep '^Code for the first set-up' | tail -1 || true
     ;;
   update)
     installed
+    alone
     bring
     if [ "$(readlink "$PLACE/current")" = "versions/$version" ]; then
       echo "This is the newest version already: $version"
@@ -260,16 +322,28 @@ case $command in
     ;;
   take)
     installed
-    unit
+    units
     use "$1"
+    systemctl start halawat-update.path
     echo "Now at version $1"
     # The last three stay, with the Node of each
     for v in $(ls -1t "$PLACE/versions" | tail -n +4); do
       case "versions/$v" in "$(readlink "$PLACE/current")" | "$(cat "$PLACE/previous" 2>/dev/null)") ;; *) rm -rf "$PLACE/versions/$v" ;; esac
     done
     ;;
+  asked)
+    installed
+    rm -f "$DATA/update"
+    echo busy > "$PLACE/update"
+    if sh "$0" update; then
+      echo ok > "$PLACE/update"
+    elif [ "$(cat "$PLACE/update")" = busy ]; then
+      echo lost > "$PLACE/update"
+    fi
+    ;;
   back)
     installed
+    alone
     old=$(cat "$PLACE/previous" 2>/dev/null || true)
     [ -n "$old" ] && [ -d "$PLACE/$old" ] || fail 'There is no version before this one.'
     sh "$PLACE/$old/halawat.sh" take "${old#versions/}"
