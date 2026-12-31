@@ -175,6 +175,11 @@ const SEEN: (keyof Customer)[] = [
   'visitDays',
   'vatNo',
   'crNo',
+  'street',
+  'building',
+  'plot',
+  'postal',
+  'fullInvoice',
   'note',
 ];
 export const STRANGER = 'هذا العميل ليس من عملائك';

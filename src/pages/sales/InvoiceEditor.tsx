@@ -11,6 +11,8 @@ import { money, money0, num, pct } from '../../lib/format';
 import { bestOffer, offerLabel, runningOffer, toNextBonus, type OfferLine } from '../../lib/offers';
 import { arCartons } from '../../lib/ar';
 import { customerLabel, priceFor, shelfRule } from '../../lib/customers';
+import { issuesTax, sendsPapers, taxGaps } from '../../lib/einvoice/paper';
+import { CardGaps } from '../../components/einvoice';
 
 interface L {
   productId: string;
@@ -103,7 +105,7 @@ export function InvoiceEditor({
       open
       onClose={onClose}
       width={900}
-      title={db.mode === 'demo' ? 'فاتورة ضريبية جديدة' : 'فاتورة جديدة'}
+      title={issuesTax(db) ? 'فاتورة ضريبية جديدة' : 'فاتورة جديدة'}
       sub={fmtDate(TODAY)}
       footer={
         <>
@@ -119,8 +121,8 @@ export function InvoiceEditor({
             </span>
           </div>
           <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" disabled={!c || !good.length || short || over} onClick={post}>
-            {db.mode === 'demo' ? 'ترحيل وإرسال لزاتكا' : 'ترحيل الفاتورة'}
+          <Button variant="primary" disabled={!c || !good.length || short || over || taxGaps(db, c).length > 0} onClick={post}>
+            {sendsPapers(db) ? 'ترحيل وإرسال لزاتكا' : 'ترحيل الفاتورة'}
           </Button>
         </>
       }
@@ -171,6 +173,7 @@ export function InvoiceEditor({
           </div>
         </div>
       )}
+      <CardGaps c={c} className="mt-2" />
       {waiting.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-plum-50 px-3 py-2 text-xs text-plum-800">
           <PackageCheck className="h-4 w-4 shrink-0" />

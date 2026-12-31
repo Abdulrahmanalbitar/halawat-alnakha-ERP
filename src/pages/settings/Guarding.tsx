@@ -37,6 +37,7 @@ const KIND: Record<string, [string, Tone]> = {
   out: ['إخراج من الأجهزة', 'neutral'],
   backup: ['نسخة احتياطية', 'neutral'],
   update: ['تحديث النظام', 'info'],
+  zatca: ['زاتكا', 'info'],
 };
 const WATCH = new Set(['fail', 'lock', 'refused']);
 

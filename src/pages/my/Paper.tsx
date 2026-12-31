@@ -27,6 +27,7 @@ import { Sheet, useRep } from '../../components/my/Frame';
 import { Act, Block, Page, Row, RowIcon } from '../../components/my/parts';
 import { arCartons } from '../../lib/ar';
 import { TODAY, dayName, diffDays, fmtDate, fmtDateShort, relDays } from '../../lib/dates';
+import { taxGaps } from '../../lib/einvoice/paper';
 import { money, money0 } from '../../lib/format';
 import { isOpenLead } from '../../lib/plan';
 import {
@@ -323,6 +324,7 @@ function Deliver({ o, mine, onDone, onClose }: { o: SalesOrder; mine: boolean; o
       ...(mine ? [{ id: 'cash', label: 'نقداً', sub: 'تستلمه أنت، ويبقى معك حتى تسلّمه للصندوق', icon: <Banknote /> }] : []),
       { id: 'mada', label: 'مدى', sub: 'على جهاز الشركة', icon: <CreditCard /> },
     ],
+    gaps = taxGaps(db, c),
     [pay, setPay] = useState(fits ? 'credit' : ''),
     [busy, setBusy] = useState(false);
   return (
@@ -334,7 +336,7 @@ function Deliver({ o, mine, onDone, onClose }: { o: SalesOrder; mine: boolean; o
         <Act
           look="ok"
           className="w-full"
-          disabled={!pay}
+          disabled={!pay || gaps.length > 0}
           busy={busy}
           onClick={async () => {
             setBusy(true);
@@ -374,6 +376,7 @@ function Deliver({ o, mine, onDone, onClose }: { o: SalesOrder; mine: boolean; o
         <Warn>المتبقي من حد الائتمان {money0(Math.max(0, left))} ر.س فقط. حصّل دفعة منه أولاً، أو يدفع هذه الفاتورة.</Warn>
       )}
       {!lends && c.creditLimit > 0 && <Warn>البيع الآجل غير مفتوح لهذا العميل الآن، فيدفع عند التسليم.</Warn>}
+      {gaps.length > 0 && <Warn bad>لا تصدر فاتورته الضريبية قبل أن يكمل المكتب بطاقته. ينقصها: {gaps.join('، ')}.</Warn>}
     </Sheet>
   );
 }

@@ -4,6 +4,7 @@ import { mayTry, roleOf } from './access';
 import { openingCash } from './accounts';
 import { arCount, arCustomers, arItemsAlone, arReps } from './ar';
 import { realCustomers } from './customers';
+import { addressLine } from './einvoice/paper';
 import { memo } from './selectors';
 
 export interface Step {
@@ -32,7 +33,7 @@ export function setupSteps(db: DB): Step[] {
       missing = [
         [c.vatNo, 'الرقم الضريبي'],
         [c.crNo, 'السجل التجاري'],
-        [c.address, 'العنوان'],
+        [addressLine(c), 'العنوان الوطني'],
         [c.phone, 'الهاتف'],
       ].filter(([v]) => !v);
     const steps: Step[] = [

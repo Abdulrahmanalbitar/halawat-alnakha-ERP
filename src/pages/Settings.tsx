@@ -32,9 +32,10 @@ import { Guarding } from './settings/Guarding';
 import { People } from './settings/People';
 import { Rules } from './settings/Rules';
 import { ServerData } from './settings/ServerData';
+import { Zatca } from './settings/Zatca';
 
-const INTEG: { n: string; d: string; s: 'sim' | 'plan' }[] = [
-  { n: 'زاتكا - فاتورة المرحلة الثانية', d: 'اعتماد وإبلاغ الفواتير', s: 'sim' },
+const INTEG: { n: string; d: string; s: 'sim' | 'plan'; tab?: 'zatca' }[] = [
+  { n: 'زاتكا - فاتورة المرحلة الثانية', d: 'اعتماد وإبلاغ الفواتير', s: 'sim', tab: 'zatca' },
   { n: 'منصة فسح', d: 'متابعة البيان الجمركي', s: 'plan' },
   { n: 'الغذاء والدواء', d: 'أذونات الفسح وتسجيل الأصناف', s: 'plan' },
   { n: 'سابر', d: 'شهادات المطابقة', s: 'plan' },
@@ -51,6 +52,7 @@ const TAB = {
   security: 'الأمان',
   audit: 'سجل التدقيق',
   integ: 'الربط',
+  zatca: 'زاتكا',
   company: 'بيانات الشركة',
   data: 'البيانات',
 };
@@ -62,7 +64,7 @@ export default function Settings() {
     boss = may('admin'),
     [q, setQ] = useSearchParams(),
     // Who may enter, and the books as a whole, are the manager's alone on the company's server
-    tabs = TABS.filter(t => !SERVER || boss || (t !== 'users' && t !== 'data')),
+    tabs = TABS.filter(t => !SERVER || boss || (t !== 'users' && t !== 'data' && t !== 'zatca')),
     tab = tabs.find(t => t === q.get('tab')) ?? tabs[0];
   const [role, setRole] = useState('accountant'),
     [add, setAdd] = useState(false),
@@ -299,7 +301,7 @@ export default function Settings() {
               <span
                 className={cn(
                   'flex h-11 w-11 items-center justify-center rounded-2xl',
-                  x.s === 'sim' && !own ? 'bg-ok-bg text-ok' : 'bg-canvas text-ink-3',
+                  (own ? x.tab && db.zatca : x.s === 'sim') ? 'bg-ok-bg text-ok' : 'bg-canvas text-ink-3',
                 )}
               >
                 <Plug className="h-5 w-5" />
@@ -307,8 +309,20 @@ export default function Settings() {
               <div className="flex-1">
                 <div className="text-sm font-semibold">{x.n}</div>
                 <div className="text-xs text-ink-3">{x.d}</div>
+                {x.tab && tabs.includes(x.tab) && (
+                  <button
+                    className="mt-1 text-xs font-medium text-plum-700 hover:underline"
+                    onClick={() => setQ({ tab: x.tab! }, { replace: true })}
+                  >
+                    {own && !db.zatca ? 'خطوات الربط' : 'حالة الربط'}
+                  </button>
+                )}
               </div>
-              {own ? (
+              {own && x.tab && db.zatca ? (
+                <Badge tone={db.zatca.stage === 'linked' ? 'ok' : 'info'}>
+                  {db.zatca.stage === 'linked' ? 'مربوط' : 'بدون إرسال'}
+                </Badge>
+              ) : own ? (
                 <Badge tone="neutral">لم يُربط بعد</Badge>
               ) : (
                 <Badge tone={x.s === 'sim' ? 'info' : 'neutral'}>{x.s === 'sim' ? 'محاكاة' : 'مخطط'}</Badge>
@@ -317,6 +331,7 @@ export default function Settings() {
           ))}
         </div>
       )}
+      {tab === 'zatca' && <Zatca />}
       {tab === 'company' && <CompanyCard />}
       {tab === 'data' && (SERVER ? <ServerData /> : <DataCard />)}
       {add && (

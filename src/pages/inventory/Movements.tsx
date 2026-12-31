@@ -73,7 +73,7 @@ const allMoves = (db: DB) =>
             qty: l.qty,
             ref: c.id,
             who: cm.get(c.customerId)?.name ?? '',
-            to: '/sales/returns',
+            to: `/sales/returns/${c.id}`,
           }),
         );
     for (const m of db.moves)

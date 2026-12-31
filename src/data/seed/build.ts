@@ -105,6 +105,14 @@ export function buildDB(): DB {
     plan: { ...PLAN_RULES, goal: 1500000 },
     users: USERS.map(u => ({ ...u })),
   };
+  // The national address that a tax invoice names. A real company writes its own
+  Object.assign(db.company, {
+    street: 'شارع الخرج',
+    building: '3245',
+    plot: '7714',
+    district: 'المنطقة الصناعية الثانية',
+    postal: '14327',
+  });
   db.customers.push(...buildCustomers(rng.next));
   // a late payer the assistant can flag from real figures
   Object.assign(
@@ -1016,10 +1024,12 @@ export function buildDB(): DB {
   // ---------- invoices ZATCA has not accepted yet ----------
   const b2b = db.invoices.filter(i => i.kind === 'standard' && diffDays(TODAY, i.date) <= 3);
   if (b2b.length > 2) {
-    Object.assign(b2b[b2b.length - 2].zatca, {
+    const refused = b2b[b2b.length - 2];
+    Object.assign(refused.zatca, {
       status: 'rejected',
-      error: 'BR-KSA-63: رمز البريد في عنوان المشتري يجب أن يكون 5 أرقام',
+      error: 'BR-KSA-63: عنوان المشتري ناقص، ولا يوجد فيه الرمز البريدي',
     });
+    db.customers.find(c => c.id === refused.customerId)!.postal = '';
     Object.assign(b2b[b2b.length - 1].zatca, { status: 'pending' });
   }
 

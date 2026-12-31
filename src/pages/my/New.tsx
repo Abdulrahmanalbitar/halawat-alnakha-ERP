@@ -21,10 +21,11 @@ import {
   whatsapp,
 } from '../../lib/customers';
 import { TODAY, weekday } from '../../lib/dates';
+import { PLACE, oddAddress, oddPiece } from '../../lib/einvoice/paper';
 import { HEAT, isWorkday } from '../../lib/plan';
 import { buyers } from '../../lib/salesOrders';
 import { phoneKey, plain } from '../../lib/words';
-import { isValidVatNo } from '../../lib/zatca';
+import { MISTYPED, isValidVatNo, kindFor, maybeMistyped } from '../../lib/zatca';
 
 /** What one learns at a shop, whether it buys today or later. */
 interface Fields {
@@ -43,6 +44,10 @@ interface Fields {
   accountantPhone: string;
   vatNo: string;
   crNo: string;
+  street: string;
+  building: string;
+  postal: string;
+  plot: string;
   visitDays: number[];
   // of a lead
   heat: LeadHeat;
@@ -132,6 +137,8 @@ function Form({
       accountantPhone: customer?.accountantPhone ?? '',
       vatNo: customer?.vatNo ?? '',
       crNo: customer?.crNo ?? '',
+      ...{ street: customer?.street ?? '', building: customer?.building ?? '' },
+      ...{ postal: customer?.postal ?? '', plot: customer?.plot ?? '' },
       // He is there today, so this is a good day for it
       visitDays: customer?.visitDays ?? (isWorkday(TODAY) ? [weekday(TODAY)] : []),
       heat: lead?.heat ?? 'warm',
@@ -148,6 +155,8 @@ function Form({
     number = phoneKey(f.phone),
     same = number && others.find(c => phoneKey(c.phone) === number),
     vatBad = account && !!f.vatNo && !isValidVatNo(f.vatNo),
+    // A tax invoice in his name carries his address, piece by piece
+    full = kindFor({ ...customer, vatNo: f.vatNo }) === 'standard',
     // The name of an account that the office has settled stands on its papers
     named = !customer || customer.status === 'new',
     districts = [
@@ -177,6 +186,8 @@ function Form({
       ...words,
       ...{ owner: f.owner.trim() || undefined, accountant: f.accountant.trim() || undefined },
       ...{ accountantPhone: f.accountantPhone.trim() || undefined, vatNo: f.vatNo || undefined, crNo: f.crNo || undefined },
+      ...{ street: f.street.trim() || undefined, building: f.building || undefined },
+      ...{ postal: f.postal || undefined, plot: f.plot || undefined },
       visitDays: f.visitDays,
       ...(f.spot && { ...f.spot, pinned: true }),
     };
@@ -214,7 +225,7 @@ function Form({
           className="w-full"
           look={open ? 'ok' : 'main'}
           busy={busy}
-          disabled={!f.name.trim() || vatBad}
+          disabled={!f.name.trim() || vatBad || (account && oddAddress(f))}
           onClick={save}
           op={account ? (customer ? 'customerSave' : open ? 'leadConvert' : 'customerAdd') : 'leadSave'}
         >
@@ -333,15 +344,36 @@ function Form({
             >
               <span>
                 <span className="block text-[15px] font-semibold">بيانات أكثر</span>
-                <span className="block text-[12.5px] text-ink-3">الرقم الضريبي والسجل والمالك والمحاسب</span>
+                <span className="block text-[12.5px] text-ink-3">الرقم الضريبي والعنوان الوطني والسجل والمالك والمحاسب</span>
               </span>
               <ChevronDown className={cn('h-5 w-5 shrink-0 text-ink-3 transition-transform', more && 'rotate-180')} />
             </button>
             {more && (
               <div className="space-y-4 border-t border-line p-4">
-                <Ask label="الرقم الضريبي" error={vatBad && '15 رقماً يبدأ وينتهي بـ 3'} hint="بدونه تصدر الفاتورة مبسطة">
+                <Ask
+                  label="الرقم الضريبي"
+                  error={vatBad && '15 رقماً يبدأ وينتهي بـ 3'}
+                  hint={maybeMistyped(f.vatNo) ? MISTYPED : 'بدونه تصدر الفاتورة مبسطة'}
+                >
                   <Text digits bad={vatBad} value={f.vatNo} onValue={vatNo => set({ vatNo: vatNo.replace(/\s/g, '') })} />
                 </Ask>
+                {full && (
+                  <div className="space-y-3 rounded-2xl bg-canvas p-3">
+                    <p className="text-[13px] leading-5 text-ink-2">
+                      فاتورته الضريبية تحتاج عنوانه الوطني. اطلب منه إثبات العنوان الوطني لمحله.
+                    </p>
+                    <Ask label={PLACE.street}>
+                      <Text value={f.street} onValue={street => set({ street })} enterKeyHint="next" />
+                    </Ask>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['building', 'postal', 'plot'] as const).map(k => (
+                        <Ask key={k} label={PLACE[k]} error={oddPiece(k, f[k])}>
+                          <Text digits bad={!!oddPiece(k, f[k])} value={f[k]} onValue={v => set({ [k]: v.replace(/\s/g, '') })} />
+                        </Ask>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <Ask label="السجل التجاري">
                   <Text digits value={f.crNo} onValue={crNo => set({ crNo: crNo.replace(/\s/g, '') })} />
                 </Ask>

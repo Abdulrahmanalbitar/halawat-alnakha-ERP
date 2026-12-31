@@ -28,6 +28,15 @@ const placeGaps = (x: Placed) =>
   (Object.keys(PLACE) as (keyof typeof PLACE)[])
     .filter(k => (k !== 'plot' && !x[k]?.trim()) || (k in DIGITS && oddPiece(k as keyof typeof DIGITS, x[k])))
     .map(k => PLACE[k]);
+/** Whether one of the numbers in an address cannot be right. */
+export const oddAddress = (x: Placed) => (Object.keys(DIGITS) as (keyof typeof DIGITS)[]).some(k => oddPiece(k, x[k]));
+/** The national address on one line, or nothing while a piece of it is missing. */
+export const addressLine = (x: Placed) =>
+  placeGaps(x).length ? '' : `${x.building} ${x.street}، ${x.district}، ${x.city} ${x.postal}${x.plot ? `-${x.plot}` : ''}`;
+/** Where the company is, for the head of its papers. The words from before the national address stay until that is complete. */
+export const companyPlace = (c: Company) => addressLine(c) || [c.address, c.city].filter(Boolean).join('، ');
+/** The customer on a paper: his national address once it is complete, else what is known of it. */
+export const customerPlace = (c: Placed) => addressLine(c) || [c.district, c.city].filter(Boolean).join('، ');
 /** What a tax invoice says about the seller and the company has not written yet. */
 export const companyGaps = (c: Company) => [
   ...(c.name.trim() ? [] : ['اسم الشركة']),
@@ -36,7 +45,7 @@ export const companyGaps = (c: Company) => [
   ...placeGaps(c),
 ];
 /** What a full tax invoice says about the customer and his card does not hold yet. A simplified one needs nothing of it. */
-export const buyerGaps = (c: Customer, kind: Invoice['kind'] = kindFor(c)) =>
+export const buyerGaps = (c: Placed & Pick<Customer, 'vatNo' | 'crNo' | 'fullInvoice'>, kind: Invoice['kind'] = kindFor(c)) =>
   kind === 'simplified' ? [] : [...(c.vatNo || c.crNo?.trim() ? [] : ['الرقم الضريبي أو السجل التجاري']), ...placeGaps(c)];
 /** A price that cannot be written on a tax invoice: the authority takes no more than halalas. */
 export const oddPrice = (price: number) => Math.abs(r2(price) - price) > 1e-9;
@@ -78,6 +87,13 @@ const line = (db: DB, l: InvoiceLine): ELine => {
     vat: r2(net * VAT),
   };
 };
+
+/** Whether the sales papers of these books are the company's tax invoices. The demo plays it. */
+export const issuesTax = (db: DB) => db.mode === 'demo' || !!db.zatca;
+/** Whether they go to the authority as well. */
+export const sendsPapers = (db: DB) => db.mode === 'demo' || db.zatca?.stage === 'linked';
+/** What is missing on a customer's card for the invoice that he would get now. */
+export const taxGaps = (db: DB, c: Customer | undefined) => (db.zatca && c ? buyerGaps(c) : []);
 
 /** A sale or a return of goods, as the books have it. */
 export type TaxDoc = Invoice | CreditNote;
@@ -125,11 +141,14 @@ export function toEInvoice(db: DB, d: TaxDoc, link: Link): EInvoice {
 
 /** Minutes that a customer is asked to wait for the approval of his invoice while the line to the authority is down. */
 const PATIENCE = 5;
+/** How many hours a paper has been on its way to the authority. */
+export const hoursOnWay = ({ status, issued }: ZatcaInfo) =>
+  status === 'pending' && issued ? hoursBetween(issued, rightNow()) : 0;
+/** Nothing has come back for a paper that went out some minutes ago. */
+export const unanswered = (z: ZatcaInfo) => hoursOnWay(z) * 60 >= PATIENCE;
 /**
  * Whether the paper has to wait: a full tax invoice is one only once the authority has approved it. When it does not answer, the
  * goods and the paper go, and the approved one follows.
  */
-export const heldBack = (kind: Invoice['kind'], { status, issued }: ZatcaInfo) =>
-  !!issued &&
-  kind === 'standard' &&
-  (status === 'rejected' || (status === 'pending' && hoursBetween(issued, rightNow()) * 60 < PATIENCE));
+export const heldBack = (kind: Invoice['kind'], z: ZatcaInfo) =>
+  !!z.issued && kind === 'standard' && (z.status === 'rejected' || (z.status === 'pending' && !unanswered(z)));

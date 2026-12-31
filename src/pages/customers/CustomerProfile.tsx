@@ -63,8 +63,11 @@ import {
 } from '../../lib/selectors';
 import { partyOf } from '../../lib/salesOrders';
 import { TODAY, diffDays, fmtDate, fmtMonth, monthKey, relDays } from '../../lib/dates';
+import { addressLine, buyerGaps } from '../../lib/einvoice/paper';
 import { money, money0, num, pct } from '../../lib/format';
 import { printPage } from '../../lib/export';
+import { kindFor } from '../../lib/zatca';
+import { sourceLink } from '../finance/shared';
 import { CustomerForm } from './CustomerForm';
 import { BranchForm, newBranch } from './BranchForm';
 
@@ -129,7 +132,7 @@ export default function CustomerProfile() {
     nav = useNavigate();
   const [tab, setTab] = useState<Tab>(() => TABS.find(t => t === params.get('tab')) ?? 'statement'),
     [lim, setLim] = useState<number | '' | null>(null),
-    [edit, setEdit] = useState(false),
+    [edit, setEdit] = useState(() => params.has('edit') && may('customerSave')),
     [branch, setBranch] = useState<Branch | null>(null),
     [contact, setContact] = useState<ContactInput | null>(null),
     [order, setOrder] = useState<'order' | 'quote'>();
@@ -284,6 +287,12 @@ export default function CustomerProfile() {
               )}
               <KV k="السجل التجاري" v={<span className="num text-xs">{c.crNo ?? 'غير مسجل'}</span>} />
               <KV k="الرقم الضريبي" v={<span className="num text-xs">{c.vatNo ?? 'غير مسجل'}</span>} />
+              {kindFor(c) === 'standard' && (
+                <KV
+                  k="العنوان الوطني"
+                  v={addressLine(c) || <span className="text-xs text-warn">ناقص: {buyerGaps(c).join('، ')}</span>}
+                />
+              )}
               <KV k="المندوب" v={repMap(db).get(c.repId)?.name ?? '—'} />
               <KV k="قائمة الأسعار" v={PRICE_LIST[c.priceList]} />
               <KV k="الصلاحية الباقية التي يقبلها" v={shelfRule(c.minShelfPct)} />
@@ -440,13 +449,7 @@ export default function CustomerProfile() {
                   rowKey={r => r.jeId}
                   pageSize={14}
                   dense
-                  rowTo={r =>
-                    r.ref?.startsWith('INV')
-                      ? `/sales/invoices/${r.ref}`
-                      : r.ref?.startsWith('RV')
-                        ? `/finance/vouchers/${r.ref}`
-                        : r.ref && `/finance/journal?je=${r.jeId}`
-                  }
+                  rowTo={r => r.ref && (sourceLink(r.kind, r.ref) ?? `/finance/journal?je=${r.jeId}`)}
                   columns={[
                     { key: 'd', header: 'التاريخ', cell: r => fmtDate(r.date) },
                     {

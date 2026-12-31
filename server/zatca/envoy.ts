@@ -307,7 +307,7 @@ export class Envoy {
       if (!r.ok) throw new Refusal(409, r.error);
     }
     if (behind) this.vault.reached = undefined;
-    this.until = 0;
+    this.hurry();
     this.work();
   }
 
@@ -476,7 +476,12 @@ export class Envoy {
     this.shut = '';
     this.until = 0;
     // The line is back, and everything that waited for it goes
-    if (this.silent > 1) this.store.run("UPDATE einvoices SET due = 0 WHERE state = 'waiting'");
+    if (this.silent > 1) this.hurry();
+    this.silent = 0;
+  }
+  private hurry() {
+    this.store.run("UPDATE einvoices SET due = 0 WHERE state = 'waiting'");
+    this.until = 0;
     this.silent = 0;
   }
   private tell(x: Row) {

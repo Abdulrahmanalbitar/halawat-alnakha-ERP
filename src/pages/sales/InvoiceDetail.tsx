@@ -1,34 +1,21 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Printer, RefreshCw, RotateCcw, ShieldCheck, Wallet } from 'lucide-react';
-import { useAct, useDB, useMay } from '../../data/store';
+import { ArrowRight, Printer, RotateCcw, Wallet } from 'lucide-react';
+import { useDB, useMay } from '../../data/store';
 import type { Invoice } from '../../data/types';
-import {
-  Badge,
-  Button,
-  Card,
-  CardHeader,
-  IconButton,
-  KV,
-  NotThere,
-  PageHeader,
-  PageLink,
-  Segmented,
-  cn,
-} from '../../components/ui';
+import { Badge, Button, Card, CardHeader, IconButton, KV, NotThere, PageHeader, PageLink, Segmented } from '../../components/ui';
 import { DeliveryNote } from '../../components/orders/papers';
 import { partyOf } from '../../lib/salesOrders';
-import { QR } from '../../components/common';
+import { EInvoiceCard, FixButton, PaperSeal, PaperState, PrintTax, Unapproved } from '../../components/einvoice';
 import { PaperHead } from '../../components/print/PaperHead';
-import { NARROW, PaperFacts, PaperParty, PaperTable, PaperTotals, WIDE } from '../../components/print/parts';
-import { PAY_STATE, batchMap, customerMap, outstanding, payState, productMap, repMap } from '../../lib/selectors';
+import { PaperFacts, PaperParty, PaperTotals } from '../../components/print/parts';
+import { PAY_STATE, customerMap, outstanding, payState, repMap } from '../../lib/selectors';
 import { fmtDate, fmtHijri } from '../../lib/dates';
-import { money, num, pct } from '../../lib/format';
-import { discText, freeIn } from '../../lib/offers';
-import { arCartons } from '../../lib/ar';
-import { zatcaQr } from '../../lib/zatca';
-import { INTERNAL, PAYMENT, paperOf, zatcaOf } from './shared';
+import { money, pct } from '../../lib/format';
+import { customerPlace, issuedAt } from '../../lib/einvoice/paper';
+import { PAYMENT, paperOf, zatcaOf } from './shared';
 import { CollectionCard, EntryCard } from './DocCards';
+import { LinesTable } from './LinesTable';
 import { OpeningInvoice } from './OpeningInvoice';
 import { ReturnModal } from './ReturnModal';
 import { printPage } from '../../lib/export';
@@ -45,18 +32,16 @@ export default function InvoiceDetail() {
 
 function InvoicePaper({ i }: { i: Invoice }) {
   const db = useDB(),
-    act = useAct(),
     may = useMay(),
     nav = useNavigate();
   const [ret, setRet] = useState(false),
     [view, setView] = useState<'invoice' | 'note'>('invoice');
   const c = customerMap(db).get(i.customerId)!,
-    pm = productMap(db),
-    bm = batchMap(db),
     co = db.company,
     paper = paperOf(i),
     st = payState(db, i),
     out = outstanding(db).get(i.id) ?? 0,
+    [day, time] = issuedAt(i).split('T'),
     margin = i.net ? (i.net - i.cost) / i.net : 0,
     order = i.orderId && (
       <PageLink to={`/sales/orders/${i.orderId}`} className="num" look="text-plum-700 hover:underline print:text-ink">
@@ -81,16 +66,7 @@ function InvoicePaper({ i }: { i: Invoice }) {
         }
         actions={
           <>
-            {(i.zatca.status === 'rejected' || i.zatca.status === 'pending') && (
-              <Button
-                op="zatcaResubmit"
-                variant="dark"
-                icon={<RefreshCw className="h-4 w-4" />}
-                onClick={() => act('zatcaResubmit', { id: i.id })}
-              >
-                إعادة الإرسال لزاتكا
-              </Button>
-            )}
+            <FixButton d={i} />
             <Button op="creditNote" icon={<RotateCcw className="h-4 w-4" />} onClick={() => setRet(true)}>
               مرتجع
             </Button>
@@ -103,9 +79,13 @@ function InvoicePaper({ i }: { i: Invoice }) {
                 سند قبض
               </Button>
             )}
-            <Button variant="primary" icon={<Printer className="h-4 w-4" />} onClick={printPage}>
-              طباعة
-            </Button>
+            {view === 'invoice' ? (
+              <PrintTax d={i} />
+            ) : (
+              <Button variant="primary" icon={<Printer className="h-4 w-4" />} onClick={printPage}>
+                طباعة
+              </Button>
+            )}
           </>
         }
       />
@@ -123,6 +103,7 @@ function InvoicePaper({ i }: { i: Invoice }) {
               />
             </div>
           )}
+          <PaperState d={i} />
           {view === 'note' ? (
             <DeliveryNote
               party={partyOf(db, i)}
@@ -139,74 +120,33 @@ function InvoicePaper({ i }: { i: Invoice }) {
             <Card className="print-sheet !p-4 sm:!p-7">
               <PaperHead title={paper.title} en={paper.en} />
               <div className="grid grid-cols-1 gap-6 py-5 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                <PaperParty name={c.name} place={[c.district, c.city].filter(Boolean).join('، ')} vatNo={c.vatNo} />
+                <PaperParty
+                  name={c.name}
+                  place={customerPlace(c)}
+                  vatNo={c.vatNo}
+                  crNo={i.kind === 'standard' && !c.vatNo ? c.crNo : undefined}
+                />
                 <PaperFacts
                   rows={[
                     ['رقم الفاتورة', <span className="num">{i.id}</span>],
                     [
                       'التاريخ',
                       <>
-                        {fmtDate(i.date)} <span className="num">{i.time}</span>
+                        {fmtDate(day)} <span className="num">{time}</span>
                       </>,
                     ],
-                    ['هجري', fmtHijri(i.date)],
+                    ['هجري', fmtHijri(day)],
+                    ['التوريد', day !== i.date && fmtDate(i.date)],
                     ['الدفع', PAYMENT[i.payment]],
                     ['الاستحقاق', fmtDate(i.dueDate)],
                     ['الطلب', order],
                   ]}
                 />
-                {paper.official ? (
-                  <QR text={zatcaQr(co.name, co.vatNo, `${i.date}T${i.time}:00`, i.total, i.vat)} size={104} />
-                ) : (
-                  <div className="flex h-[104px] w-[104px] items-center justify-center self-start rounded-xl border border-dashed border-line-2 p-2 text-center text-2xs leading-5 text-ink-3">
-                    {INTERNAL}
-                  </div>
-                )}
+                <PaperSeal d={i} />
               </div>
-              <PaperTable
-                words={3}
-                heads={['#', 'الصنف', 'الدفعة والانتهاء', 'الكمية', 'السعر', 'الخصم', 'الصافي', 'الضريبة', 'الإجمالي']}
-                wide={[2, 4, 5, 6, 7]}
-              >
-                {i.lines.map((l, k) => {
-                  const n = l.qty * l.price * (1 - l.discPct / 100),
-                    b = bm.get(l.batchId),
-                    p = pm.get(l.productId)!,
-                    free = freeIn(db, i.lines, l);
-                  return (
-                    <tr key={k} className="border-b border-line">
-                      <td className="px-2 py-2 text-ink-4">{k + 1}</td>
-                      <td className="px-2 py-1.5">
-                        <div className="font-medium">{p.name}</div>
-                        <div className={cn('text-2xs text-ink-2', NARROW)}>
-                          <span className="num">{b?.lot}</span> · تنتهي {fmtDate(b?.expiryDate)}
-                          <span className="block">
-                            السعر {money(l.price)}
-                            {!!l.discPct && `، والخصم ${discText(l.discPct)}`}
-                          </span>
-                        </div>
-                        {free > 0 && i.lines.findIndex(x => x.productId === l.productId) === k && (
-                          <div className="text-2xs text-gold-700">منها {arCartons(free)} مجاناً ضمن العرض</div>
-                        )}
-                        <div className="text-2xs text-ink-4" dir="ltr" style={{ textAlign: 'right' }}>
-                          {p.nameEn}
-                        </div>
-                      </td>
-                      <td className={cn('px-2 text-xs', WIDE)}>
-                        <span className="num">{b?.lot}</span>
-                        <div className="text-2xs text-ink-3">ينتهي {fmtDate(b?.expiryDate)}</div>
-                      </td>
-                      <td className="px-2 text-left tabular-nums">{num(l.qty)}</td>
-                      <td className={cn('px-2 text-left tabular-nums', WIDE)}>{money(l.price)}</td>
-                      <td className={cn('px-2 text-left tabular-nums', WIDE)}>{l.discPct ? discText(l.discPct) : '—'}</td>
-                      <td className={cn('px-2 text-left tabular-nums', WIDE)}>{money(n)}</td>
-                      <td className={cn('px-2 text-left tabular-nums', WIDE)}>{money(n * 0.15)}</td>
-                      <td className="px-2 text-left font-medium tabular-nums">{money(n * 1.15)}</td>
-                    </tr>
-                  );
-                })}
-              </PaperTable>
+              <LinesTable lines={i.lines} offers />
               <PaperTotals t={i} />
+              <Unapproved d={i} kind={i.kind} />
               {co.invoiceNote && (
                 <div className="whitespace-pre-line mt-6 border-t border-line pt-3 text-2xs text-ink-4">{co.invoiceNote}</div>
               )}
@@ -214,40 +154,7 @@ function InvoicePaper({ i }: { i: Invoice }) {
           )}
         </div>
         <div className="no-print space-y-4">
-          <Card>
-            <CardHeader
-              icon={<ShieldCheck className="h-4 w-4" />}
-              title="الربط مع زاتكا"
-              sub={paper.official ? 'محاكاة، بدون ختم تشفيري حقيقي' : 'لم يُفعّل بعد'}
-            />
-            {paper.official ? (
-              <>
-                {i.zatca.error && (
-                  <div className="mb-2 rounded-xl bg-bad-bg p-2.5 text-xs leading-5 text-bad">{i.zatca.error}</div>
-                )}
-                <div className="divide-y divide-line text-xs">
-                  <KV k="النوع" v={i.kind === 'standard' ? 'اعتماد Clearance' : 'إبلاغ Reporting'} />
-                  <KV k="عداد الفواتير ICV" v={num(i.zatca.icv)} />
-                  {(
-                    [
-                      ['المعرّف UUID', i.zatca.uuid],
-                      ['بصمة الفاتورة', i.zatca.hash],
-                      ['بصمة الفاتورة السابقة PIH', i.zatca.pih],
-                    ] as const
-                  ).map(([k, v]) => (
-                    <div key={k} className="py-1.5">
-                      <div className="text-ink-3">{k}</div>
-                      <div className="num truncate text-2xs">{v}</div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div className="text-xs leading-6 text-ink-3">
-                هذه الورقة للاستخدام الداخلي، ولم تُرسل للهيئة. أصدر فاتورة العميل الرسمية من نظامك المعتمد إلى أن نفعّل الربط.
-              </div>
-            )}
-          </Card>
+          <EInvoiceCard d={i} />
           <CollectionCard i={i} />
           <EntryCard jeId={i.jeId} />
           {may('cost') && (

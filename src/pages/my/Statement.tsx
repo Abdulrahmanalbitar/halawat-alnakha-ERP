@@ -75,8 +75,10 @@ export default function Statement() {
                 {rows
                   .filter(r => monthKey(r.date) === m)
                   .map(r => {
-                    const to = r.ref?.startsWith('RV-') ? `/my/receipts/${r.ref}` : `/sales/invoices/${r.ref}`,
-                      known = r.kind === 'receipt' || r.kind === 'invoice';
+                    const to = r.ref?.startsWith('RV-')
+                        ? `/my/receipts/${r.ref}`
+                        : `/sales/${r.kind === 'return' ? 'returns' : 'invoices'}/${r.ref}`,
+                      known = ['receipt', 'invoice', 'return'].includes(r.kind);
                     return (
                       <Row
                         key={r.jeId}

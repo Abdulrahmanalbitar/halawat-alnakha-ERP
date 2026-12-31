@@ -3,6 +3,7 @@ import { can, mayOpen, mayTry, roleOf } from './access';
 import { arCartons, arCount, arDays, arItems, arOwing, arReps } from './ar';
 import { TODAY, addDays, dayName, diffDays, fmtDateShort, weekday } from './dates';
 import { custody } from './day';
+import { hoursOnWay, waitingDocs, type TaxDoc } from './einvoice/paper';
 import { money0, num } from './format';
 import { sumBy } from './num';
 import { dueRows, followUps, taskState } from './plan';
@@ -35,6 +36,7 @@ const returnedCheques = (db: DB) =>
       )
     );
   });
+const PAPERS: Parameters<typeof arCount>[1] = ['مستند واحد', 'مستندان', 'مستندات', 'مستنداً'];
 /** Days that cash may stay with a rep before somebody is told. */
 const HELD_DAYS = 3;
 const ORDER: Alert['tone'][] = ['bad', 'warn', 'ai', 'info'];
@@ -193,14 +195,27 @@ export const alerts = (db: DB): Alert[] =>
       to: '/compliance',
       cta: 'الوثائق',
     }));
-    const rejected = db.invoices.filter(i => i.zatca.status === 'rejected').length;
+    const refused = (l: TaxDoc[]) => l.filter(d => d.zatca.status === 'rejected').length,
+      notes = refused(db.creditNotes),
+      rejected = refused(db.invoices) + notes;
     add(rejected, () => ({
       key: 'zatca',
       tone: 'bad',
-      text: `${arCount(rejected, ['فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة'])} بحاجة تصحيح مع زاتكا`,
+      text: `${arCount(rejected, notes ? PAPERS : ['فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة'])} بحاجة تصحيح مع زاتكا`,
       sub: 'رُفضت وتحتاج إعادة إرسال',
       to: '/sales/invoices',
       cta: 'الفواتير',
+    }));
+    // They go out by themselves within seconds. An hour without an answer means that the server cannot reach the authority
+    const stuck = db.zatca ? waitingDocs(db).filter(d => hoursOnWay(d.zatca) >= 1) : [],
+      hours = Math.floor(Math.max(0, ...stuck.map(d => hoursOnWay(d.zatca))));
+    add(stuck.length, () => ({
+      key: 'zatca-wait',
+      // A simplified invoice has to be there within a day
+      tone: hours >= 12 ? 'bad' : 'warn',
+      text: `${arCount(stuck.length, PAPERS)} لم تصل إلى زاتكا منذ ${arCount(hours, ['ساعة', 'ساعتين', 'ساعات', 'ساعة'])}`,
+      sub: 'تأكد أن سيرفر الشركة متصل بالإنترنت',
+      ...(mayTry(role, 'admin') ? { to: '/settings?tab=zatca', cta: 'حالة الربط' } : { to: '/sales/invoices', cta: 'الفواتير' }),
     }));
 
     // ---------- money ----------

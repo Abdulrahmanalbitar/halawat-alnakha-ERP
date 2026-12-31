@@ -18,6 +18,7 @@ import { special } from './access';
 import { arCartons, arItems } from './ar';
 import { defaultPriceList, realCustomers } from './customers';
 import { TODAY, addDays, fmtDate, fmtDateShort, weekday } from './dates';
+import { customerPlace } from './einvoice/paper';
 import { money } from './format';
 import { sumBy } from './num';
 import { batchMap, customerMap, memo, productMap } from './selectors';
@@ -74,7 +75,10 @@ export const freeCartons = (db: DB, l: OrderLine) =>
 export interface Party {
   id: string;
   name: string;
+  /** His part of town and his city. */
   place: string;
+  /** What his papers say: the national address once it is known. */
+  address: string;
   phone: string;
   contact: string;
   /** His page in the system. */
@@ -93,6 +97,7 @@ export function partyOf(db: DB, x: { customerId?: string; leadId?: string }): Pa
     id: who.id,
     name: who.name,
     place: [who.district, who.city].filter(Boolean).join('، '),
+    address: customerPlace(who),
     phone: who.phone,
     contact: who.contact,
     to: customer ? `/customers/${customer.id}` : `/customers/leads?id=${who.id}`,

@@ -18,7 +18,7 @@ import {
 import { NAV, ALL_PAGES, entryOf, navFor } from './nav';
 import { Logo, LogoMark } from '../brand';
 import { MyShell } from '../my/Frame';
-import { cn, Avatar, Badge } from '../ui';
+import { cn, Avatar, Badge, type Tone } from '../ui';
 import { SERVER, useSession } from '../../data/remote';
 import { backupDue, useMay, useStore, useDB } from '../../data/store';
 import { mayOpen, roleOf } from '../../lib/access';
@@ -36,6 +36,13 @@ import { Cut, Guard, NewDay, Saving, Seat, Toasts, leave, useMedia } from './not
 const LARGE = '(min-width: 1024px)',
   SMALL = '(max-width: 1279px)',
   MENU = 'hn-erp-menu';
+/** How far the system is joined to a service outside. */
+const JOINED = {
+  sim: ['محاكاة', 'bg-info'],
+  linked: ['مربوط', 'bg-ok'],
+  phase1: ['بدون إرسال', 'bg-info'],
+  plan: ['مخطط', 'bg-ink-4'],
+} as const;
 /** How many things wait on a page. */
 interface Waits {
   n: number;
@@ -149,17 +156,19 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
         <div className="border-t border-line p-3">
           <div className="mb-2.5 rounded-xl bg-canvas p-2.5 text-2xs">
             <div className="mb-1.5 font-semibold text-ink-2">حالة الربط</div>
-            {[
-              ['زاتكا - فاتورة', db.mode === 'demo'],
-              ['تتبع الشاحنات GPS', db.mode === 'demo'],
-              ['فسح والغذاء والدواء', false],
-              ['حماية الأجور', false],
-            ].map(([n, sim]) => (
-              <div key={String(n)} className="flex items-center justify-between py-0.5 text-ink-3">
+            {(
+              [
+                ['زاتكا - فاتورة', db.mode === 'demo' ? 'sim' : (db.zatca?.stage ?? 'plan')],
+                ['تتبع الشاحنات GPS', db.mode === 'demo' ? 'sim' : 'plan'],
+                ['فسح والغذاء والدواء', 'plan'],
+                ['حماية الأجور', 'plan'],
+              ] as const
+            ).map(([n, how]) => (
+              <div key={n} className="flex items-center justify-between py-0.5 text-ink-3">
                 <span>{n}</span>
                 <span className="flex items-center gap-1.5">
-                  {sim ? 'محاكاة' : 'مخطط'}
-                  <span className={cn('h-1.5 w-1.5 rounded-full', sim ? 'bg-info' : 'bg-ink-4')} />
+                  {JOINED[how][0]}
+                  <span className={cn('h-1.5 w-1.5 rounded-full', JOINED[how][1])} />
                 </span>
               </div>
             ))}
@@ -261,6 +270,10 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
       .filter(i => i.id.includes(s.toUpperCase()))
       .slice(-4)
       .map(i => ({ label: i.id, sub: 'فاتورة', to: `/sales/invoices/${i.id}` }));
+    const back = db.creditNotes
+      .filter(n => n.id.includes(s.toUpperCase()))
+      .slice(-3)
+      .map(n => ({ label: n.id, sub: 'إشعار دائن', to: `/sales/returns/${n.id}` }));
     const orders = db.orders
       .filter(o => o.id.includes(s.toUpperCase()))
       .slice(0, 4)
@@ -281,7 +294,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
       .filter(b => b.lot.includes(s.toUpperCase()))
       .slice(0, 4)
       .map(b => ({ label: b.lot, sub: 'دفعة', to: `/inventory/batches?lot=${b.lot}` }));
-    return [...pages, ...sh, ...cust, ...prod, ...orders, ...quotes, ...inv, ...lots]
+    return [...pages, ...sh, ...cust, ...prod, ...orders, ...quotes, ...inv, ...back, ...lots]
       .filter(r => mayOpen(role, r.to))
       .slice(0, 14);
   }, [q, db, role]);
@@ -334,6 +347,8 @@ const DEMO = 'نسخة عرض · بيانات تجريبية',
   LINKED = 'متصل بسيرفر الشركة',
   AWAY = 'خذ نسخة احتياطية على جهازك',
   NEWER = 'نسخة جديدة من النظام جاهزة',
+  NO_ZATCA = 'الربط مع زاتكا متوقف',
+  ZATCA_ENDS = 'شهادة زاتكا تنتهي قريباً',
   UNLINKED = 'لا يوجد اتصال بالسيرفر';
 /** What can be started from anywhere, with the operation it leads to. */
 const CREATE: [label: string, to: string, op: string][] = [
@@ -403,14 +418,30 @@ function Office({ children }: { children: ReactNode }) {
   const db = useDB(),
     pending = db.suggestions.filter(s => s.status === 'pending').length,
     own = db.mode === 'company',
-    { linked, copyDue, newer } = useSession(),
+    { linked, copyDue, newer, zatca } = useSession(),
     may = useMay(),
     role = roleOf(db),
     start = CREATE.filter(([, to, op]) => may(op) && mayOpen(role, to)),
     alone = useStore(backupDue),
-    due = SERVER ? !linked || !!copyDue : alone,
-    state = SERVER ? (!linked ? UNLINKED : copyDue ? AWAY : newer ? NEWER : LINKED) : due ? COPY : own ? OWN : DEMO,
-    toData = () => mayOpen(role, '/settings') && nav(`/settings?tab=${state === NEWER ? 'security' : 'data'}`),
+    // What the chip in the header says, and where it leads. What cannot wait comes first
+    [state, tone, tab]: [string, Tone, string] = SERVER
+      ? !linked
+        ? [UNLINKED, 'warn', 'data']
+        : zatca === 'link'
+          ? [NO_ZATCA, 'bad', 'zatca']
+          : copyDue
+            ? [AWAY, 'warn', 'data']
+            : zatca
+              ? [ZATCA_ENDS, 'warn', 'zatca']
+              : newer
+                ? [NEWER, 'ok', 'security']
+                : [LINKED, 'ok', 'data']
+      : alone
+        ? [COPY, 'warn', 'data']
+        : own
+          ? [OWN, 'ok', 'data']
+          : [DEMO, 'info', 'data'],
+    toData = () => mayOpen(role, '/settings') && nav(`/settings?tab=${tab}`),
     urgent = alerts(db).some(a => a.tone === 'bad' || a.tone === 'warn');
   return (
     <div className="flex min-h-screen bg-canvas print:block print:bg-white">
@@ -458,7 +489,7 @@ function Office({ children }: { children: ReactNode }) {
             <div className="text-2xs text-ink-3">{fmtHijri(TODAY)}</div>
           </div>
           <button className="hidden lg:block" onClick={toData} title="البيانات المفتوحة الآن">
-            <Badge tone={due ? 'warn' : own ? 'ok' : 'info'} dot>
+            <Badge tone={tone} dot>
               {state}
             </Badge>
           </button>
@@ -513,8 +544,10 @@ function Office({ children }: { children: ReactNode }) {
           onClick={toData}
           className={cn(
             'no-print px-3 py-1 text-center text-2xs font-medium lg:hidden',
-            due ? 'bg-warn-bg text-warn' : own ? 'bg-ok-bg text-ok' : 'bg-info-bg text-info',
-            SERVER && !copyDue && !newer && 'hidden',
+            { bad: 'bg-bad-bg text-bad', warn: 'bg-warn-bg text-warn', ok: 'bg-ok-bg text-ok' }[tone as string] ??
+              'bg-info-bg text-info',
+            // The lost connection has its own line, and a good one needs none
+            (state === LINKED || state === UNLINKED) && 'hidden',
           )}
         >
           {state}

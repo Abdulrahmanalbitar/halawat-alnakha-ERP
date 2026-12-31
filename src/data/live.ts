@@ -51,6 +51,7 @@ async function loadSession(): Promise<Session> {
     people: s.people,
     copyDue: s.copyDue,
     newer: s.newer,
+    zatca: s.zatca,
     linked: true,
     stale: s.version !== SERVER,
   });

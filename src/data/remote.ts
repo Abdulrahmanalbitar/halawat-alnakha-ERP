@@ -106,6 +106,8 @@ export interface Session {
   copyDue?: boolean;
   /** For the manager: the server can have a newer version of the system. */
   newer?: boolean;
+  /** For the manager: the link to the tax authority needs a new code, now or before its certificate ends. */
+  zatca?: 'link' | 'soon';
   /** The server's clock. */
   now: number;
   version: string;

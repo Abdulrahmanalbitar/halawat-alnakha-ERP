@@ -34,7 +34,7 @@ export function CollectionCard({ i }: { i: Invoice }) {
       {notes.map(n => (
         <PageLink
           key={n.id}
-          to="/sales/returns"
+          to={`/sales/returns/${n.id}`}
           className="flex w-full justify-between border-t border-line py-2 text-sm text-info"
           look="hover:bg-canvas/60"
         >

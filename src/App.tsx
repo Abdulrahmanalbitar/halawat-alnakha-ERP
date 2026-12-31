@@ -60,6 +60,7 @@ const routes: [string, ReactNode][] = [
   ['/sales/orders/:id', P(() => import('./pages/sales/OrderDetail'))],
   ['/sales/quotes/:id', P(() => import('./pages/sales/QuoteDetail'))],
   ['/sales/returns', P(() => import('./pages/sales/Returns'))],
+  ['/sales/returns/:id', P(() => import('./pages/sales/NoteDetail'))],
   ['/sales/promotions', P(() => import('./pages/sales/Promotions'))],
   ['/customers', P(() => import('./pages/customers/Customers'))],
   ['/customers/leads', P(() => import('./pages/customers/Leads'))],

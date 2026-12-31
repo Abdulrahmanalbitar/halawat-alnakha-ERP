@@ -8,12 +8,14 @@ export const PaperParty = ({
   name,
   place,
   vatNo,
+  crNo,
   phone,
   label = 'العميل / Customer',
 }: {
   name: string;
   place: string;
   vatNo?: string;
+  crNo?: string;
   phone?: string;
   label?: string;
 }) => (
@@ -24,6 +26,11 @@ export const PaperParty = ({
     {vatNo && (
       <div className="text-xs text-ink-3">
         الرقم الضريبي <span className="num">{vatNo}</span>
+      </div>
+    )}
+    {crNo && (
+      <div className="text-xs text-ink-3">
+        السجل التجاري <span className="num">{crNo}</span>
       </div>
     )}
     {phone && (

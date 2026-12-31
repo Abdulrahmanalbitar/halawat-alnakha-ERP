@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import type { CreditPaper, Customer, CustomerType, Lead } from '../../data/types';
 import { useAct, useDB, useMay } from '../../data/store';
 import { CITIES } from '../../data/geo/cities';
+import { AddressFields } from '../../components/address';
 import { Button, Field, Input, Modal, NumberInput, Segmented, Select, Textarea, cn } from '../../components/ui';
 import {
   CUSTOMER_TYPES,
@@ -15,15 +16,16 @@ import {
   SHELF_RULES,
   shelfRule,
 } from '../../lib/customers';
+import { addressLine, buyerGaps, oddAddress } from '../../lib/einvoice/paper';
 import { CREDIT_PAPERS } from '../../lib/plan';
-import { isValidVatNo } from '../../lib/zatca';
+import { MISTYPED, isValidVatNo, kindFor, maybeMistyped } from '../../lib/zatca';
 import { normalizeDigits } from '../../lib/num';
 import { phoneKey, plain } from '../../lib/words';
 
 const DAYS = ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'];
 /** Saturday first; the data counts from Sunday = 0. */
 const dayNo = (i: number) => (i + 6) % 7;
-const DIGITS = new Set(['phone', 'accountantPhone', 'crNo', 'vatNo']);
+const NUMBERS = new Set(['phone', 'accountantPhone', 'crNo', 'vatNo']);
 
 /** Adds a customer, edits one, or opens an account for a lead that is ready to buy. */
 export function CustomerForm({
@@ -64,10 +66,13 @@ export function CustomerForm({
     text = (k: 'name' | 'district' | 'contact' | 'phone' | 'owner' | 'accountant' | 'accountantPhone' | 'crNo' | 'vatNo') => ({
       value: f[k] ?? '',
       onChange: (e: { target: { value: string } }) =>
-        set({ [k]: DIGITS.has(k) ? normalizeDigits(e.target.value) : e.target.value }),
+        set({ [k]: NUMBERS.has(k) ? normalizeDigits(e.target.value) : e.target.value }),
     });
   const districts = [...new Set(db.customers.filter(c => c.city === f.city).map(c => c.district))].filter(Boolean),
     vatBad = !!f.vatNo && !isValidVatNo(f.vatNo),
+    // His tax invoice carries his address, piece by piece
+    full = kindFor(f) === 'standard',
+    gaps = buyerGaps(f),
     twin = db.customers.find(c => c.id !== customer?.id && plain(c.name) === plain(f.name)),
     sameNo = phoneKey(f.phone) && db.customers.find(c => c.id !== customer?.id && phoneKey(c.phone) === phoneKey(f.phone)),
     missing = missingPapers(f),
@@ -81,6 +86,9 @@ export function CustomerForm({
       name: f.name.trim(),
       vatNo: f.vatNo || undefined,
       crNo: f.crNo || undefined,
+      ...{ street: f.street?.trim() || undefined, building: f.building || undefined },
+      ...{ plot: f.plot || undefined, postal: f.postal || undefined },
+      fullInvoice: (!f.vatNo && f.fullInvoice) || undefined,
       note: f.note?.trim() || undefined,
       ...(credit
         ? { termsDays: f.termsDays || 30 }
@@ -110,7 +118,7 @@ export function CustomerForm({
       footer={
         <>
           <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" disabled={!f.name.trim() || vatBad || limitMissing} onClick={save}>
+          <Button variant="primary" disabled={!f.name.trim() || vatBad || oddAddress(f) || limitMissing} onClick={save}>
             {lead ? 'فتح الحساب' : 'حفظ العميل'}
           </Button>
         </>
@@ -195,7 +203,7 @@ export function CustomerForm({
           label="الرقم الضريبي"
           className="sm:col-span-2"
           error={vatBad ? '15 رقماً يبدأ وينتهي بـ 3' : undefined}
-          hint="بدونه تصدر الفاتورة مبسطة"
+          hint={maybeMistyped(f.vatNo ?? '') ? MISTYPED : 'بدونه تصدر الفاتورة مبسطة'}
         >
           <Input dir="ltr" className="text-right" inputMode="numeric" {...text('vatNo')} />
         </Field>
@@ -209,6 +217,30 @@ export function CustomerForm({
             {!SHELF_RULES.some(x => x[0] === f.minShelfPct) && <option value={f.minShelfPct}>{shelfRule(f.minShelfPct)}</option>}
           </Select>
         </Field>
+        {(full || !!f.crNo) && (
+          <div className="col-span-2 rounded-xl bg-canvas p-3 sm:col-span-6">
+            <div className="text-sm font-medium">العنوان الوطني للفاتورة الضريبية</div>
+            <div className="mt-0.5 text-2xs leading-5 text-ink-3">
+              {!full ? 'محل غير مسجل في الضريبة تصدر له فاتورة مبسطة' : gaps.length ? `ناقص: ${gaps.join('، ')}` : addressLine(f)}
+            </div>
+            {!f.vatNo && (
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-plum-800"
+                  checked={!!f.fullInvoice}
+                  onChange={() => set({ fullInvoice: !f.fullInvoice })}
+                />
+                شركة تطلب فاتورة ضريبية كاملة باسمها وسجلها التجاري
+              </label>
+            )}
+            {full && (
+              <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <AddressFields value={f} onChange={set} />
+              </div>
+            )}
+          </div>
+        )}
         <div className="col-span-2 sm:col-span-6">
           <div className="mb-1 text-xs font-medium text-ink-2">أيام الزيارة</div>
           <div className="flex flex-wrap gap-1.5">

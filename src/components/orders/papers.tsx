@@ -19,7 +19,7 @@ const Top = ({ party, facts, phone }: { party: Party | undefined; facts: Facts; 
   <div className="grid grid-cols-1 gap-6 py-5 text-sm sm:grid-cols-2">
     <PaperParty
       name={party?.name ?? '—'}
-      place={party?.place ?? ''}
+      place={party?.address ?? ''}
       vatNo={party?.vatNo}
       phone={phone ? party?.phone : undefined}
     />

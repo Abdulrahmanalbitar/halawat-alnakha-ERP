@@ -974,6 +974,15 @@ const PREFERRED: Record<number, string> = {
   38: 'الخرج',
   66: 'بريدة',
 };
+const STREETS = ['شارع الأمير سلطان', 'طريق الملك عبدالله', 'شارع التخصصي', 'شارع الستين', 'طريق الإمام سعود', 'شارع الأربعين'],
+  POSTAL: Record<string, number> = { الرياض: 12, بريدة: 52, عنيزة: 56, الخرج: 16 };
+/** A made-up national address, which a business needs for its tax invoices. */
+const addressOf = (i: number, city: string) => ({
+  street: STREETS[i % STREETS.length],
+  building: String(2140 + ((i * 317) % 7000)),
+  plot: String(6120 + ((i * 193) % 3000)),
+  postal: `${POSTAL[city]}${211 + ((i * 53) % 700)}`,
+});
 export function buildCustomers(rnd: () => number): Customer[] {
   const dnames = Object.keys(DIST).filter(d => !['بريدة', 'عنيزة', 'الخرج'].includes(d));
   return NAMES.map(([name, type], i) => {
@@ -989,13 +998,15 @@ export function buildCustomers(rnd: () => number): Customer[] {
             .padStart(13, '0')
             .slice(0, 13)}3`
         : undefined;
-    const vd = [i % 6, (i + 3) % 6].map(d => (d === 5 ? 6 : d)); // Sat..Thu, never Friday
+    const vd = [i % 6, (i + 3) % 6].map(d => (d === 5 ? 6 : d)), // Sat..Thu, never Friday
+      city = ['بريدة', 'عنيزة', 'الخرج'].includes(district) ? district : 'الرياض';
     return {
       id,
       name,
       type,
-      city: DIST[district] && ['بريدة', 'عنيزة', 'الخرج'].includes(district) ? district : 'الرياض',
+      city,
       district,
+      ...(vatNo ? addressOf(i, city) : {}),
       lat: lat + (rnd() - 0.5) * 0.018,
       lon: lon + (rnd() - 0.5) * 0.018,
       repId: big && repId !== 'R-07' && i % 2 === 0 ? 'R-06' : repId,

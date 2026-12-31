@@ -10,6 +10,7 @@ export function maybeMistyped(vatNo: string) {
   const total = [3, 5, 7, 13, 17, 19, 23, 29, 31].reduce((s, weight, i) => s + weight * Number(vatNo[i]), 0);
   return Number(vatNo[9]) !== ((11 - (total % 11)) % 11) % 10;
 }
+export const MISTYPED = 'راجع الرقم، فقد يكون فيه خطأ في الكتابة';
 /** Whether the law gives this customer a full tax invoice: one that the authority approves before he gets it. */
 export const kindFor = (c: { vatNo?: string; fullInvoice?: boolean }) =>
   c.vatNo || c.fullInvoice ? ('standard' as const) : ('simplified' as const);

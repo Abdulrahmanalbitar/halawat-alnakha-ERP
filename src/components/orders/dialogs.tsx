@@ -6,9 +6,11 @@ import { invoiceTotals } from '../../data/engine';
 import { itemsOf } from '../../data/orderOps';
 import { useAct, useDB } from '../../data/store';
 import { ProductCell, ReasonModal } from '../common';
+import { CardGaps } from '../einvoice';
 import { Button, Field, Input, KV, Modal, NumberInput, Segmented, cn } from '../ui';
 import { arCartons } from '../../lib/ar';
 import { TODAY, addDays, dayName } from '../../lib/dates';
+import { taxGaps } from '../../lib/einvoice/paper';
 import { money, money0, num } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 import { allocate, cartonsIn, nextDelivery } from '../../lib/salesOrders';
@@ -49,7 +51,7 @@ export function PostOrder({ o, onClose }: { o: SalesOrder; onClose: () => void }
       footer={
         <>
           <Button onClick={onClose}>رجوع</Button>
-          <Button variant="primary" disabled={pay === 'credit' && !fits} onClick={post}>
+          <Button variant="primary" disabled={(pay === 'credit' && !fits) || taxGaps(db, c).length > 0} onClick={post}>
             إصدار الفاتورة وتسليم البضاعة
           </Button>
         </>
@@ -86,6 +88,7 @@ export function PostOrder({ o, onClose }: { o: SalesOrder; onClose: () => void }
               ? 'دخل المبلغ صندوق الشركة'
               : 'دُفع على جهاز مدى'}
       </div>
+      <CardGaps c={c} className="mt-3" />
       {lends && !fits && (
         <div className="mt-3 flex items-start gap-2 rounded-xl bg-warn-bg px-3 py-2 text-xs leading-5 text-warn">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />

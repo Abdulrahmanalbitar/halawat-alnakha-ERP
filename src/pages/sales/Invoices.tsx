@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { Invoice } from '../../data/types';
-import { useAct, useDB, useMay } from '../../data/store';
+import { useDB, useMay } from '../../data/store';
 import { Badge, Button, Card, DataTable, Empty, PageHeader, Segmented, Stat, type Column } from '../../components/ui';
 import { CsvButton } from '../../components/common';
+import { FixButton } from '../../components/einvoice';
 import { PAY_STATE, customerMap, outstanding, payState, repMap } from '../../lib/selectors';
+import { arCount } from '../../lib/ar';
 import { TODAY, addDays, fmtDateShort } from '../../lib/dates';
+import { isNote, issuesTax, sendsPapers, unanswered, waitingDocs, type TaxDoc } from '../../lib/einvoice/paper';
 import { compact, money, num, pct } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 import { CHANNEL, PAYMENT, ZATCA, zatcaOf } from './shared';
@@ -15,12 +18,12 @@ import { InvoiceEditor } from './InvoiceEditor';
 export default function Invoices() {
   const db = useDB(),
     may = useMay(),
-    act = useAct(),
     nav = useNavigate(),
     cm = customerMap(db),
     rm = repMap(db),
     out = outstanding(db),
-    linked = db.mode === 'demo';
+    demo = db.mode === 'demo',
+    linked = sendsPapers(db);
   const [sp, setSp] = useSearchParams();
   const [z, setZ] = useState<'all' | 'issue' | 'standard' | 'simplified'>('all');
   const [p, setP] = useState<'all' | 'overdue' | 'open'>('all');
@@ -34,7 +37,12 @@ export default function Invoices() {
         .reverse(),
     [db, from],
   );
-  const issues = db.invoices.filter(i => i.zatca.status === 'rejected' || i.zatca.status === 'pending');
+  // A new invoice of the company is on its way for some seconds. It is only a matter to look at when no answer comes
+  const refused = (d: TaxDoc) => d.zatca.status === 'rejected',
+    waits = (d: TaxDoc) => d.zatca.status === 'pending' && (demo || unanswered(d.zatca)),
+    issues = db.invoices.filter(i => refused(i) || waits(i)),
+    fix: TaxDoc[] = [...db.invoices, ...db.creditNotes].filter(d => refused(d) || (demo && waits(d))),
+    late = demo ? 0 : waitingDocs(db).filter(waits).length;
   const rows = base.filter(
     i =>
       (z === 'all' || (z === 'issue' ? issues.includes(i) : i.kind === z)) &&
@@ -126,7 +134,9 @@ export default function Invoices() {
         sub={
           linked
             ? 'فواتير المرحلة الثانية: اعتماد فوري للضريبية وإبلاغ خلال 24 ساعة للمبسطة'
-            : 'نسخ داخلية إلى أن يُفعّل الربط مع زاتكا، والمبيعات والذمم والمخزون تُحسب منها'
+            : issuesTax(db)
+              ? 'فواتير ضريبية برمز QR. تُرسل إلى زاتكا بعد إكمال الربط من الإعدادات'
+              : 'نسخ داخلية إلى أن يُفعّل الربط مع زاتكا، والمبيعات والذمم والمخزون تُحسب منها'
         }
         actions={
           <>
@@ -166,29 +176,30 @@ export default function Invoices() {
           <Stat label="متأخر السداد" value={compact(owed(base.filter(i => payState(db, i) === 'overdue')))} unit="ر.س" />
         )}
       </Card>
-      {issues.length > 0 && (
+      {late > 0 && (
+        <div className="mb-4 rounded-2xl bg-gold-50 px-4 py-3 text-sm leading-6 text-gold-700">
+          {arCount(late, ['مستند واحد', 'مستندان', 'مستندات', 'مستنداً'])} بانتظار عودة الاتصال مع زاتكا. لا يلزمك شيء: كلها محفوظة
+          وتُرسل وحدها بترتيبها.
+        </div>
+      )}
+      {fix.length > 0 && (
         <div className="mb-4 space-y-2 rounded-2xl border border-bad/20 bg-bad-bg/60 p-3">
-          {issues.map(i => (
+          {fix.map(i => (
             <div key={i.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-white px-3 py-2 text-sm">
               <Badge tone={ZATCA[i.zatca.status].tone} dot>
                 {ZATCA[i.zatca.status].label}
               </Badge>
-              <button className="num font-semibold hover:underline" onClick={() => nav(`/sales/invoices/${i.id}`)}>
+              <button
+                className="num font-semibold hover:underline"
+                onClick={() => nav(isNote(i) ? `/sales/returns/${i.id}` : `/sales/invoices/${i.id}`)}
+              >
                 {i.id}
               </button>
               <span>{cm.get(i.customerId)?.name}</span>
               <span className="min-w-0 flex-1 text-xs text-ink-3 max-sm:basis-full">
                 {i.zatca.error ?? 'لم تُرسل بعد، ستُرسل تلقائياً أو أرسلها الآن'}
               </span>
-              <Button
-                op="zatcaResubmit"
-                size="sm"
-                variant="dark"
-                icon={<RefreshCw className="h-3.5 w-3.5" />}
-                onClick={() => act('zatcaResubmit', { id: i.id })}
-              >
-                {i.zatca.status === 'rejected' ? 'صحّح وأعد الإرسال' : 'أرسل الآن'}
-              </Button>
+              <FixButton d={i} size="sm" />
             </div>
           ))}
         </div>
