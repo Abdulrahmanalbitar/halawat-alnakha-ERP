@@ -261,7 +261,7 @@ function Next({ leg: { v, km } }: { leg: Leg }) {
             className="mt-2.5 w-full"
             busy={busy}
             icon={<MapPin className="h-5 w-5" />}
-            onClick={() => arrive(v)}
+            onClick={async () => (await arrive(v)) && nav(`/my/visits/${v.id}`)}
           >
             {busy ? 'لحظة...' : 'وصلت'}
           </Act>

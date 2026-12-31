@@ -77,6 +77,7 @@ export const QUICK: Record<VisitGoal, string[]> = {
   issue: ['تم حل المشكلة', 'سجلت مرتجعاً', 'أبلغت المستودع'],
 };
 export const MISSED = ['المحل مغلق', 'المسؤول غير موجود', 'طلب تأجيل الزيارة'];
+export const LOST = ['السعر أعلى من مورده الحالي', 'لا يحتاج أصنافاً جديدة حالياً', 'لم يرد على عدة محاولات', 'خارج نطاق التوزيع'];
 export const nextWorkday = (n: number) => {
   let d = addDays(TODAY, n);
   if (!isWorkday(d)) d = addDays(d, 1);

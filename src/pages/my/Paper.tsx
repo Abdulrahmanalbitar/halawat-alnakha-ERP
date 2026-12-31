@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Ban,
@@ -41,6 +41,7 @@ import {
   quoteState,
 } from '../../lib/salesOrders';
 import { custBalances, customerMap } from '../../lib/selectors';
+import { useFresh } from './fresh';
 
 /** An order or a quote of his: how far it is, and the one button that takes it further. */
 export default function Paper() {
@@ -56,8 +57,6 @@ export default function Paper() {
     </Page>
   );
 }
-/** Set by the form that has just written this paper down. */
-const useFresh = () => (useLocation().state as { fresh?: 'new' | 'edit' } | null)?.fresh;
 const FileButton = ({ to }: { to: string }) => {
   const nav = useNavigate();
   return (

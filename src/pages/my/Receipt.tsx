@@ -1,6 +1,5 @@
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Printer } from 'lucide-react';
-import type { DB, PayMethod, Voucher } from '../../data/types';
 import { useDB, useOpens } from '../../data/store';
 import { Badge, NotThere } from '../../components/ui';
 import { Chat, Fresh } from '../../components/my/doc';
@@ -9,24 +8,10 @@ import { VoucherPaper } from '../../components/print/VoucherPaper';
 import { fmtDate, fmtDateShort } from '../../lib/dates';
 import { printPage } from '../../lib/export';
 import { money } from '../../lib/format';
+import { PAID_BY, receiptMessage } from '../../lib/messages';
 import { custBalances, customerMap } from '../../lib/selectors';
 import { tafqit } from '../../lib/tafqit';
-
-const HOW: Record<PayMethod, string> = { cash: 'نقداً', mada: 'مدى', cheque: 'شيك', transfer: 'تحويل بنكي' };
-/** What the customer gets on his phone: the amount, what it settled and what is left. */
-function words(db: DB, v: Voucher) {
-  const c = customerMap(db).get(v.partyId),
-    left = Math.max(0, custBalances(db).get(v.partyId) ?? 0);
-  return [
-    `السلام عليكم${c?.contact ? ` ${c.contact}` : ''}،`,
-    `استلمنا منكم ${money(v.amount)} ر.س ${v.method === 'cash' ? 'نقداً' : `(${HOW[v.method]})`}.`,
-    `سند القبض ${v.id} بتاريخ ${fmtDate(v.date)}.`,
-    ...(v.allocations.length ? ['', 'سددت:', ...v.allocations.map(a => `• ${a.docId}: ${money(a.amount)} ر.س`)] : []),
-    '',
-    left > 0.5 ? `المتبقي عليكم ${money(left)} ر.س.` : 'لا يوجد عليكم أي مبلغ.',
-    `شكراً لكم، ${db.company.name}`,
-  ].join('\n');
-}
+import { useFresh } from './fresh';
 
 /** A receipt that he gave to a customer. */
 export default function Receipt() {
@@ -34,7 +19,7 @@ export default function Receipt() {
     { id } = useParams(),
     nav = useNavigate(),
     opens = useOpens(),
-    fresh = (useLocation().state as { fresh?: boolean } | null)?.fresh,
+    fresh = useFresh(),
     v = db.vouchers.find(x => x.id === id && x.kind === 'receipt' && x.partyType === 'customer');
   if (!v)
     return (
@@ -58,7 +43,7 @@ export default function Receipt() {
         footer={
           !dead && (
             <div className="no-print flex gap-2">
-              <Chat look="main" className="flex-1" phone={c?.phone} text={words(db, v)}>
+              <Chat look="main" className="flex-1" phone={c?.phone} text={receiptMessage(db, v)}>
                 أرسل الإيصال
               </Chat>
               <Act look="soft" icon={<Printer className="h-5 w-5" />} onClick={printPage}>
@@ -82,7 +67,7 @@ export default function Receipt() {
             <div className="mt-1 text-[36px] font-semibold tabular-nums leading-[46px] text-ok">{money(v.amount)}</div>
             <div className="text-sm leading-6 text-ink-2">{tafqit(v.amount)}</div>
             <div className="mt-3 border-t border-dashed border-line-2 pt-3 text-[13px] leading-6 text-ink-3">
-              {HOW[v.method]}
+              {PAID_BY[v.method]}
               {v.chequeNo && (
                 <>
                   {' '}

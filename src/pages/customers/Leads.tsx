@@ -25,7 +25,7 @@ import {
   cn,
 } from '../../components/ui';
 import { CsvButton } from '../../components/common';
-import { ContactModal, placeText, type ContactInput } from '../../components/visits';
+import { ContactModal, LOST, placeText, type ContactInput } from '../../components/visits';
 import { ContactLog } from '../../components/visits/ContactLog';
 import { LeadQuotes } from '../../components/orders/History';
 import { OrderEditor } from '../../components/orders/OrderEditor';
@@ -43,7 +43,6 @@ interface Dialog {
   kind: 'edit' | 'open' | 'lost' | 'quote';
   lead: Lead;
 }
-const LOST = ['السعر أعلى من مورده الحالي', 'لا يحتاج أصنافاً جديدة حالياً', 'لم يرد على عدة محاولات', 'خارج نطاق التوزيع'];
 const newLead = (db: DB): Lead => ({
   id: '',
   date: TODAY,

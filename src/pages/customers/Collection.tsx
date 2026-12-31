@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, Copy, MessageCircle, Phone, PhoneCall, Wallet } from 'lucide-react';
-import type { DB } from '../../data/types';
 import { useDB, useStore } from '../../data/store';
 import {
   Badge,
@@ -23,29 +22,13 @@ import { CsvButton } from '../../components/common';
 import { ContactModal, type ContactInput } from '../../components/visits';
 import { dueRows, followUps, type DueRow } from '../../lib/plan';
 import { CUSTOMER_STATUS, whatsapp } from '../../lib/customers';
+import { dueMessage } from '../../lib/messages';
 import { collectionsBetween, outstanding, repMap } from '../../lib/selectors';
-import { TODAY, addDays, dayName, daysFromToday, diffDays, fmtDate, fmtDateShort, monthKey, relDays } from '../../lib/dates';
+import { TODAY, addDays, daysFromToday, diffDays, fmtDateShort, monthKey, relDays } from '../../lib/dates';
 import { arCount, arCustomers, arDays, arInvoices } from '../../lib/ar';
 import { compact, money, money0, num } from '../../lib/format';
 import { sumBy } from '../../lib/num';
 import { copyText } from '../../lib/platform';
-
-/** The text sent to a customer: a friendly reminder before the due date, a firmer one after it. */
-function messageFor(db: DB, x: DueRow, late: boolean) {
-  const lines = x.invoices
-    .map(i => `- ${i.id} بمبلغ ${money(i.left)} ر.س، ${late ? 'استحقت' : 'تستحق'} ${dayName(i.dueDate)} ${fmtDate(i.dueDate)}`)
-    .join('\n');
-  return [
-    `السلام عليكم ${x.c.accountant || x.c.contact || ''}`.trim() + '،',
-    late ? 'نود تذكيركم بفواتير تجاوزت موعد السداد:' : 'تذكير ودي بفواتير يقترب موعد سدادها:',
-    lines,
-    x.invoices.length > 1 ? `الإجمالي: ${money(x.total)} ر.س` : '',
-    late ? 'نرجو تزويدنا بموعد السداد، وإن تم التحويل فنرجو إرسال الإشعار. شكراً لتعاونكم.' : 'شكراً لتعاونكم معنا.',
-    db.company.name,
-  ]
-    .filter(Boolean)
-    .join('\n');
-}
 
 export default function Collection() {
   const db = useDB(),
@@ -245,7 +228,7 @@ export default function Collection() {
 function MessageModal({ x, late, onClose, onLog }: { x: DueRow; late: boolean; onClose: () => void; onLog: () => void }) {
   const db = useDB(),
     toast = useStore(s => s.toast),
-    [text, setText] = useState(() => messageFor(db, x, late)),
+    [text, setText] = useState(() => dueMessage(db, x, late)),
     [copied, setCopied] = useState(false),
     link = whatsapp(x.c.accountantPhone || x.c.phone, text);
   return (

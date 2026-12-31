@@ -107,7 +107,7 @@ function Form({ c, first }: { c: Customer; first?: string }) {
         memo: !docs.length ? 'دفعة مقدمة' : docs.length === 1 ? `سداد الفاتورة ${docs[0]}` : `سداد ${docs.length} فواتير`,
       });
     if (!r.ok) return setBusy(false);
-    nav(`/my/receipts/${r.ref}`, { replace: true, state: { fresh: true } });
+    nav(`/my/receipts/${r.ref}`, { replace: true, state: { fresh: 'new' } });
   };
   const quick = [
     lateSum > 0 && lateSum < due && { label: 'المتأخر', n: lateSum },

@@ -145,7 +145,7 @@ function Before({ v }: { v: V }) {
             icon={<MapPin className="h-5 w-5" />}
             onClick={async () => {
               if (later && !(await act('visitMove', { id: v.id, date: TODAY, plannedTime: timeNow() })).ok) return;
-              await arrive(v, true);
+              await arrive(v);
             }}
           >
             {busy ? 'لحظة...' : later ? 'أنا عنده الآن' : 'وصلت'}
