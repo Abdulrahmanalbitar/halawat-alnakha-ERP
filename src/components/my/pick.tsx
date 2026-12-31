@@ -89,7 +89,7 @@ export function PickDay({
   value,
   onChange,
   from = 0,
-  days = 5,
+  days = 6,
 }: {
   value: string;
   onChange: (d: string) => void;
@@ -110,7 +110,7 @@ export function PickDay({
   return (
     <ChipRow>
       {offer.map(d => (
-        <Chip key={d} on={d === value} onClick={() => onChange(d)}>
+        <Chip key={d} on={d === value} show={d === value} onClick={() => onChange(d)}>
           {name(d)}
         </Chip>
       ))}

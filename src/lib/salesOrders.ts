@@ -225,11 +225,17 @@ export function canPromise(db: DB, p: Product, x: { terms?: Terms; day?: string;
   const { left } = allocate(db, x.except),
     day = later(TODAY, x.day ?? TODAY),
     shelf = left.here.get(p.id) ?? [],
-    here = sumBy(
-      shelf.filter(y => lasts(p, x.terms, y.b.expiryDate, day)),
-      y => y.left,
-    );
-  return { here, old: sumBy(shelf, y => y.left) - here, road: sumBy(left.road.get(p.id) ?? [], y => y.left) };
+    good = shelf.filter(y => lasts(p, x.terms, y.b.expiryDate, day)),
+    here = sumBy(good, y => y.left),
+    road = (left.road.get(p.id) ?? []).filter(y => y.left > 0);
+  return {
+    here,
+    old: sumBy(shelf, y => y.left) - here,
+    road: sumBy(road, y => y.left),
+    /** The date on the cartons that would go out first, and the day the next truck with this item is due. */
+    expiry: good.find(y => y.left > 0)?.b.expiryDate,
+    eta: road[0]?.ship.eta,
+  };
 }
 /** Cartons that customers wait for and that nobody has taken off the shelves yet. */
 export const promised = (db: DB) =>

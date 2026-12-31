@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Check,
@@ -84,6 +84,7 @@ export function Page({
   sub,
   parent,
   action,
+  top,
   children,
   footer,
 }: {
@@ -92,25 +93,30 @@ export function Page({
   /** The page above it. */
   parent: string;
   action?: ReactNode;
+  /** Stays in view under the title: the search or the tabs of a long list. */
+  top?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
 }) {
   const back = useBack();
   return (
     <div className="flex flex-col">
-      <header className="no-print sticky top-0 z-20 flex min-h-14 items-center gap-1 bg-canvas/95 pb-1 pe-3 ps-1.5 pt-[calc(env(safe-area-inset-top)+4px)] backdrop-blur">
-        <button
-          aria-label="رجوع"
-          onClick={() => back(parent)}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-plum-800 active:bg-plum-50"
-        >
-          <ChevronRight className="h-6 w-6" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[17px] font-semibold leading-6">{title}</h1>
-          {sub && <div className="truncate text-[12.5px] leading-4 text-ink-3">{sub}</div>}
+      <header className="no-print sticky top-0 z-20 bg-canvas/95 pt-[calc(env(safe-area-inset-top)+4px)] backdrop-blur">
+        <div className="flex min-h-[52px] items-center gap-1 pb-1 pe-3 ps-1.5">
+          <button
+            aria-label="رجوع"
+            onClick={() => back(parent)}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-plum-800 active:bg-plum-50"
+          >
+            <ChevronRight className="h-6 w-6" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[17px] font-semibold leading-6">{title}</h1>
+            {sub && <div className="truncate text-[12.5px] leading-4 text-ink-3">{sub}</div>}
+          </div>
+          {action}
         </div>
-        {action}
+        {top && <div className="space-y-2.5 px-4 pb-2.5">{top}</div>}
       </header>
       <div className="flex-1 animate-fadeUp px-4 pb-6 pt-2">{children}</div>
       {footer && (
@@ -159,9 +165,10 @@ export function Act({
     </button>
   );
 }
-/** Pressed or not, in a row of choices. */
+/** Pressed or not, in a row of choices. `show`: the row starts where this one stands. */
 export function Chip({
   on,
+  show,
   onClick,
   children,
   count,
@@ -169,6 +176,7 @@ export function Chip({
   className,
 }: {
   on?: boolean;
+  show?: boolean;
   onClick: () => void;
   children: ReactNode;
   count?: number;
@@ -176,8 +184,13 @@ export function Chip({
   dark?: boolean;
   className?: string;
 }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (show) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <button
+      ref={ref}
       type="button"
       aria-pressed={!!on}
       onClick={onClick}

@@ -80,7 +80,8 @@ function useBackCloses(onClose: () => void) {
       if (mine())
         closing = setTimeout(() => {
           closing = undefined;
-          window.history.back();
+          // A page that was opened from the sheet meanwhile stands in its place
+          if (mine()) window.history.back();
         });
     };
   }, []);

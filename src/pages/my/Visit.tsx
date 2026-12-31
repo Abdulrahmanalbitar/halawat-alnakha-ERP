@@ -106,7 +106,7 @@ function LastTime({ v }: { v: V }) {
       <div className="text-[15px] leading-6">{x.result || VISIT_GOAL[x.goal]}</div>
       {x.action && (
         <div className="mt-2 rounded-2xl bg-gold-50 px-3.5 py-2.5 text-sm leading-6 text-gold-700">
-          وعدته: {x.action}
+          المطلوب بعدها: {x.action}
           {x.nextDate && ` (${fmtDateShort(x.nextDate)})`}
         </div>
       )}
@@ -454,9 +454,9 @@ function After({ v }: { v: V }) {
         )}
       </Block>
       <Made v={v} />
-      <div className="mt-3">
+      <Block className="mt-3">
         <Reach v={v} />
-      </div>
+      </Block>
       {more && <Finish v={v} onClose={() => setMore(false)} />}
     </Page>
   );
@@ -534,7 +534,7 @@ function Finish({ v, onClose }: { v: V; onClose: () => void }) {
         placeholder="اكتب ما حدث إذا لم تجده فوق"
         value={result}
         onChange={e => setResult(e.target.value)}
-        className="mt-3 w-full rounded-2xl border border-line-2 px-4 py-3 leading-7 outline-none placeholder:text-ink-4 focus:border-plum-400"
+        className="mt-3 w-full resize-none rounded-2xl border border-line-2 px-4 py-3 leading-7 outline-none placeholder:text-ink-4 focus:border-plum-400"
       />
       {p.branch && (
         <>
@@ -580,7 +580,7 @@ function Finish({ v, onClose }: { v: V; onClose: () => void }) {
         ))}
       </ChipWrap>
       {action && (
-        <div className="mt-3 rounded-2xl bg-canvas p-3">
+        <div className="mt-3 rounded-2xl bg-canvas p-4">
           <input
             aria-label="الخطوة القادمة"
             value={action}
