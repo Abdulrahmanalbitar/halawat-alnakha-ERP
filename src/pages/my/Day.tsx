@@ -16,6 +16,7 @@ import { useAct, useDB, useMay } from '../../data/store';
 import { Avatar, Badge, cn } from '../../components/ui';
 import { KIND_ICON, partyInfo } from '../../components/visits';
 import { useRep } from '../../components/my/Frame';
+import { InstallOnce } from '../../components/my/Install';
 import { Act, Block, Fact, Group, Head, MoreButton, Reach, Ring, Row, RowIcon } from '../../components/my/parts';
 import { useArrive } from '../../components/my/useArrive';
 import { Missed } from './Missed';
@@ -101,6 +102,7 @@ export default function Day() {
             ))}
           </Block>
         )}
+        <InstallOnce />
         {today && ready.length > 0 && (
           <>
             <Group>جاهز للتسليم</Group>

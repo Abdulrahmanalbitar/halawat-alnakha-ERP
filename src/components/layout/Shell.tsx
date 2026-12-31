@@ -12,6 +12,7 @@ import {
   PanelRightOpen,
   KeyRound,
   LogOut,
+  MonitorDown,
   X,
 } from 'lucide-react';
 import { NAV, ALL_PAGES, entryOf, navFor } from './nav';
@@ -22,6 +23,7 @@ import { SERVER, useSession } from '../../data/remote';
 import { backupDue, useMay, useStore, useDB } from '../../data/store';
 import { mayOpen, roleOf } from '../../lib/access';
 import { TODAY, fmtDate, fmtHijri, dayName } from '../../lib/dates';
+import { install, useWay } from '../../lib/install';
 import { read, write } from '../../lib/local';
 import { partyOf, waiting } from '../../lib/salesOrders';
 import { customerMap, expiryRows } from '../../lib/selectors';
@@ -50,7 +52,8 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
     if (activeGroup) setOpen(o => ({ ...o, [activeGroup]: true }));
   }, [activeGroup]);
   const db = useDB(),
-    role = roleOf(db);
+    role = roleOf(db),
+    installs = useWay() === 'offer';
   const pending = db.suggestions.filter(s => s.status === 'pending').length,
     waits: Record<string, Waits | undefined> = {
       '/inventory/expiry': { n: expiryRows(db).filter(r => r.days <= 30).length, look: 'bg-bad text-white' },
@@ -167,6 +170,16 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
               <div className="truncate text-sm font-semibold">{db.me.name}</div>
               <div className="text-2xs text-ink-3">{db.me.title}</div>
             </div>
+            {installs && (
+              <button
+                onClick={install}
+                aria-label="ثبّت النظام على هذا الجهاز"
+                title="ثبّت النظام على هذا الجهاز مثل أي برنامج"
+                className="rounded-lg p-2 text-ink-3 hover:bg-canvas hover:text-ink"
+              >
+                <MonitorDown className="h-4 w-4" />
+              </button>
+            )}
             {SERVER && (
               <>
                 <NavLink

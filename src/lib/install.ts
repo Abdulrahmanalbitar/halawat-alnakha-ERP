@@ -28,7 +28,7 @@ if (inBrowser) {
 export type Way = 'offer' | 'share' | 'menu';
 /** How this phone puts the app on its home screen: by a button of ours, by the share button of an iPhone, or by the browser's menu. */
 const way = (): Way | undefined => {
-  if (!inBrowser || installed || window.self !== window.top || location.protocol !== 'https:') return;
+  if (!inBrowser || installed || window.self !== window.top || !window.isSecureContext) return;
   if (offer) return 'offer';
   const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   return apple ? 'share' : /Android/.test(navigator.userAgent) ? 'menu' : undefined;

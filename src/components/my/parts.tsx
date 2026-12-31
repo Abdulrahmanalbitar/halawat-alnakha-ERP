@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { DB, Visit } from '../../data/types';
 import { useDB, useMay } from '../../data/store';
+import { MARK, WAVE } from '../brand/mark';
 import { Badge, cn, type Tone } from '../ui';
 import { partyInfo, placeText } from '../visits';
 import { customerMap } from '../../lib/selectors';
@@ -25,15 +26,13 @@ import { useBack, useFrame } from './Frame';
 // ---------- pages ----------
 /** The mark of the company, large and faint behind the head of a page. */
 const Mark = () => (
-  <svg viewBox="0 0 64 64" aria-hidden className="pointer-events-none absolute -end-8 -top-10 h-52 w-52 opacity-[.07]">
-    <path
-      d="M32 7c1.8 0 3.4 1 4.3 2.6l19.2 33.3c1.9 3.3-.5 7.6-4.3 7.6H12.8c-3.8 0-6.2-4.3-4.3-7.6L27.7 9.6C28.6 8 30.2 7 32 7z"
-      fill="none"
-      stroke="#fff"
-      strokeWidth="3.6"
-      strokeLinejoin="round"
-    />
-    <path d="M32 19c5 6.9 7.9 11.3 7.9 15.2a7.9 7.9 0 0 1-15.8 0c0-3.9 2.9-8.3 7.9-15.2z" fill="#fff" />
+  <svg
+    viewBox="52 48 974 884"
+    aria-hidden
+    className="pointer-events-none absolute -end-8 -top-6 h-48 w-52 fill-white opacity-[.07]"
+  >
+    <path d={MARK} />
+    <path d={WAVE} />
   </svg>
 );
 /** The head of one of the four main pages. `stays`: it is always in view, because it holds the search or the tabs of a list. */

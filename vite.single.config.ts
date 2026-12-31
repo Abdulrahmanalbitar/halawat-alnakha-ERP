@@ -34,6 +34,9 @@ function singleFile(): Plugin {
         }
         const icon = readFileSync(new URL('./public/favicon.svg', import.meta.url)).toString('base64');
         inline(/href="\.\/favicon\.svg"/, `href="data:image/svg+xml;base64,${icon}"`);
+        // A file on a disk is not put on a home screen
+        inline(/ *<link rel="apple-touch-icon"[^>]*>\n/, '');
+        inline(/ *<link rel="manifest"[^>]*>\n/, '');
         this.emitFile({ type: 'asset', fileName: FILE, source: html });
       },
     },

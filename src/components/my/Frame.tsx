@@ -287,6 +287,15 @@ export function MyShell({ large, children }: { large: boolean; children: ReactNo
       setSheet(undefined);
       nav(to, { replace: true });
     };
+  // The strip of the phone above the page takes the colour of the page's head
+  const dark = TABS.some(t => t.to === pathname);
+  useEffect(() => {
+    const strip = document.querySelector('meta[name="theme-color"]'),
+      was = strip?.getAttribute('content');
+    if (large || !strip || !was) return;
+    strip.setAttribute('content', dark ? '#4A1A43' : '#F5F4F7');
+    return () => strip.setAttribute('content', was);
+  }, [large, dark]);
   const phone = (
     <div
       ref={setHost}
@@ -348,7 +357,7 @@ export function MyShell({ large, children }: { large: boolean; children: ReactNo
             }
             onClose={() => setSheet(undefined)}
           >
-            <Install />
+            <Install className="mb-2" />
             <div className="divide-y divide-line">
               {MORE.filter(x => opens(x.to)).map(x => (
                 <MenuRow key={x.to} {...x} onClick={() => go(x.to)} />
