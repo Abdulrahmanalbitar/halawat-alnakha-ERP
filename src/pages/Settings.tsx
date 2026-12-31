@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, KeyRound, Plug, UserPlus } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, Eye, KeyRound, Plug, UserPlus } from 'lucide-react';
 import type { User } from '../data/types';
 import { MODULE_LABEL, PERM_LABEL } from '../data/labels';
 import { SERVER } from '../data/remote';
-import { useAct, useDB, useMay } from '../data/store';
+import { useAct, useDB, useMay, useStore } from '../data/store';
 import {
   Avatar,
   Badge,
@@ -25,6 +25,7 @@ import {
 import { CsvButton } from '../components/common';
 import { TODAY } from '../lib/dates';
 import { num } from '../lib/format';
+import { ALWAYS, OWN_ONLY } from '../lib/own';
 import { CompanyCard } from './settings/CompanyCard';
 import { DataCard } from './settings/DataCard';
 import { Guarding } from './settings/Guarding';
@@ -68,6 +69,8 @@ export default function Settings() {
     [nu, setNu] = useState({ name: '', email: '', role: 'accountant' });
   const R = db.roles.find(r => r.id === role)!,
     own = db.mode === 'company',
+    sitAs = useStore(s => s.sitAs),
+    nav = useNavigate(),
     rn = (id: string) => db.roles.find(r => r.id === id)?.name ?? id;
   return (
     <div>
@@ -166,15 +169,32 @@ export default function Settings() {
             ))}
           </Card>
           <Card pad={false} className="overflow-hidden">
-            <div className="border-b border-line px-5 py-4">
-              <div className="font-semibold">{R.name}</div>
-              <div className="text-xs text-ink-3">
-                {role === 'admin'
-                  ? 'صلاحيات مدير النظام ثابتة'
-                  : boss
-                    ? 'اضغط على المربع لتغيير الصلاحية، ويُسجّل التغيير في التدقيق'
-                    : 'يغيّرها مدير النظام'}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold">{R.name}</div>
+                <div className="text-xs leading-5 text-ink-3">
+                  {role === 'admin'
+                    ? 'صلاحيات مدير النظام ثابتة'
+                    : role === OWN_ONLY
+                      ? 'يرى عملاءه هو فقط، ويسجل زياراتهم وتحصيلهم من تطبيقه. الصلاحيات هنا تضيف على ذلك، والمربعات الثابتة من أصل عمله'
+                      : boss
+                        ? 'اضغط على المربع لتغيير الصلاحية، ويُسجّل التغيير في التدقيق'
+                        : 'يغيّرها مدير النظام'}
+                </div>
               </div>
+              {!SERVER && role !== 'admin' && (
+                <Button
+                  size="sm"
+                  icon={<Eye className="h-3.5 w-3.5" />}
+                  disabled={role === OWN_ONLY && !db.reps.length}
+                  onClick={() => {
+                    sitAs({ role, rep: role === OWN_ONLY ? db.reps[0].id : undefined });
+                    nav('/');
+                  }}
+                >
+                  شاهد النظام بهذا الدور
+                </Button>
+              )}
             </div>
             <table className="w-full text-sm">
               <thead>
@@ -192,11 +212,12 @@ export default function Settings() {
                   <tr key={k} className="border-t border-line">
                     <td className="px-5 py-2.5">{l}</td>
                     {(Object.keys(PERM_LABEL) as (keyof typeof PERM_LABEL)[]).map(p => {
-                      const on = R.perms[k]?.includes(p);
+                      const fixed = role === 'admin' || (role === OWN_ONLY && !!ALWAYS[k]?.includes(p)),
+                        on = fixed || R.perms[k]?.includes(p);
                       return (
                         <td key={p} className="text-center">
                           <button
-                            disabled={role === 'admin' || !boss}
+                            disabled={fixed || !boss}
                             role="checkbox"
                             aria-checked={!!on}
                             aria-label={`${l} ${PERM_LABEL[p]}`}
@@ -204,6 +225,7 @@ export default function Settings() {
                             className={cn(
                               'inline-flex h-6 w-6 items-center justify-center rounded-lg border',
                               on ? 'border-plum-800 bg-plum-800 text-white' : 'border-line-2 bg-white hover:border-plum-400',
+                              fixed && role === OWN_ONLY && 'opacity-50',
                             )}
                           >
                             {on && <CheckCircle2 className="h-3.5 w-3.5" />}

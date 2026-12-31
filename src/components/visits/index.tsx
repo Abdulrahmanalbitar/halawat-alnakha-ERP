@@ -66,7 +66,8 @@ export function partyInfo(db: DB, v: { customerId: string; leadId?: string; bran
   };
 }
 
-const QUICK: Record<VisitGoal, string[]> = {
+/** What usually comes out of a visit, for a quick press. */
+export const QUICK: Record<VisitGoal, string[]> = {
   order: ['أخذت طلبية', 'لديه مخزون كافٍ', 'طلب عرض سعر'],
   collect: ['حوّل المبلغ', 'وعد بالتحويل', 'طلب مهلة'],
   display: ['رتبت الرف', 'ركبت ستاند العرض', 'صورت الرف'],
@@ -75,8 +76,8 @@ const QUICK: Record<VisitGoal, string[]> = {
   open: ['استلمت أوراق الحساب', 'يراجع الإدارة', 'اتفقنا على أول طلبية'],
   issue: ['تم حل المشكلة', 'سجلت مرتجعاً', 'أبلغت المستودع'],
 };
-const MISSED = ['المحل مغلق', 'المسؤول غير موجود', 'طلب تأجيل الزيارة'];
-const nextWorkday = (n: number) => {
+export const MISSED = ['المحل مغلق', 'المسؤول غير موجود', 'طلب تأجيل الزيارة'];
+export const nextWorkday = (n: number) => {
   let d = addDays(TODAY, n);
   if (!isWorkday(d)) d = addDays(d, 1);
   return d;

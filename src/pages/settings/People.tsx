@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { KeyRound, Lock, LockOpen, LogOut, MonitorSmartphone, Pencil, Smartphone, UserPlus } from 'lucide-react';
 import { useSession } from '../../data/remote';
-import { useDB } from '../../data/store';
-import { Avatar, Badge, Button, DataTable, Field, initials, Input, KV, Modal, Select } from '../../components/ui';
+import { useAct, useDB } from '../../data/store';
+import { Avatar, Badge, Button, cn, DataTable, Field, initials, Input, KV, Modal, Select } from '../../components/ui';
 import { SendText } from '../../components/common';
 import { arCount } from '../../lib/ar';
 import { fmtDateShort } from '../../lib/dates';
+import { OWN_ONLY } from '../../lib/own';
+import { blankRep, monogram } from '../../lib/reps';
 import { tell, useAsk } from './useAsk';
 
 interface Person {
@@ -14,6 +17,8 @@ interface Person {
   login: string;
   role: string;
   active: boolean;
+  /** For a rep: his card in the books. */
+  rep?: string;
   /** The second step is on. */
   code: boolean;
   /** He still has the first password, the one the manager gave him. */
@@ -28,9 +33,10 @@ interface Handed {
   login: string;
   password: string;
   address?: string;
+  role?: string;
 }
-/** Sees every customer in these screens, and he should see his own: his work moves to an app of its own. */
-const LATER = 'rep';
+/** In the list of reps: one who has no card in the system yet. */
+const NEW = 'new';
 
 /** Who may enter the company's system, and as what. */
 export function People() {
@@ -39,8 +45,12 @@ export function People() {
     [edit, setEdit] = useState<Person | 'new'>(),
     [open, setOpen] = useState<string>(),
     [handed, setHanded] = useState<Handed>(),
+    [asked, setAsked] = useSearchParams(),
     rn = (id: string) => db.roles.find(r => r.id === id)?.name ?? id,
-    p = data?.find(x => x.id === open);
+    card = (id?: string) => db.reps.find(r => r.id === id),
+    p = data?.find(x => x.id === open),
+    // From the page of the reps' app: an account for this rep
+    wanted = card(asked.get('rep') ?? undefined);
   // The first steps on the dashboard count them too
   useEffect(() => {
     if (data) useSession.setState({ people: data.filter(x => x.active).length });
@@ -80,7 +90,20 @@ export function People() {
               </div>
             ),
           },
-          { key: 'r', header: 'الدور', cell: u => <Badge tone="plum">{rn(u.role)}</Badge> },
+          {
+            key: 'r',
+            header: 'الدور',
+            cell: u => (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <Badge tone="plum">{rn(u.role)}</Badge>
+                {u.role === OWN_ONLY && card(u.rep)?.name !== u.name && (
+                  <span className={cn('text-2xs', card(u.rep) ? 'text-ink-3' : 'text-bad')}>
+                    {card(u.rep)?.name ?? 'غير مربوط ببطاقة مندوب'}
+                  </span>
+                )}
+              </span>
+            ),
+          },
           {
             key: 'm',
             header: 'التحقق بخطوتين',
@@ -117,6 +140,7 @@ export function People() {
         >
           <div className="divide-y divide-line">
             <KV k="اسم الدخول" v={<span className="num">{p.login}</span>} />
+            {p.role === OWN_ONLY && <KV k="بطاقة المندوب" v={card(p.rep)?.name ?? 'غير مربوط'} />}
             <KV k="الحالة" v={<State u={p} />} />
             <KV k="آخر دخول" v={seen(p)} />
             <KV k="داخل الآن على" v={p.devices ? arCount(p.devices, ['جهاز واحد', 'جهازين', 'أجهزة', 'جهازاً']) : 'لا يوجد'} />
@@ -137,7 +161,7 @@ export function People() {
               sure="تبطل كلمته الحالية ويخرج الآن. متأكد؟"
               onClick={async () => {
                 const r = await tell<Handed>('people/password', { id: p.id });
-                if (await done(r)) setHanded({ ...r!, name: p.name, login: p.login });
+                if (await done(r)) setHanded({ ...r!, name: p.name, login: p.login, role: p.role });
               }}
             />
             {p.code && (
@@ -173,13 +197,19 @@ export function People() {
           </div>
         </Modal>
       )}
-      {edit && (
+      {(edit || wanted) && data && (
         <PersonForm
           person={edit === 'new' ? undefined : edit}
-          onClose={() => setEdit(undefined)}
+          people={data}
+          wanted={wanted?.id}
+          onClose={() => {
+            setEdit(undefined);
+            setAsked({ tab: 'users' }, { replace: true });
+          }}
           onDone={async h => {
             await again();
             setEdit(undefined);
+            setAsked({ tab: 'users' }, { replace: true });
             if (h) setHanded(h);
           }}
         />
@@ -194,6 +224,8 @@ export function People() {
             `اسم الدخول: ${handed.login}`,
             `كلمة السر المؤقتة: ${handed.password}`,
             'عند أول دخول يطلب منك النظام كلمة سر جديدة لا يعرفها غيرك.',
+            handed.role === OWN_ONLY &&
+              'افتح الرابط من جوالك، ثم من قائمة المتصفح اختر «إضافة إلى الشاشة الرئيسية»، فيصير تطبيقاً على جوالك.',
           ]
             .filter(Boolean)
             .join('\n')}
@@ -274,26 +306,51 @@ function Act({
 
 function PersonForm({
   person,
+  people,
+  wanted,
   onClose,
   onDone,
 }: {
   person?: Person;
+  people: Person[];
+  /** A rep who gets an account now. */
+  wanted?: string;
   onClose: () => void;
   onDone: (h?: Handed) => Promise<void>;
 }) {
   const db = useDB(),
+    act = useAct(),
     mine = useSession(s => s.me?.id) === person?.id,
-    [x, setX] = useState({ name: person?.name ?? '', login: person?.login ?? '', role: person?.role ?? '' }),
+    // Behind each card stands one person
+    taken = new Set(people.filter(p => p.active && p.id !== person?.id).map(p => p.rep)),
+    free = db.reps.filter(r => !taken.has(r.id)),
+    [x, setX] = useState({
+      name: person?.name ?? db.reps.find(r => r.id === wanted)?.name ?? '',
+      login: person?.login ?? '',
+      role: person?.role ?? (wanted ? OWN_ONLY : ''),
+      rep: person?.rep ?? free.find(r => r.id === wanted)?.id ?? '',
+    }),
     [busy, setBusy] = useState(false),
-    role = db.roles.find(r => r.id === x.role);
+    role = db.roles.find(r => r.id === x.role),
+    sells = x.role === OWN_ONLY,
+    ready = !!x.name.trim() && !!x.login.trim() && !!x.role && (!sells || !!x.rep);
   const save = async () => {
     setBusy(true);
+    const name = x.name.trim();
+    let rep = sells ? x.rep : undefined;
+    if (rep === NEW) {
+      const r = await act('repSave', { rep: { ...blankRep(db.reps.length), name, avatar: monogram(name) } });
+      rep = r.ok ? r.ref : undefined;
+      // His card is there by now: if the account is refused, the next try does not make a second one
+      if (rep) setX({ ...x, rep });
+    }
+    if (sells && !rep) return setBusy(false);
     if (person) {
-      if (await tell('people/change', { id: person.id, name: x.name, ...(!mine && { role: x.role }) }, 'حُفظ التعديل'))
+      if (await tell('people/change', { id: person.id, name, ...(!mine && { role: x.role, rep }) }, 'حُفظ التعديل'))
         await onDone();
     } else {
-      const r = await tell<Handed>('people', x);
-      if (r) await onDone({ ...r, name: x.name.trim(), login: x.login.trim().toLowerCase() });
+      const r = await tell<Handed>('people', { ...x, name, rep });
+      if (r) await onDone({ ...r, name, login: x.login.trim().toLowerCase(), role: x.role });
     }
     setBusy(false);
   };
@@ -307,7 +364,7 @@ function PersonForm({
       footer={
         <>
           <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" disabled={busy || !x.name.trim() || !x.login.trim() || !x.role} onClick={save}>
+          <Button variant="primary" disabled={busy || !ready} onClick={save}>
             {person ? 'حفظ' : 'إضافة'}
           </Button>
         </>
@@ -335,13 +392,41 @@ function PersonForm({
               اختر
             </option>
             {db.roles.map(r => (
-              <option key={r.id} value={r.id} disabled={r.id === LATER}>
+              <option key={r.id} value={r.id}>
                 {r.name}
-                {r.id === LATER && ' (يُفتح مع تطبيق المناديب)'}
               </option>
             ))}
           </Select>
         </Field>
+        {sells && (
+          <Field
+            label="أي مندوب هو؟"
+            hint={
+              x.rep === NEW
+                ? 'تُفتح له بطاقة مندوب بهذا الاسم. هدفه ومنطقته تكتبهما من خطة المبيعات'
+                : 'يرى في تطبيقه عملاء هذا المندوب فقط، وما يحصّله من نقد يُسجل عهدة عليه'
+            }
+          >
+            <Select
+              value={x.rep}
+              disabled={mine}
+              onChange={e => {
+                const rep = e.target.value;
+                setX({ ...x, rep, name: x.name || (db.reps.find(r => r.id === rep)?.name ?? '') });
+              }}
+            >
+              <option value="" disabled>
+                اختر
+              </option>
+              {free.map(r => (
+                <option key={r.id} value={r.id}>
+                  {[r.name, r.territory].filter(Boolean).join(' · ')}
+                </option>
+              ))}
+              <option value={NEW}>مندوب جديد، ليست له بطاقة بعد</option>
+            </Select>
+          </Field>
+        )}
       </div>
     </Modal>
   );

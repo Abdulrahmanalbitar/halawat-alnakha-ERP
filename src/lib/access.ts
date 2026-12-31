@@ -38,6 +38,7 @@ export function moduleOf(path: string) {
 /** Pages that ask for more than a look at their part of the system: forms, and pages that say nothing without their figures. */
 const PAGES: [page: RegExp, op: string][] = [
   [/^\/distribution(\/plan)?$/, 'money'],
+  [/^\/distribution\/app$/, 'distribution.create'],
   [/^\/inventory\/receive$/, 'stockOpening'],
   [/^\/finance\/vouchers\/new$/, 'voucher'],
   [/^\/shipments\/(new|[^/]+\/edit)$/, 'shipmentSave'],

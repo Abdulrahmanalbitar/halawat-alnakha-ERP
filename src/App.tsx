@@ -16,6 +16,9 @@ const Loading = () => (
 );
 const routes: [string, ReactNode][] = [
   ['/', P(() => import('./pages/Dashboard'))],
+  ['/my', P(() => import('./pages/my/Day'))],
+  ['/my/visits/new', P(() => import('./pages/my/VisitNow'))],
+  ['/my/visits/:id', P(() => import('./pages/my/Visit'))],
   ['/shipments', P(() => import('./pages/shipments/LiveTracking'))],
   ['/shipments/list', P(() => import('./pages/shipments/ShipmentsList'))],
   ['/shipments/new', P(() => import('./pages/shipments/ShipmentEditor'))],

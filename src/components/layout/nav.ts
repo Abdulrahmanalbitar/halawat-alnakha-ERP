@@ -12,11 +12,13 @@ import {
   BarChart3,
   Sparkles,
   Settings,
+  Smartphone,
   FileSpreadsheet,
   type LucideIcon,
 } from 'lucide-react';
 import type { Role } from '../../data/types';
 import { mayOpen } from '../../lib/access';
+import { OWN_ONLY } from '../../lib/own';
 
 export interface NavItem {
   to: string;
@@ -30,6 +32,7 @@ export interface NavGroup {
   items?: NavItem[];
 }
 export const NAV: NavGroup[] = [
+  { key: 'my', label: 'تطبيقي', icon: Smartphone, to: '/my' },
   { key: 'dash', label: 'لوحة التحكم', icon: LayoutDashboard, to: '/' },
   {
     key: 'ship',
@@ -98,6 +101,7 @@ export const NAV: NavGroup[] = [
       { to: '/distribution', label: 'المناديب مباشر' },
       { to: '/distribution/plan', label: 'خطة المبيعات والأهداف' },
       { to: '/distribution/visits', label: 'الزيارات والمتابعة' },
+      { to: '/distribution/app', label: 'تطبيق المندوب' },
       { to: '/distribution/fleet', label: 'الأسطول' },
     ],
   },
@@ -132,11 +136,16 @@ export const NAV: NavGroup[] = [
   { key: 'imp', label: 'استيراد من إكسل', icon: FileSpreadsheet, to: '/import' },
   { key: 'set', label: 'الإعدادات والصلاحيات', icon: Settings, to: '/settings' },
 ];
-/** The groups and pages that this role may open. */
+/** The groups and pages that this role may open. A rep begins in his app, which stands in the place of the dashboard. */
 export const navFor = (role: Role | undefined) =>
   NAV.map(g => ({ ...g, items: g.items?.filter(i => mayOpen(role, i.to)) })).filter(g =>
-    g.items ? g.items.length : mayOpen(role, g.to!),
+    g.items ? g.items.length : mayOpen(role, g.to!) && !(g.to === '/' && role?.id === OWN_ONLY),
   );
+/** Where someone with this role begins. */
+export const firstFor = (role: Role | undefined) => {
+  const [g] = navFor(role);
+  return g && (g.to ?? g.items![0].to);
+};
 export const ALL_PAGES = NAV.flatMap(g =>
   g.items ? g.items.map(i => ({ ...i, group: g.label })) : [{ to: g.to!, label: g.label, group: '' }],
 );
