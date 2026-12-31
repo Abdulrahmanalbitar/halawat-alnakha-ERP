@@ -5,6 +5,7 @@ import { useDB, useMay } from '../../data/store';
 import { Badge, Button, Card, CardHeader, DataTable, IconButton, KV, NotThere, PageHeader, Stat } from '../../components/ui';
 import { AreaChart, HBars } from '../../components/charts';
 import { BATCH_STATUS, Barcode, ExpiryCell } from '../../components/common';
+import { ItemOrders } from '../../components/orders/History';
 import { ProductIcon } from '../../components/brand';
 import { customerMap, expiryInfo, madeOn, stockByProduct, supplierMap, velocity } from '../../lib/selectors';
 import { TODAY, addDays, diffDays, fmtDateShort } from '../../lib/dates';
@@ -187,6 +188,7 @@ export default function ProductDetail() {
               <div className="mt-3 text-2xs text-ink-3">سعر الحبة بالتجزئة: {money(p.priceRetail / p.unitsPerCarton)} ر.س</div>
             </Card>
           </div>
+          <ItemOrders productId={p.id} />
           <Card>
             <CardHeader title="الدفعات وتواريخ الصلاحية" sub={may('cost') ? 'التكلفة الواصلة تختلف من شحنة لأخرى' : undefined} />
             <DataTable
@@ -204,7 +206,17 @@ export default function ProductDetail() {
                 },
                 { key: 'pd', header: 'الإنتاج', cell: madeOn },
                 { key: 'e', header: 'الانتهاء', cell: b => <ExpiryCell date={b.expiryDate} days={expiryInfo(b).days} /> },
-                { key: 'q', header: 'المتبقي', align: 'end', cell: b => `${num(b.qty)} / ${num(b.qtyReceived)}` },
+                {
+                  key: 'q',
+                  header: 'المتبقي',
+                  align: 'end',
+                  cell: b => (
+                    <>
+                      {num(b.qty)} / {num(b.qtyReceived)}
+                      {!!b.held && <div className="text-2xs text-plum-700">محجوز {num(b.held)}</div>}
+                    </>
+                  ),
+                },
                 { key: 'c', op: 'cost', header: 'التكلفة', align: 'end', cell: b => money(b.unitCost) },
                 {
                   key: 'st',

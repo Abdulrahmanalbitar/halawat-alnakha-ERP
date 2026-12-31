@@ -6,7 +6,7 @@ export function arCount(n: number, [one, two, few, many]: [string, string, strin
   if (a === 1) return one;
   if (a === 2) return two;
   if (r >= 3 && r <= 10) return `${s} ${few}`;
-  return `${s} ${r >= 11 ? many : one.replace(/ واحدة?$/, '')}`;
+  return `${s} ${r >= 11 ? many : one.replace(/ واحدة?(?= |$)/, '')}`;
 }
 /** `of`: the count comes after a preposition or another noun, which changes the dual: صنفان، في صنفين. */
 const noun = (one: string, two: string, few: string, many: string) => (n: number, of?: 'of') =>

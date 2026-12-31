@@ -1,10 +1,10 @@
 import { CalendarDays } from 'lucide-react';
 import type { SalesOrder } from '../../data/types';
 import { useDB } from '../../data/store';
-import { Badge, cn, type Tone } from '../ui';
+import { Badge, cn } from '../ui';
 import { arCartons, arDays } from '../../lib/ar';
 import { TODAY, dayName, daysFromToday, fmtDateShort, relDays } from '../../lib/dates';
-import { ORDER_STATE, STEP, fillOf, isOpen, type Cover } from '../../lib/salesOrders';
+import { ORDER_STATE, STEP, arrival, fillText, isOpen, type Cover } from '../../lib/salesOrders';
 import { fmtAt } from '../../lib/shipments';
 
 export const OrderBadge = ({ o }: { o: Pick<SalesOrder, 'status'> }) => (
@@ -13,24 +13,10 @@ export const OrderBadge = ({ o }: { o: Pick<SalesOrder, 'status'> }) => (
   </Badge>
 );
 
-/** When a truck is expected. One that is past its day has no other date until someone writes one. */
-export const arrival = (eta: string) => (eta < TODAY ? `كان موعدها ${fmtDateShort(eta)}` : `تصل ${fmtDateShort(eta)}`);
-
 /** Whether the goods of an open order are there, in a few words. */
 export function FillBadge({ o }: { o: SalesOrder }) {
-  const f = fillOf(useDB(), o);
-  if (!f) return null;
-  const [tone, text]: [Tone, string] =
-    f.state === 'held'
-      ? ['ok', 'محجوز في المستودع']
-      : f.state === 'stopped'
-        ? ['bad', 'دفعة موقوفة، تحتاج تبديلاً']
-        : f.state === 'here'
-          ? ['ok', 'البضاعة موجودة']
-          : f.state === 'road'
-            ? [f.late ? 'warn' : 'info', `الباقي مع الشاحنة، ${arrival(f.arrives!)}`]
-            : ['bad', `ينقص ${arCartons(f.missing)}`];
-  return <Badge tone={tone}>{text}</Badge>;
+  const f = fillText(useDB(), o);
+  return f && <Badge tone={f.tone}>{f.text}</Badge>;
 }
 
 /** Where the cartons of one line come from: the shelves, a truck, or nowhere yet. `day`: when the customer wants them. */

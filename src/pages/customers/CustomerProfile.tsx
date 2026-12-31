@@ -6,7 +6,9 @@ import {
   CalendarPlus,
   CheckCircle2,
   ClipboardPen,
+  FileText,
   MapPin,
+  PackagePlus,
   Pencil,
   Phone,
   Plus,
@@ -42,6 +44,8 @@ import { BarChart, HBars } from '../../components/charts';
 import { Logo } from '../../components/brand';
 import { ContactModal, placeText, type ContactInput } from '../../components/visits';
 import { ContactLog } from '../../components/visits/ContactLog';
+import { CustomerDeals } from '../../components/orders/History';
+import { OrderEditor } from '../../components/orders/OrderEditor';
 import { CUSTOMER_STATUS, PRICE_LIST, missingPapers, shelfRule } from '../../lib/customers';
 import { CREDIT_PAPERS, GRADE, SHELF, branchPlans, branchVisits } from '../../lib/plan';
 import { arInvoices } from '../../lib/ar';
@@ -56,6 +60,7 @@ import {
   productMap,
   repMap,
 } from '../../lib/selectors';
+import { partyOf } from '../../lib/salesOrders';
 import { TODAY, diffDays, fmtDate, fmtMonth, monthKey } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
 import { printPage } from '../../lib/export';
@@ -68,11 +73,12 @@ export default function CustomerProfile() {
     act = useAct(),
     may = useMay(),
     nav = useNavigate();
-  const [tab, setTab] = useState<'statement' | 'invoices' | 'vouchers' | 'visits' | 'branches'>('statement'),
+  const [tab, setTab] = useState<'statement' | 'invoices' | 'orders' | 'vouchers' | 'visits' | 'branches'>('statement'),
     [lim, setLim] = useState<number | '' | null>(null),
     [edit, setEdit] = useState(false),
     [branch, setBranch] = useState<Branch | null>(null),
-    [contact, setContact] = useState<ContactInput | null>(null);
+    [contact, setContact] = useState<ContactInput | null>(null),
+    [order, setOrder] = useState<'order' | 'quote'>();
   const c = db.customers.find(x => x.id === id);
   const inv = useMemo(() => db.invoices.filter(i => i.customerId === id), [db, id]),
     back = useMemo(() => db.creditNotes.filter(n => n.customerId === id), [db, id]);
@@ -94,6 +100,8 @@ export default function CustomerProfile() {
   const visits = db.visits.filter(v => v.customerId === c.id),
     contacts = visits.filter(v => v.date <= TODAY),
     branches = db.branches.filter(b => b.customerId === c.id),
+    deals =
+      db.orders.filter(o => o.customerId === c.id).length + db.quotes.filter(q => partyOf(db, q)?.customer?.id === c.id).length,
     missing = missingPapers(c);
   const togglePaper = (k: CreditPaper) => {
     const papers = c.papers?.includes(k) ? c.papers.filter(x => x !== k) : [...(c.papers ?? []), k],
@@ -153,31 +161,15 @@ export default function CustomerProfile() {
             >
               كشف حساب
             </Button>
-            {c.creditLimit > 0 &&
-              (c.status !== 'active' ? (
-                <Button
-                  op="customerStatus"
-                  icon={<CheckCircle2 className="h-4 w-4" />}
-                  onClick={() => act('customerStatus', { id: c.id, status: 'active' })}
-                >
-                  {c.status === 'hold' ? 'إعادة الآجل' : 'اعتماد الآجل'}
-                </Button>
-              ) : (
-                <Button
-                  op="customerStatus"
-                  variant="danger"
-                  icon={<Ban className="h-4 w-4" />}
-                  onClick={() => act('customerStatus', { id: c.id, status: 'hold' })}
-                >
-                  إيقاف الآجل
-                </Button>
-              ))}
             <Button
               op="visitAdd"
               icon={<ClipboardPen className="h-4 w-4" />}
               onClick={() => setContact({ mode: 'log', customerId: c.id })}
             >
               متابعة
+            </Button>
+            <Button op="orderSave" icon={<PackagePlus className="h-4 w-4" />} onClick={() => setOrder('order')}>
+              طلب
             </Button>
             <Button
               op="sales.create"
@@ -276,6 +268,29 @@ export default function CustomerProfile() {
               <KV k="أكثر من 60" v={<span className={ag.d90 + ag.d90p > 0 ? 'text-bad' : ''}>{money(ag.d90 + ag.d90p)}</span>} />
               {adv > 0.01 && <KV k="دفعات مقدمة" v={money(adv)} />}
             </div>
+            {c.creditLimit > 0 &&
+              (c.status !== 'active' ? (
+                <Button
+                  op="customerStatus"
+                  size="sm"
+                  className="mt-3 w-full"
+                  icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                  onClick={() => act('customerStatus', { id: c.id, status: 'active' })}
+                >
+                  {c.status === 'hold' ? 'إعادة البيع الآجل' : 'اعتماد البيع الآجل'}
+                </Button>
+              ) : (
+                <Button
+                  op="customerStatus"
+                  size="sm"
+                  variant="danger"
+                  className="mt-3 w-full"
+                  icon={<Ban className="h-3.5 w-3.5" />}
+                  onClick={() => act('customerStatus', { id: c.id, status: 'hold' })}
+                >
+                  إيقاف البيع الآجل
+                </Button>
+              ))}
             {c.creditLimit > 0 && (
               <div className="mt-3 border-t border-line pt-3">
                 <div className="mb-2 flex items-center justify-between text-xs">
@@ -356,6 +371,7 @@ export default function CustomerProfile() {
               items={[
                 { value: 'statement', label: 'كشف الحساب', count: rows.length },
                 { value: 'invoices', label: 'الفواتير', count: inv.length },
+                { value: 'orders', label: 'الطلبات والعروض', count: deals },
                 { value: 'vouchers', label: 'سندات القبض', count: vs.length },
                 { value: 'visits', label: 'الزيارات والمتابعة', count: contacts.length },
                 { value: 'branches', label: 'المعارض والفروع', count: branches.length },
@@ -438,6 +454,24 @@ export default function CustomerProfile() {
                   },
                 ]}
               />
+            )}
+            {tab === 'orders' && (
+              <div>
+                <div className="mb-3 flex justify-end gap-2">
+                  <Button op="quoteSave" size="sm" icon={<FileText className="h-3.5 w-3.5" />} onClick={() => setOrder('quote')}>
+                    عرض سعر
+                  </Button>
+                  <Button
+                    op="orderSave"
+                    size="sm"
+                    icon={<PackagePlus className="h-3.5 w-3.5" />}
+                    onClick={() => setOrder('order')}
+                  >
+                    طلب
+                  </Button>
+                </div>
+                <CustomerDeals id={c.id} />
+              </div>
             )}
             {tab === 'visits' && (
               <div>
@@ -536,6 +570,7 @@ export default function CustomerProfile() {
       {edit && <CustomerForm customer={c} onClose={() => setEdit(false)} />}
       {branch && <BranchForm branch={branch} onClose={() => setBranch(null)} />}
       {contact && <ContactModal {...contact} onClose={() => setContact(null)} />}
+      {order && <OrderEditor kind={order} customerId={c.id} onClose={() => setOrder(undefined)} />}
       {lim !== null && (
         <Modal
           open

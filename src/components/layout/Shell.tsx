@@ -18,14 +18,15 @@ import {
   LogOut,
   X,
 } from 'lucide-react';
-import { NAV, ALL_PAGES, navFor } from './nav';
+import { NAV, ALL_PAGES, entryOf, navFor } from './nav';
 import { Logo, LogoMark } from '../brand';
 import { cn, Avatar, Badge, Button } from '../ui';
 import { ask, SERVER, useSession } from '../../data/remote';
 import { backupDue, useMay, useStore, useDB } from '../../data/store';
 import { mayOpen, roleOf } from '../../lib/access';
 import { TODAY, dayNow, fmtDate, fmtHijri, dayName } from '../../lib/dates';
-import { expiryRows } from '../../lib/selectors';
+import { partyOf, waiting } from '../../lib/salesOrders';
+import { customerMap, expiryRows } from '../../lib/selectors';
 import { alerts } from '../../lib/alerts';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -45,21 +46,28 @@ function useLarge() {
   return large;
 }
 
+/** How many things wait on a page. */
+interface Waits {
+  n: number;
+  look: string;
+}
+const Count = ({ of: w }: { of?: Waits }) =>
+  !!w?.n && <span className={cn('rounded-full px-1.5 text-2xs font-medium tabular-nums', w.look)}>{w.n}</span>;
+
 function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open: boolean; onClose: () => void }) {
-  const loc = useLocation();
-  const activeGroup = NAV.find(
-    g =>
-      g.items?.some(i => loc.pathname === i.to || (i.to !== '/' && loc.pathname.startsWith(i.to + '/'))) ||
-      (g.to && (g.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(g.to))),
-  )?.key;
+  const here = entryOf(useLocation().pathname),
+    activeGroup = NAV.find(g => (g.items ?? [g]).some(i => i.to === here))?.key;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   useEffect(() => {
     if (activeGroup) setOpen(o => ({ ...o, [activeGroup]: true }));
   }, [activeGroup]);
   const db = useDB(),
     role = roleOf(db);
-  const pending = db.suggestions.filter(s => s.status === 'pending').length;
-  const expiring = expiryRows(db).filter(r => r.days <= 30).length;
+  const pending = db.suggestions.filter(s => s.status === 'pending').length,
+    waits: Record<string, Waits | undefined> = {
+      '/inventory/expiry': { n: expiryRows(db).filter(r => r.days <= 30).length, look: 'bg-bad text-white' },
+      '/inventory/picking': { n: waiting(db).length, look: 'bg-plum-100 text-plum-800' },
+    };
   return (
     <aside
       className={cn(
@@ -79,7 +87,9 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
       <nav className="flex-1 overflow-y-auto px-2.5 py-3 text-sm">
         {navFor(role).map(g => {
           const Icon = g.icon;
-          const isActive = activeGroup === g.key;
+          const isActive = activeGroup === g.key,
+            // A closed group shows the most pressing count of its pages, an open one shows each beside its page
+            count = g.items?.map(i => waits[i.to]).find(w => w?.n);
           if (!g.items)
             return (
               <NavLink
@@ -117,9 +127,7 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
                 {!collapsed && (
                   <>
                     <span className="flex-1 truncate text-right">{g.label}</span>
-                    {g.key === 'inv' && expiring > 0 && (
-                      <span className="rounded-full bg-bad px-1.5 text-2xs text-white">{expiring}</span>
-                    )}
+                    {!open[g.key] && <Count of={count} />}
                     <ChevronDown className={cn('h-3.5 w-3.5 text-ink-4 transition-transform', open[g.key] && 'rotate-180')} />
                   </>
                 )}
@@ -131,14 +139,13 @@ function Sidebar({ collapsed, open: shown, onClose }: { collapsed: boolean; open
                       key={i.to}
                       to={i.to}
                       end
-                      className={({ isActive: a }) =>
-                        cn(
-                          'my-0.5 block rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors',
-                          a ? 'bg-plum-50 font-semibold text-plum-800' : 'text-ink-3 hover:bg-canvas hover:text-ink',
-                        )
-                      }
+                      className={cn(
+                        'my-0.5 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors',
+                        i.to === here ? 'bg-plum-50 font-semibold text-plum-800' : 'text-ink-3 hover:bg-canvas hover:text-ink',
+                      )}
                     >
                       {i.label}
+                      <Count of={waits[i.to]} />
                     </NavLink>
                   ))}
                 </div>
@@ -253,6 +260,19 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
       .filter(i => i.id.includes(s.toUpperCase()))
       .slice(-4)
       .map(i => ({ label: i.id, sub: 'فاتورة', to: `/sales/invoices/${i.id}` }));
+    const orders = db.orders
+      .filter(o => o.id.includes(s.toUpperCase()))
+      .slice(0, 4)
+      .map(o => ({
+        label: o.id,
+        sub: `طلب ${customerMap(db).get(o.customerId)?.name ?? ''}`,
+        // The warehouse has its own page of the order, without its prices
+        to: mayOpen(role, '/sales/orders') ? `/sales/orders/${o.id}` : `/inventory/picking/${o.id}`,
+      }));
+    const quotes = db.quotes
+      .filter(x => x.id.includes(s.toUpperCase()))
+      .slice(0, 4)
+      .map(x => ({ label: x.id, sub: `عرض سعر ${partyOf(db, x)?.name ?? ''}`, to: `/sales/quotes/${x.id}` }));
     const sh = db.shipments
       .filter(x => x.id.includes(s.toUpperCase()))
       .map(x => ({ label: x.id, sub: 'شحنة', to: `/shipments/${x.id}` }));
@@ -260,7 +280,9 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
       .filter(b => b.lot.includes(s.toUpperCase()))
       .slice(0, 4)
       .map(b => ({ label: b.lot, sub: 'دفعة', to: `/inventory/batches?lot=${b.lot}` }));
-    return [...pages, ...sh, ...cust, ...prod, ...inv, ...lots].filter(r => mayOpen(role, r.to)).slice(0, 14);
+    return [...pages, ...sh, ...cust, ...prod, ...orders, ...quotes, ...inv, ...lots]
+      .filter(r => mayOpen(role, r.to))
+      .slice(0, 14);
   }, [q, db, role]);
   if (!open) return null;
   return (
@@ -280,7 +302,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
               }
               if (e.key === 'Escape') onClose();
             }}
-            placeholder="ابحث عن عميل، صنف، فاتورة، شحنة، دفعة أو صفحة..."
+            placeholder="ابحث عن عميل، صنف، طلب، فاتورة، شحنة، دفعة أو صفحة..."
             className="h-12 flex-1 bg-transparent text-sm outline-none"
           />
         </div>
@@ -425,6 +447,8 @@ const DEMO = 'نسخة عرض · بيانات تجريبية',
 const CREATE: [label: string, to: string, op: string][] = [
   ['سند قبض', '/finance/vouchers/new?kind=receipt', 'voucher'],
   ['سند صرف', '/finance/vouchers/new?kind=payment', 'voucher'],
+  ['طلب عميل', '/sales/orders?new=order', 'orderSave'],
+  ['عرض سعر', '/sales/orders?new=quote', 'quoteSave'],
   ['فاتورة مبيعات', '/sales/invoices?new=1', 'sales.create'],
   ['بيع سريع (نقطة البيع)', '/sales/pos', 'pos.create'],
   ['شحنة من المصنع', '/shipments/new', 'shipmentSave'],

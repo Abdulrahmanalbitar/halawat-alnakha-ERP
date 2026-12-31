@@ -23,7 +23,9 @@ import {
   partyOf,
   perf,
   targetMonths,
+  tookOrder,
 } from '../plan';
+import { totalsOf } from '../salesOrders';
 import { customerMap, firstDay, repMap } from '../selectors';
 import { col, sar, type Cell, type Report } from './kit';
 
@@ -153,19 +155,20 @@ export const FIELD_REPORTS: Report[] = [
     run: (db, a, b) => {
       const list = db.visits.filter(v => v.date >= a && v.date <= b),
         net = new Map(db.invoices.map(i => [i.id, i.net])),
+        orderNet = new Map(db.orders.map(o => [o.id, totalsOf(o.lines).net])),
         open = new Set(followUps(db).map(partyOf)),
         rows = (Object.keys(VISIT_GOAL) as VisitGoal[])
           .map(g => {
             const l = list.filter(v => v.goal === g),
               done = l.filter(v => v.status === 'done'),
-              orders = done.filter(v => v.invoiceId);
+              orders = done.filter(tookOrder);
             return {
               g,
               all: l.length,
               done: done.length,
               missed: l.filter(v => v.status === 'skipped' || (v.status !== 'done' && v.date < TODAY)).length,
               orders: orders.length,
-              value: sumBy(orders, v => net.get(v.invoiceId!) ?? 0),
+              value: sumBy(orders, v => net.get(v.invoiceId ?? '') ?? orderNet.get(v.orderId ?? '') ?? 0),
               samples: done.filter(v => v.samples).length,
               follow: new Set(done.map(partyOf).filter(k => open.has(k))).size,
             };

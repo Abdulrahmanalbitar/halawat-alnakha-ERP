@@ -1,11 +1,12 @@
-import type { DB } from '../data/types';
-import { mayOpen, roleOf } from './access';
-import { arCount, arCustomers, arDays, arItems } from './ar';
-import { TODAY, addDays, dayName, weekday } from './dates';
+import type { DB, SalesOrder } from '../data/types';
+import { can, mayOpen, roleOf } from './access';
+import { arCartons, arCount, arCustomers, arDays, arItems } from './ar';
+import { TODAY, addDays, dayName, fmtDateShort, weekday } from './dates';
 import { money0, num } from './format';
 import { sumBy } from './num';
 import { dueRows, followUps, taskState } from './plan';
-import { billsOut, docExpiry, expiryRows, memo } from './selectors';
+import { fillOf, isOpen, partyOf, quoteState, shortages, waiting } from './salesOrders';
+import { billsOut, customerMap, docExpiry, expiryRows, memo, productMap } from './selectors';
 import { shipChecks } from './shipAdvice';
 import { isLoading } from './shipments';
 import { lowStock } from './stock';
@@ -38,7 +39,8 @@ const ORDER: Alert['tone'][] = ['bad', 'warn', 'ai', 'info'];
 /** What needs someone's attention today, worked out from the data; the most urgent comes first. */
 export const alerts = (db: DB): Alert[] =>
   memo(db, 'alerts', () => {
-    const out: Alert[] = [];
+    const out: Alert[] = [],
+      role = roleOf(db);
     const add = (n: number, make: () => Alert) => n > 0 && out.push(make());
 
     // ---------- stock ----------
@@ -79,6 +81,87 @@ export const alerts = (db: DB): Alert[] =>
       sub: names(low.map(x => x.p.name)),
       to: '/inventory/turnover',
       cta: 'عرض الأصناف',
+    }));
+
+    // ---------- orders of the customers ----------
+    // The seller has the page of an order, the warehouse its picking list. One order is opened at once, several as a list
+    const sells = mayOpen(role, '/sales/orders'),
+      goTo = (l: SalesOrder[]) => (sells ? '/sales/orders' : '/inventory/picking') + (l.length === 1 ? `/${l[0].id}` : ''),
+      buyersOf = (l: SalesOrder[]) => names(l.map(o => customerMap(db).get(o.customerId)?.name ?? o.id)),
+      open = db.orders.filter(isOpen).map(o => ({ o, f: fillOf(db, o) })),
+      by = (test: (x: (typeof open)[number]) => boolean | undefined) => open.filter(test).map(x => x.o);
+    const stopped = by(x => x.f?.state === 'stopped'),
+      toPick = waiting(db).filter(o => o.deliveryDate <= TODAY),
+      missed = toPick.filter(o => o.deliveryDate < TODAY).length,
+      toGo = by(x => x.f?.state === 'held' && x.o.deliveryDate <= TODAY),
+      short = by(x => x.f?.state === 'short'),
+      tooLate = by(x => x.f?.state === 'road' && x.f.late);
+    add(stopped.length, () => ({
+      key: 'orders-stopped',
+      tone: 'bad',
+      text: `${arCount(stopped.length, ['طلب مجهّز', 'طلبان مجهّزان', 'طلبات مجهّزة', 'طلباً مجهّزة'])} من دفعة لا يجوز تسليمها الآن`,
+      sub: `${buyersOf(stopped)}: أرجع الطلب ليُجهّز من دفعة أخرى`,
+      to: goTo(stopped),
+      cta: 'فتح الطلب',
+    }));
+    add(toPick.length, () => ({
+      key: 'orders-pick',
+      tone: missed ? 'bad' : 'warn',
+      text: `${arCount(toPick.length, ['طلب واحد ينتظر التجهيز وموعده', 'طلبان ينتظران التجهيز وموعدهما', 'طلبات تنتظر التجهيز وموعدها', 'طلباً تنتظر التجهيز وموعدها'])} ${missed === toPick.length ? 'فات' : missed ? 'اليوم أو قبله' : 'اليوم'}`,
+      sub: buyersOf(toPick),
+      to: mayOpen(role, '/inventory/picking') ? '/inventory/picking' : goTo(toPick),
+      cta: 'تجهيز الطلبات',
+    }));
+    if (sells) {
+      add(toGo.length, () => ({
+        key: 'orders-go',
+        tone: toGo.some(o => o.deliveryDate < TODAY) ? 'warn' : 'info',
+        text: `${arCount(toGo.length, ['طلب واحد جاهز ينتظر', 'طلبان جاهزان ينتظران', 'طلبات جاهزة تنتظر', 'طلباً جاهزة تنتظر'])} الفاتورة والتسليم`,
+        sub: buyersOf(toGo),
+        to: goTo(toGo),
+        cta: 'إصدار الفاتورة',
+      }));
+      add(tooLate.length, () => ({
+        key: 'orders-late',
+        tone: 'warn',
+        text: `${arCount(tooLate.length, ['طلب واحد تصل بضاعته', 'طلبان تصل بضاعتهما', 'طلبات تصل بضاعتها', 'طلباً تصل بضاعتها'])} بعد موعد التسليم`,
+        sub: `${buyersOf(tooLate)}: أبلغ العميل بالموعد الجديد`,
+        to: goTo(tooLate),
+        cta: 'الطلبات',
+      }));
+    }
+    add(short.length, () => {
+      const pm = productMap(db);
+      return {
+        key: 'orders-short',
+        tone: 'warn',
+        text: `${arCount(short.length, ['طلب واحد تنقصه', 'طلبان تنقصهما', 'طلبات تنقصها', 'طلباً تنقصها'])} بضاعة، لا في المستودع ولا في الطريق`,
+        sub: names([...shortages(db)].map(([id, n]) => `${pm.get(id)?.name} (${arCartons(n)})`)),
+        to: goTo(short),
+        cta: 'الطلبات',
+      };
+    });
+    const quotes = db.quotes.map(q => ({ q, s: quoteState(db, q) })),
+      quoteTo = (l: typeof quotes) => (l.length === 1 ? `/sales/quotes/${l[0].q.id}` : '/sales/orders?tab=quotes'),
+      asked = (l: typeof quotes) => names(l.map(x => partyOf(db, x.q)?.name ?? x.q.id)),
+      asks = quotes.filter(x => x.s === 'approval'),
+      ending = quotes.filter(x => x.s === 'sent' && x.q.validTo <= addDays(TODAY, 2));
+    if (can(role, 'sales', 'approve'))
+      add(asks.length, () => ({
+        key: 'quotes-ask',
+        tone: 'warn',
+        text: `${arCount(asks.length, ['عرض سعر واحد ينتظر', 'عرضا سعر ينتظران', 'عروض أسعار تنتظر', 'عرض سعر تنتظر'])} موافقتك على السعر`,
+        sub: asked(asks),
+        to: quoteTo(asks),
+        cta: 'مراجعة السعر',
+      }));
+    add(ending.length, () => ({
+      key: 'quotes-end',
+      tone: 'info',
+      text: `${arCount(ending.length, ['عرض سعر واحد بدون رد ينتهي', 'عرضا سعر بدون رد ينتهيان', 'عروض أسعار بدون رد تنتهي', 'عرض سعر بدون رد تنتهي'])} خلال يومين`,
+      sub: `${asked(ending)}، ${ending.length > 1 ? 'أقربها' : 'آخر يوم'} ${fmtDateShort(ending.map(x => x.q.validTo).sort()[0])}`,
+      to: quoteTo(ending),
+      cta: 'متابعة العروض',
     }));
 
     // ---------- shipments and papers ----------
@@ -211,6 +294,5 @@ export const alerts = (db: DB): Alert[] =>
       to: '/',
       cta: 'مراجعة',
     }));
-    const role = roleOf(db);
     return out.filter(a => mayOpen(role, a.to)).sort((a, b) => ORDER.indexOf(a.tone) - ORDER.indexOf(b.tone));
   });

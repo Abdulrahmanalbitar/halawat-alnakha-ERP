@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarPlus, ClipboardPen, Flame, MapPin, Pencil, Phone, Plus, UserPlus, XCircle } from 'lucide-react';
+import { CalendarPlus, ClipboardPen, FileText, Flame, MapPin, Pencil, Phone, Plus, UserPlus, XCircle } from 'lucide-react';
 import type { CustomerType, DB, Lead, LeadHeat, LeadStage } from '../../data/types';
 import { useAct, useDB, useMay } from '../../data/store';
 import { CITIES } from '../../data/geo/cities';
@@ -27,6 +27,8 @@ import {
 import { CsvButton } from '../../components/common';
 import { ContactModal, placeText, type ContactInput } from '../../components/visits';
 import { ContactLog } from '../../components/visits/ContactLog';
+import { LeadQuotes } from '../../components/orders/History';
+import { OrderEditor } from '../../components/orders/OrderEditor';
 import { CUSTOMER_TYPES } from '../../lib/customers';
 import { HEAT, OPEN_STAGES, STAGE, isOpenLead, leadStats } from '../../lib/plan';
 import { repMap } from '../../lib/selectors';
@@ -37,7 +39,10 @@ import { normalizeDigits, sumBy } from '../../lib/num';
 import { CustomerForm } from './CustomerForm';
 
 type Tab = 'board' | 'list' | 'closed';
-type Dialog = { kind: 'edit'; lead: Lead } | { kind: 'open'; lead: Lead } | { kind: 'lost'; lead: Lead };
+interface Dialog {
+  kind: 'edit' | 'open' | 'lost' | 'quote';
+  lead: Lead;
+}
 const LOST = ['السعر أعلى من مورده الحالي', 'لا يحتاج أصنافاً جديدة حالياً', 'لم يرد على عدة محاولات', 'خارج نطاق التوزيع'];
 const newLead = (db: DB): Lead => ({
   id: '',
@@ -195,6 +200,7 @@ export default function Leads() {
       {dialog?.kind === 'edit' && <LeadForm lead={dialog.lead} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'open' && <CustomerForm lead={dialog.lead} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'lost' && <LostForm lead={dialog.lead} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'quote' && <OrderEditor kind="quote" leadId={dialog.lead.id} onClose={() => setDialog(null)} />}
     </div>
   );
 }
@@ -446,6 +452,22 @@ function LeadDrawer({
             <KV k="أول تواصل" v={`${fmtDate(l.date)} (${arDays(diffDays(l.closedAt ?? TODAY, l.date))})`} />
           </div>
           {l.note && <div className="mt-2 rounded-xl bg-canvas px-3 py-2 text-xs leading-5 text-ink-2">{l.note}</div>}
+        </div>
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-sm font-semibold">عروض الأسعار</span>
+            {open && (
+              <Button
+                op="quoteSave"
+                size="sm"
+                icon={<FileText className="h-3.5 w-3.5" />}
+                onClick={() => setDialog({ kind: 'quote', lead: l })}
+              >
+                عرض سعر
+              </Button>
+            )}
+          </div>
+          <LeadQuotes lead={l} />
         </div>
         <div>
           <div className="mb-2 text-sm font-semibold">سجل التواصل</div>

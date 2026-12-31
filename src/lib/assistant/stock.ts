@@ -88,7 +88,6 @@ const low: Rule = ({ db, has }) => {
 };
 const offers: Rule = ({ db, has, word, may }) => {
   if (!word('عرض', 'عروض', 'بونص') && !has('مجاني')) return;
-  if (has('عرض سعر', 'عروض الاسعار', 'عرض اسعار')) return;
   const done = offerResults(db),
     l = db.promotions.filter(p => isRunning(p)),
     links = [{ label: 'العروض والأسعار', to: '/sales/promotions' }];

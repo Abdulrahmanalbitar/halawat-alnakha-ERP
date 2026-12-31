@@ -20,13 +20,13 @@ import { SendText } from '../../components/common';
 import { BackOrder, CancelOrder, PostOrder, SplitOrder } from '../../components/orders/dialogs';
 import { OrderEditor } from '../../components/orders/OrderEditor';
 import { DeliveryNote, SalesPaper } from '../../components/orders/papers';
-import { CoverHint, DueDate, OrderBadge, OrderSteps, arrival } from '../../components/orders/parts';
+import { CoverHint, DueDate, OrderBadge, OrderSteps } from '../../components/orders/parts';
 import { arCartons, arItems } from '../../lib/ar';
 import { shelfRule } from '../../lib/customers';
 import { TODAY, dayName, fmtDate, fmtDateShort } from '../../lib/dates';
 import { printPage } from '../../lib/export';
 import { money, money0, num } from '../../lib/format';
-import { allocate, fillOf, isOpen, orderMessage, partyOf, stoppedPicks } from '../../lib/salesOrders';
+import { allocate, arrival, fillOf, isOpen, orderMessage, partyOf, stoppedPicks } from '../../lib/salesOrders';
 import { batchMap, custBalances, productMap, repMap } from '../../lib/selectors';
 
 export default function OrderDetail() {

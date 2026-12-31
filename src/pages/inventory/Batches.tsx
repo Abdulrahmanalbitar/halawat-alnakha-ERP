@@ -47,6 +47,7 @@ export default function Batches() {
       cell: b => (
         <span>
           <b>{num(b.qty)}</b> <span className="text-ink-4">/ {num(b.qtyReceived)}</span>
+          {!!b.held && <span className="block text-2xs text-plum-700">محجوز {num(b.held)}</span>}
         </span>
       ),
       sort: b => b.qty,
@@ -71,7 +72,19 @@ export default function Batches() {
         actions={
           <CsvButton
             name={`الدفعات-${TODAY}`}
-            header={['الدفعة', 'الصنف', 'الشحنة', 'الإنتاج', 'الانتهاء', 'الموقع', 'المتبقي', 'المستلم', 'التكلفة', 'الحالة']}
+            header={[
+              'الدفعة',
+              'الصنف',
+              'الشحنة',
+              'الإنتاج',
+              'الانتهاء',
+              'الموقع',
+              'المتبقي',
+              'منها محجوز',
+              'المستلم',
+              'التكلفة',
+              'الحالة',
+            ]}
             rows={() =>
               rows.map(b => [
                 b.lot,
@@ -81,6 +94,7 @@ export default function Batches() {
                 b.expiryDate,
                 b.location,
                 b.qty,
+                b.held ?? 0,
                 b.qtyReceived,
                 b.unitCost,
                 BATCH_STATUS[b.status].label,

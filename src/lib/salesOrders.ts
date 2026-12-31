@@ -11,12 +11,13 @@ import type {
   Quote,
   SalesOrder,
   Shipment,
+  Visit,
 } from '../data/types';
 import { batchAvailable, freeOf, invoiceTotals, minExpiry } from '../data/engine';
 import { special } from './access';
 import { arCartons, arItems } from './ar';
 import { WALK_IN, defaultPriceList } from './customers';
-import { TODAY, addDays, fmtDate, weekday } from './dates';
+import { TODAY, addDays, fmtDate, fmtDateShort, weekday } from './dates';
 import { money } from './format';
 import { sumBy } from './num';
 import { batchMap, customerMap, memo, productMap } from './selectors';
@@ -58,6 +59,9 @@ export const quoteState = (db: DB, q: Quote): QuoteState =>
         ? 'approval'
         : (q.status as 'draft' | 'sent');
 export const isOpen = (o: Pick<SalesOrder, 'status'>) => o.status !== 'delivered' && o.status !== 'cancelled';
+
+/** The day an order left: its last step. Orders that came with older books have only the day they were promised for. */
+export const leftOn = (o: SalesOrder) => o.steps?.findLast(s => s.what === 'delivered')?.at.slice(0, 10) ?? o.deliveryDate;
 
 // ---------- figures ----------
 export const totalsOf = (lines: OrderLine[]) => invoiceTotals(lines.map(l => ({ ...l, batchId: '', discPct: l.discPct ?? 0 })));
@@ -283,6 +287,29 @@ export function fillOf(db: DB, o: SalesOrder): Fill | undefined {
     arrives,
     late: !!arrives && later(TODAY, arrives) > o.deliveryDate,
   };
+}
+/** When a truck is expected. One that is past its day has no other date until someone writes one. */
+export const arrival = (eta: string) => (eta < TODAY ? `كان موعدها ${fmtDateShort(eta)}` : `تصل ${fmtDateShort(eta)}`);
+/** The same in a few words. */
+export function fillText(db: DB, o: SalesOrder) {
+  const f = fillOf(db, o);
+  return (
+    f &&
+    ({
+      held: { tone: 'ok', text: 'كراتينه محجوزة' },
+      stopped: { tone: 'bad', text: 'دفعة موقوفة، تحتاج تبديلاً' },
+      here: { tone: 'ok', text: 'البضاعة موجودة' },
+      road: { tone: f.late ? 'warn' : 'info', text: `الباقي مع الشاحنة، ${arrival(f.arrives ?? '')}` },
+      short: { tone: 'bad', text: `ينقص ${arCartons(f.missing)}` },
+    }[f.state] as { tone: 'ok' | 'bad' | 'warn' | 'info'; text: string })
+  );
+}
+
+/** What a visit or a call ended with: goods sold on the spot, or an order that is delivered later. */
+export function dealOf(db: DB, v: Visit): { to: string; total: number; order?: boolean } | undefined {
+  if (v.invoiceId) return { to: `/sales/invoices/${v.invoiceId}`, total: v.amount ?? 0 };
+  const o = v.orderId && db.orders.find(x => x.id === v.orderId);
+  return o ? { to: `/sales/orders/${o.id}`, total: totalsOf(o.lines).total, order: true } : undefined;
 }
 
 // ---------- picking ----------

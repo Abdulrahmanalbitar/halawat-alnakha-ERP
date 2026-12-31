@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, PackageCheck, Plus, Trash2 } from 'lucide-react';
 import { useAct, useDB, useMay } from '../../data/store';
 import { invoiceTotals, minExpiry, pickFEFO } from '../../data/engine';
 import { Badge, Button, Field, IconButton, Modal, NumberInput, Progress, Segmented, Select } from '../../components/ui';
+import { ORDER_STATE, isOpen, promised } from '../../lib/salesOrders';
 import { custBalances, productMap, stockByProduct } from '../../lib/selectors';
 import { TODAY, daysFromToday, fmtDate, fmtDateShort, timeNow } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
@@ -63,7 +64,9 @@ export function InvoiceEditor({
     return { productId: l.productId, price: Number(l.price), ...x };
   });
   const t = invoiceTotals(items.map(x => ({ ...x, batchId: '' })));
-  const bal = c ? (custBalances(db).get(c.id) ?? 0) : 0;
+  const bal = c ? (custBalances(db).get(c.id) ?? 0) : 0,
+    waiting = db.orders.filter(o => o.customerId === cid && isOpen(o)),
+    asked = promised(db);
   const canCredit = !!c && c.creditLimit > 0 && c.status === 'active';
   const mode = canCredit ? pay : pay === 'credit' ? 'cash' : pay;
   const over = mode === 'credit' && c ? bal + t.total > c.creditLimit : false;
@@ -168,6 +171,26 @@ export function InvoiceEditor({
           </div>
         </div>
       )}
+      {waiting.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-plum-50 px-3 py-2 text-xs text-plum-800">
+          <PackageCheck className="h-4 w-4 shrink-0" />
+          <span>
+            {waiting.length > 1
+              ? 'لهذا العميل طلبات مفتوحة، وتصدر فاتورة كل طلب من صفحته بعد تجهيزه:'
+              : 'لهذا العميل طلب مفتوح، وتصدر فاتورته من صفحته بعد تجهيزه:'}
+          </span>
+          {waiting.map(o => (
+            <button
+              key={o.id}
+              type="button"
+              className="font-semibold underline underline-offset-2"
+              onClick={() => (onClose(), nav(`/sales/orders/${o.id}`))}
+            >
+              <span className="num">{o.id}</span> ({ORDER_STATE[o.status].label})
+            </button>
+          ))}
+        </div>
+      )}
       {c && !canCredit && c.creditLimit > 0 && (
         <div className="mt-2 rounded-xl bg-warn-bg px-3 py-2 text-xs text-warn">
           {c.status === 'review'
@@ -188,7 +211,10 @@ export function InvoiceEditor({
           const pk = l.productId ? picks.get(l.productId) : undefined,
             o = l.productId && Number(l.qty) > 0 ? terms(l) : undefined,
             offer = l.productId && l.disc === null ? runningOffer(db, l.productId) : undefined,
-            step = offer && Number(l.qty) > 0 ? toNextBonus(db, l.productId, Number(l.qty)) : undefined;
+            step = offer && Number(l.qty) > 0 ? toNextBonus(db, l.productId, Number(l.qty)) : undefined,
+            // What this sale leaves for the orders that wait for the same item
+            wait = asked.get(l.productId) ?? 0,
+            rest = Math.max(0, (stock.get(l.productId)?.sellable ?? 0) - (o?.qty ?? 0));
           return (
             <div key={i} className="rounded-xl border border-line p-2.5">
               <div className="grid grid-cols-[1fr_1fr_1fr_minmax(64px,auto)] items-center gap-2 md:grid-cols-[minmax(0,1fr)_80px_100px_80px_110px_32px]">
@@ -269,6 +295,11 @@ export function InvoiceEditor({
                       {c?.minShelfPct && !pickFEFO(db, l.productId, o!.qty, TODAY).short
                         ? `${arCartons(pk.short)} صلاحيتها الباقية أقل من شرط العميل`
                         : `ينقص ${arCartons(pk.short)}`}
+                    </Badge>
+                  )}
+                  {!pk.short && wait > rest && (
+                    <Badge tone="warn">
+                      {rest ? `يبقى ${arCartons(rest)}` : 'لا يبقى شيء'} لطلبات مسجلة تحتاج {arCartons(wait)}
                     </Badge>
                   )}
                 </div>

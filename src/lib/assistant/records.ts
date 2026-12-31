@@ -8,6 +8,7 @@ import { money, money0, num, pct } from '../format';
 import { HEAT, STAGE, isOpenLead, lastPurchase } from '../plan';
 import { custBalances, stockByProduct, velocity } from '../selectors';
 import { NO, voucher, type Rule } from './kit';
+import { askedText, openText } from './orders';
 import { comingText } from './ships';
 
 /** A request to show as an example, with a customer that is really in the books and owes something. */
@@ -60,6 +61,7 @@ const product: Rule = ({ db, has, prod }) => {
       `${prod.name}: المتاح ${num(s.sellable)} كرتونة${v ? (s.sellable < v ? '، وهي أقل من بيع يوم واحد' : ` تكفي ${arDays(Math.floor(s.sellable / v))}`) : ''}.` +
       ` سعر الجملة ${money(prod.priceWholesale)} والتجزئة ${money(prod.priceRetail)} ر.س.` +
       (waiting ? ` وهناك ${num(waiting)} كرتونة تنتظر كتابة تاريخ الصلاحية.` : '') +
+      askedText(db, prod.id) +
       comingText(db, prod.id),
     table: b.length
       ? {
@@ -79,9 +81,9 @@ const customer: Rule = ({ db, cust }) => {
     a = agingBuckets(db, cust.id);
   return {
     text:
-      bal > 0.01
+      (bal > 0.01
         ? `على ${cust.name} ${money(bal)} ر.س${a.total - a.current > 0.01 ? `، منها ${money(a.total - a.current)} متأخرة` : ' ولا يوجد متأخر'}.`
-        : `لا توجد مبالغ على ${cust.name}.`,
+        : `لا توجد مبالغ على ${cust.name}.`) + openText(db, cust.id),
     kpis: [
       { l: 'حد الائتمان', v: cust.creditLimit ? money0(cust.creditLimit) : 'نقدي' },
       { l: 'المستخدم', v: cust.creditLimit ? pct(bal / cust.creditLimit, 0) : '—' },

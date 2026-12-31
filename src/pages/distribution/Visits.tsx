@@ -1,8 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { BellRing, CalendarPlus, ChevronLeft, ChevronRight, ClipboardPen, FilePlus2, Gift, MapPin, Phone } from 'lucide-react';
+import {
+  BellRing,
+  CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardPen,
+  FileText,
+  Gift,
+  MapPin,
+  PackagePlus,
+  Phone,
+  Receipt,
+} from 'lucide-react';
 import type { DB, Visit } from '../../data/types';
 import { useDB, useMay, useOpens } from '../../data/store';
+import { OrderEditor, type OrderInput } from '../../components/orders/OrderEditor';
 import {
   Avatar,
   Badge,
@@ -21,7 +34,7 @@ import {
 } from '../../components/ui';
 import { CsvButton, PrintButton } from '../../components/common';
 import { PrintSheet } from '../../components/print/PrintSheet';
-import { ContactModal, KIND_ICON, VisitBadge, partyInfo, type ContactInput } from '../../components/visits';
+import { ContactModal, KIND_ICON, VisitBadge, VisitDeal, partyInfo, type ContactInput } from '../../components/visits';
 import { InvoiceEditor } from '../sales/InvoiceEditor';
 import {
   PARTY_CLASS,
@@ -30,10 +43,12 @@ import {
   VISIT_STATE,
   classOf,
   followUps,
+  tookOrder,
   visitState,
   weekStart,
   type VisitState,
 } from '../../lib/plan';
+import { dealOf } from '../../lib/salesOrders';
 import { repMap } from '../../lib/selectors';
 import { TODAY, addDays, dayName, daysFromToday, fmtDate, fmtDateShort, monthKey, relDays } from '../../lib/dates';
 import { money0, num, pct } from '../../lib/format';
@@ -51,7 +66,8 @@ export default function Visits() {
   const [day, setDay] = useState(TODAY),
     [rep, setRep] = useState(params.get('rep') ?? ''),
     [form, setForm] = useState<ContactInput | null>(null),
-    [sale, setSale] = useState<Visit | null>(null);
+    [sale, setSale] = useState<Visit | null>(null),
+    [order, setOrder] = useState<OrderInput | null>(null);
   useEffect(() => {
     if (!params.get('new')) return;
     if (writes) setForm({ mode: 'log' });
@@ -68,7 +84,7 @@ export default function Visits() {
     thisMonth = done.filter(v => monthKey(v.date) === month),
     target = db.reps.filter(r => !rep || r.id === rep).reduce((s, r) => s + r.weeklyVisits, 0),
     today = db.visits.filter(v => mine(v) && v.date === TODAY);
-  const actions = { setForm, setSale };
+  const actions = { setForm, setSale, setOrder };
   return (
     <div>
       <PageHeader
@@ -128,7 +144,7 @@ export default function Visits() {
           />
           <Stat
             label="زيارات انتهت بطلبية"
-            value={thisMonth.length ? pct(thisMonth.filter(v => v.invoiceId).length / thisMonth.length, 0) : '—'}
+            value={thisMonth.length ? pct(thisMonth.filter(tookOrder).length / thisMonth.length, 0) : '—'}
             hint="هذا الشهر"
           />
           <Stat label="عينات سُلّمت" value={num(thisMonth.filter(v => v.samples).length)} hint="هذا الشهر" />
@@ -160,6 +176,7 @@ export default function Visits() {
       </PrintSheet>
       {form && <ContactModal {...form} onClose={() => setForm(null)} />}
       {sale && <InvoiceEditor customerId={sale.customerId} visitId={sale.id} onClose={() => setSale(null)} />}
+      {order && <OrderEditor {...order} onClose={() => setOrder(null)} />}
     </div>
   );
 }
@@ -171,6 +188,7 @@ function Day({
   rep,
   setForm,
   setSale,
+  setOrder,
 }: {
   db: DB;
   day: string;
@@ -178,9 +196,9 @@ function Day({
   rep: string;
   setForm: (x: ContactInput) => void;
   setSale: (v: Visit) => void;
+  setOrder: (x: OrderInput) => void;
 }) {
-  const may = useMay(),
-    reps = db.reps.filter(r => !rep || r.id === rep),
+  const reps = db.reps.filter(r => !rep || r.id === rep),
     list = db.visits.filter(v => v.date === day).sort((a, b) => a.plannedTime.localeCompare(b.plannedTime));
   const shown = reps.map(r => ({ r, vs: list.filter(v => v.repId === r.id) })).filter(x => rep || x.vs.length);
   return (
@@ -271,28 +289,37 @@ function Day({
                         )}
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-1.5">
-                        {v.invoiceId ? (
-                          <PageLink
-                            to={`/sales/invoices/${v.invoiceId}`}
-                            className="text-xs font-semibold tabular-nums text-ok"
-                            look="hover:underline"
-                          >
-                            {may('money') ? `${money0(v.amount ?? 0)} ر.س` : 'طلبية جديدة'}
-                          </PageLink>
-                        ) : (
-                          <VisitBadge v={v} />
-                        )}
+                        {dealOf(db, v) ? <VisitDeal v={v} /> : <VisitBadge v={v} />}
                         {todo && day <= TODAY && (
                           <div className="no-print flex gap-1">
-                            {!v.leadId && (
+                            {v.leadId ? (
                               <IconButton
-                                op="sales.create"
-                                label="فاتورة من الزيارة"
+                                op="quoteSave"
+                                label="عرض سعر"
                                 className="!h-7 !w-7 border border-line-2"
-                                onClick={() => setSale(v)}
+                                onClick={() => setOrder({ kind: 'quote', leadId: v.leadId })}
                               >
-                                <FilePlus2 className="h-3.5 w-3.5" />
+                                <FileText className="h-3.5 w-3.5" />
                               </IconButton>
+                            ) : (
+                              <>
+                                <IconButton
+                                  op="orderSave"
+                                  label="طلب من الزيارة، يُسلّم لاحقاً"
+                                  className="!h-7 !w-7 border border-line-2"
+                                  onClick={() => setOrder({ kind: 'order', customerId: v.customerId, visitId: v.id })}
+                                >
+                                  <PackagePlus className="h-3.5 w-3.5" />
+                                </IconButton>
+                                <IconButton
+                                  op="sales.create"
+                                  label="فاتورة من الزيارة، والبضاعة تُسلّم الآن"
+                                  className="!h-7 !w-7 border border-line-2"
+                                  onClick={() => setSale(v)}
+                                >
+                                  <Receipt className="h-3.5 w-3.5" />
+                                </IconButton>
+                              </>
                             )}
                             <Button op="visitClose" size="sm" onClick={() => setForm({ mode: 'log', visit: v })}>
                               النتيجة
@@ -385,7 +412,7 @@ function Log({ db, rep }: { db: DB; rep: string }) {
           (!goal || v.goal === goal) &&
           (!state || visitState(db, v) === state),
       )
-      .map(v => ({ v, p: partyInfo(db, v), rep: rm.get(v.repId)?.name ?? '' }))
+      .map(v => ({ v, p: partyInfo(db, v), rep: rm.get(v.repId)?.name ?? '', deal: dealOf(db, v) }))
       .reverse();
   }, [db, rep, period, state, goal, rm]);
   return (
@@ -396,7 +423,7 @@ function Log({ db, rep }: { db: DB; rep: string }) {
       dense
       search={x => `${x.p.name} ${x.rep} ${x.v.result ?? ''} ${x.v.action ?? ''}`}
       searchPlaceholder="ابحث باسم العميل أو النتيجة..."
-      rowTo={x => (x.v.invoiceId && opens('/sales/invoices') ? `/sales/invoices/${x.v.invoiceId}` : x.p.link)}
+      rowTo={x => (x.deal && opens(x.deal.to) ? x.deal.to : x.p.link)}
       toolbar={
         <>
           <Select className="!h-8 !w-36" aria-label="الفترة" value={period} onChange={e => setPeriod(e.target.value)}>
@@ -443,7 +470,7 @@ function Log({ db, rep }: { db: DB; rep: string }) {
               'مبلغ الطلبية',
             ]}
             rows={() =>
-              rows.map(({ v, p, rep: r }) => [
+              rows.map(({ v, p, rep: r, deal }) => [
                 v.date,
                 r,
                 p.name,
@@ -454,7 +481,7 @@ function Log({ db, rep }: { db: DB; rep: string }) {
                 v.result ?? v.note,
                 v.action,
                 v.nextDate,
-                v.amount,
+                deal?.total,
               ])
             }
           />
@@ -492,7 +519,7 @@ function Log({ db, rep }: { db: DB; rep: string }) {
           className: '!whitespace-normal min-w-52 text-xs leading-5',
           cell: x => (
             <>
-              {x.v.result ?? x.v.note ?? (x.v.invoiceId ? 'طلبية جديدة' : '')}
+              {x.v.result ?? x.v.note ?? (x.deal ? (x.deal.order ? 'طلب ينتظر التسليم' : 'طلبية جديدة') : '')}
               {x.v.action && <div className="text-2xs text-ink-3">القادم: {x.v.action}</div>}
             </>
           ),
@@ -502,8 +529,8 @@ function Log({ db, rep }: { db: DB; rep: string }) {
           op: 'money',
           header: 'الطلبية',
           align: 'end',
-          cell: x => (x.v.amount ? money0(x.v.amount) : '—'),
-          sort: x => x.v.amount ?? 0,
+          cell: x => (x.deal ? money0(x.deal.total) : '—'),
+          sort: x => x.deal?.total ?? 0,
         },
       ]}
     />

@@ -142,6 +142,15 @@ sh /root/halawat.sh install erp.example.com THE-CODE-YOU-CHOSE
 5. **المصاريف:** أجرة الشاحنة والرسوم والتخليص تُضاف إلى تكلفة الكرتونة.
 6. **الاستلام:** تعدّ ما وصل، وتكتب التاريخ المطبوع على الكرتونة، والناقص أو التالف يُسجل خسارة أو يُخصم من فاتورة المصنع أو الناقل.
 
+## الطلب من عرض السعر إلى الفاتورة
+
+1. **عرض السعر:** لعميل أو لعميل محتمل، بأسعار قائمته والعروض السارية. يُطبع أو يُرسل بالواتساب، ويثبت سعره حتى آخر يوم فيه. السعر الأقل من القائمة ينتظر موافقة من يعتمد المبيعات.
+2. **الطلب:** من عرض السعر بضغطة، أو من زيارة، أو يُكتب مباشرة. يعرض النظام لكل صنف الموجود بعد حصة الطلبات التي قبله، وما هو مع الشاحنة ومتى يصل، والناقص. إذا كان جزء منه فقط موجوداً فيُسلّم الموجود، ويُؤجَّل الباقي إلى موعد آخر.
+3. **التجهيز:** تظهر لأمين المستودع قائمة تُطبع: من أي دفعة ومن أي رف، والأقرب انتهاءً أولاً، وبالصلاحية التي يشترطها العميل. بعد التجهيز تُحجز الكراتين، فلا تُباع لغيره.
+4. **التسليم:** تصدر الفاتورة من الطلب بنفس الدفعات، ومعها سند تسليم يوقّعه العميل.
+
+الطلب لا يكتب قيداً في الدفاتر. القيد يُكتب مع الفاتورة عند خروج البضاعة.
+
 ## ما في النظام
 
 | القسم           | أهم ما فيه                                                                                               |
@@ -149,14 +158,14 @@ sh /root/halawat.sh install erp.example.com THE-CODE-YOU-CHOSE
 | لوحة التحكم     | الشاحنة ثلاثية الأبعاد، المؤشرات، خطة المبيعات، تواريخ الصلاحية، موجز اليوم                              |
 | الشحنات         | شحنة من أوامر الشراء، المعابر والمناقلة على الخريطة، الحمولة طبلية بطبلية بتواريخها، المستندات، الاستلام |
 | المشتريات       | أوامر الشراء، الدفعات المقدمة، فواتير الموردين، التكلفة الواصلة، الجمارك والفسح، تقييم الموردين          |
-| المخزون         | مركز الصلاحيات، الدفعات وتتبعها، خريطة المستودع، الجرد، الدوران وحد التنبيه، استلام بضاعة                |
-| المبيعات        | الفواتير وزاتكا، نقطة البيع، الطلبات، المرتجعات، الخصومات والكمية المجانية (10 + 1)                      |
+| المخزون         | مركز الصلاحيات، تجهيز الطلبات، الدفعات وتتبعها، خريطة المستودع، الجرد، حد التنبيه، استلام بضاعة          |
+| المبيعات        | عروض الأسعار، الطلبات وتسليمها، الفواتير وزاتكا، نقطة البيع، المرتجعات، الكمية المجانية (10 + 1)         |
 | العملاء         | كشف الحساب، حد الائتمان، مستندات فتح الآجل، الفروع والمعارض، العملاء المحتملون، التحصيل والتذكير         |
 | التوزيع         | المناديب على الخريطة، الأهداف والمتابعة الأسبوعية والعمولات، خطة 90 يوماً، الزيارات، الأسطول              |
 | المالية         | سندات القبض والصرف، الشيكات، القيود، الدليل، ميزان المراجعة، القوائم، البنوك، الموردون، الضريبة          |
 | الموارد البشرية | الموظفون، مسير الرواتب والتأمينات، الحضور والإجازات                                                      |
 | الامتثال        | صلاحية الإقامات والتراخيص والشهادات والاستمارات                                                          |
-| التقارير        | 28 تقريراً تُصدّر وتُطبع                                                                                     |
+| التقارير        | 32 تقريراً تُصدّر وتُطبع                                                                                     |
 | المساعد الذكي   | أسئلة بالعربي، شرح طريقة عمل كل خطوة، اقتراحات تعتمدها أو تتجاهلها، توقع الطلب                           |
 | الإعدادات       | بيانات الشركة، المستخدمون، الأدوار والصلاحيات، سجل التدقيق، الأمان وسجل الدخول، النسخ الاحتياطي          |
 
@@ -191,16 +200,16 @@ src/
     store.ts       the user's actions, kept as a log and replayed: one log for the demo, one for the company
     live.ts        the same when the company's server keeps the log
     entry.ts       what an entry goes through before it is recorded: the role, its shape (shapes.ts), its sense (rules.ts)
-    ops.ts         the operations, with salesOps.ts, shipOps.ts, companyOps.ts and adminOps.ts for their parts
+    ops.ts         the operations, with salesOps.ts, orderOps.ts, shipOps.ts, companyOps.ts and adminOps.ts for their parts
     engine.ts      posting rules: invoices, vouchers, credit notes, receiving, landed cost
     seed/          demo data rebuilt relative to today's date, the chart of accounts, a new company's empty books
     geo/           outlines for the maps
   lib/
     import/        which Excel sheets are known, what is read from them, and the mistakes found in them
-    reports/       the 28 reports
+    reports/       the 32 reports
     assistant/     the questions the assistant understands
     access.ts      what each role may see and do
-    *.ts           dates, Arabic number words, ZATCA QR, plan and commissions, shipments, stock turnover, VAT return, Excel reader
+    *.ts           dates, Arabic number words, ZATCA QR, plan and commissions, quotes and orders, shipments, turnover, VAT return, Excel reader
   components/      shared UI, charts, maps, printed papers, 3D truck
   pages/           one folder per section
 tests/             postings, plan, import, shipments, reports, assistant, roles, entry checks and server, and a month of work replayed on later days

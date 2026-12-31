@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { Send, Trash2 } from 'lucide-react';
 import type { POStatus, Product } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
-import { Button, Field, IconButton, Input, Modal, NumberInput, Select } from '../../components/ui';
+import { Badge, Button, Field, IconButton, Input, Modal, NumberInput, Select } from '../../components/ui';
 import { ProductCell } from '../../components/common';
 import { freeId } from '../../data/opsKit';
 import { productMap, stockByProduct, supplierMap, velocity } from '../../lib/selectors';
-import { arCount } from '../../lib/ar';
+import { arCartons, arCount } from '../../lib/ar';
 import { TODAY, addDays } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
 import { priceOf } from '../../lib/shipForm';
+import { shortages } from '../../lib/salesOrders';
 import { TRUCK_CBM, TRUCK_KG, onTheWay } from '../../lib/shipments';
 import { Capacity } from '../shipments/shared';
 import { SupplierPick } from './SupplierPick';
@@ -23,11 +24,14 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
   const [cover, setCover] = useState<number | ''>(45);
   const stock = stockByProduct(db),
     vel = velocity(db),
-    onWay = onTheWay(db);
+    onWay = onTheWay(db),
+    asked = shortages(db);
+  /** What will sell in these days beyond what is here and on the road, and never less than customers wait for already. */
   const refill = (p: Product, c: number) => ({
     productId: p.id,
-    qty: (Math.max(0, Math.ceil(((vel.get(p.id) ?? 0) * c - stock.get(p.id)!.sellable - (onWay.get(p.id) ?? 0)) / 10) * 10) ||
-      '') as number | '',
+    qty: (Math.ceil(
+      Math.max(0, (vel.get(p.id) ?? 0) * c - stock.get(p.id)!.sellable - (onWay.get(p.id) ?? 0), asked.get(p.id) ?? 0) / 10,
+    ) * 10 || '') as number | '',
     priceUsd: (priceOf(db, p) || '') as number | '',
   });
   const suggest = (sid: string, c: number) => db.products.filter(p => sid && p.supplierId === sid).map(p => refill(p, c));
@@ -71,7 +75,7 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       width={860}
       title="أمر شراء جديد"
-      sub="الكميات المقترحة محسوبة من سرعة البيع والمتاح وما هو في الطريق"
+      sub="الكميات المقترحة محسوبة من سرعة البيع والمتاح وما هو في الطريق وطلبات العملاء التي تنتظر"
       footer={
         <>
           <div className="me-auto text-sm">
@@ -128,6 +132,11 @@ export function NewOrder({ onClose }: { onClose: () => void }) {
                 <tr key={l.productId} className="border-t border-line">
                   <td className="px-3 py-1.5">
                     <ProductCell p={p} size={28} />
+                    {!!asked.get(p.id) && (
+                      <Badge tone="bad" className="mt-1">
+                        تنقص طلبات العملاء {arCartons(asked.get(p.id)!)}
+                      </Badge>
+                    )}
                   </td>
                   <td className="px-3 tabular-nums">{num(stock.get(p.id)!.sellable)}</td>
                   <td className="px-3 tabular-nums text-ink-3">{num(onWay.get(p.id) ?? 0)}</td>

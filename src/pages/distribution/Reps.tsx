@@ -23,6 +23,7 @@ import { ProductCell } from '../../components/common';
 import { ModuleSuggestions } from '../../components/ai';
 import { batchMap, customerMap, productMap, repCash } from '../../lib/selectors';
 import { bestOrder, routeKm } from '../../lib/route';
+import { dealOf } from '../../lib/salesOrders';
 import { TODAY, daysFromToday, fmtDateShort } from '../../lib/dates';
 import { compact, money, money0, num, pct } from '../../lib/format';
 import { arDays, arInvoices, arVisits } from '../../lib/ar';
@@ -305,15 +306,13 @@ export default function Reps() {
                           i + 1
                         )}
                       </span>
-                      <PageLink
-                        to={v.invoiceId ? `/sales/invoices/${v.invoiceId}` : `/customers/${c.id}`}
-                        className="min-w-0 flex-1 text-right"
-                        look=""
-                      >
+                      <PageLink to={dealOf(db, v)?.to ?? `/customers/${c.id}`} className="min-w-0 flex-1 text-right" look="">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-sm font-medium">{c.name}</span>
                           {v.amount ? (
                             <b className="text-xs tabular-nums text-ok">{money0(v.amount)}</b>
+                          ) : v.orderId ? (
+                            <Badge tone="plum">طلب للتسليم</Badge>
                           ) : v.status === 'next' ? (
                             <Badge tone="plum">التالية</Badge>
                           ) : null}

@@ -5,7 +5,8 @@ import { docExpiry } from '../selectors';
 import { setupSteps } from '../setup';
 import { REPORTS } from '../reports';
 import { SERVER } from '../../data/remote';
-import { NO, norm, stem, wordsOf, type Answer, type Rule } from './kit';
+import { NO, norm, stem, wordsOf, type Answer, type Question, type Rule } from './kit';
+import { QUOTE_WORDS } from './orders';
 
 type Link = NonNullable<Answer['links']>[number];
 /** One button for each place, the first one highlighted. */
@@ -87,6 +88,10 @@ const papers: Rule = ({ db, has }) => {
 
 interface Step {
   words: string[];
+  /** Pieces of text instead of single words. */
+  parts?: string[];
+  /** With one of these words the question is about something else. */
+  not?: string[];
   text: string;
   label: string;
   /** What it takes to do it. */
@@ -95,7 +100,25 @@ interface Step {
 }
 /** Putting a mistake right: nothing that is in the books is ever edited or deleted. */
 const FIX = ['صحح', 'اصحح', 'نصحح', 'تصحيح', 'عدل', 'اعدل', 'نعدل', 'تعديل', 'الغي', 'نلغي', 'الغاء', 'احذف', 'نحذف', 'حذف'];
+const FACTORY = ['شراء', 'اطلب', 'مشتريات', 'مورد', 'موردين', 'مصنع'],
+  ORDER = ['طلب', 'طلبات', 'طلبيه', 'طلبيات', 'اوردر'];
 const MEND: Step[] = [
+  {
+    words: [],
+    parts: QUOTE_WORDS,
+    text: 'افتح العرض واضغط «تعديل». العرض المرسل يبقى سعره ثابتاً للعميل، والسعر الأقل من قائمته يحتاج موافقة. وإذا لم يعجب العميل فاضغط «لم يتم» مع السبب.',
+    label: 'عروض الأسعار',
+    op: 'quoteSave',
+    to: '/sales/orders?tab=quotes',
+  },
+  {
+    words: ORDER,
+    not: [...FACTORY, 'فاتوره', 'فواتير'],
+    text: 'قبل التجهيز افتح الطلب واضغط «تعديل». وإذا بدأ تجهيزه فاضغط «إرجاع للتعديل» أولاً، فتُفك كراتينه المحجوزة. و«إلغاء الطلب» يطلب السبب، ويبقى الطلب في السجل ملغى.',
+    label: 'الطلبات',
+    op: 'orderSave',
+    to: '/sales/orders?tab=list',
+  },
   {
     words: ['شحنه', 'شحنات', 'شاحنه', 'حموله'],
     text: 'قبل انطلاق الشاحنة تعدّل الشحنة أو تحذفها من ملفها. وبعد الانطلاق اضغط «تراجع عن الانطلاق»، فتُلغى فاتورة المصنع بقيد عكسي، ثم عدّل الحمولة وسجّل الانطلاق من جديد. والمصروف الخطأ يُستبعد من مصاريف الشحنة نفسها.',
@@ -135,6 +158,22 @@ const MEND: Step[] = [
 
 /** Where to do each thing. The first line that has one of the question's words is the answer. */
 const HOW: Step[] = [
+  {
+    words: [],
+    parts: QUOTE_WORDS,
+    text: 'اضغط «إنشاء» في أعلى الشاشة ثم «عرض سعر». اختر العميل، أو العميل المحتمل من صفحته، ثم الأصناف والكميات. يُطبع بشعار الشركة أو يُرسل بالواتساب، وعند موافقة العميل يتحول إلى طلب بضغطة.',
+    label: 'عرض سعر جديد',
+    op: 'quoteSave',
+    to: '/sales/orders?new=quote',
+  },
+  {
+    words: ORDER,
+    not: FACTORY,
+    text: 'اضغط «إنشاء» في أعلى الشاشة ثم «طلب عميل». اختر العميل والأصناف وموعد التسليم، والنظام يبيّن الموجود وما مع الشاحنة. أمين المستودع يجهّزه من «تجهيز الطلبات»، ثم تُصدر الفاتورة منه.',
+    label: 'طلب جديد',
+    op: 'orderSave',
+    to: '/sales/orders?new=order',
+  },
   {
     words: ['جمركي', 'جمركيه', 'جمارك', 'جمرك', 'تخليص', 'فسح', 'رسوم'],
     text: 'من صفحة الجمارك والفسح اضغط مستند الشحنة واكتب رقمه وحالته. والرسوم والضريبة تُسجَّل من ملف الشحنة بزر «إضافة مصروف»، فتدخل الرسوم في تكلفة الكرتونة والضريبة في الإقرار.',
@@ -304,12 +343,15 @@ const HOW: Step[] = [
     to: '/import',
   },
 ];
-const how: Rule = ({ q, word, may }) => {
+/** Whether a step is what the question is about. */
+const about = ({ has, word }: Question, x: Step) => (word(...x.words) || has(...(x.parts ?? []))) && !word(...(x.not ?? []));
+const how: Rule = x => {
+  const { q, word, may } = x;
   if (
     !/(^|\s)(كيف (?!ال(?!غ))(ا|ن|ب|ممكن|فيني)|وين (الاقي|بلاقي|اضيف|بضيف|اسجل|بسجل|اعمل|بعمل|اكتب|بكتب|ممكن|فيني)|طريقه)/.test(q)
   )
     return;
-  const h = [...(word(...FIX) ? MEND : []), ...HOW].find(x => word(...x.words));
+  const h = [...(word(...FIX) ? MEND : []), ...HOW].find(s => about(x, s));
   return h && (may(h.op) ? { guide: true, text: h.text, links: [{ label: h.label, to: h.to, primary: true }] } : NO);
 };
 /** «المبيعات حسب المدينة»: opens the report whose title shares the most words with the question. */

@@ -21,7 +21,6 @@ import { mayOpen } from '../../lib/access';
 export interface NavItem {
   to: string;
   label: string;
-  badge?: string;
 }
 export interface NavGroup {
   key: string;
@@ -141,3 +140,10 @@ export const navFor = (role: Role | undefined) =>
 export const ALL_PAGES = NAV.flatMap(g =>
   g.items ? g.items.map(i => ({ ...i, group: g.label })) : [{ to: g.to!, label: g.label, group: '' }],
 );
+/** The menu entry that a page stands under: the longest address that its own begins with. A quote stands with the orders. */
+export function entryOf(path: string) {
+  const p = path.replace(/^\/sales\/quotes\b/, '/sales/orders');
+  return ALL_PAGES.map(i => i.to)
+    .filter(to => p === to || (to !== '/' && p.startsWith(`${to}/`)))
+    .sort((a, b) => b.length - a.length)[0];
+}

@@ -12,6 +12,7 @@ import {
   Printer,
 } from 'lucide-react';
 import type { Batch } from '../../data/types';
+import { freeOf } from '../../data/engine';
 import { useAct, useDB, useMay } from '../../data/store';
 import {
   Badge,
@@ -30,6 +31,7 @@ import {
 } from '../../components/ui';
 import { BATCH_STATUS, Barcode, daysText, ProductCell, QR } from '../../components/common';
 import { Logo } from '../../components/brand';
+import { BatchHolds } from '../../components/orders/History';
 import { BUCKET_TONE, customerMap, expiryInfo, madeOn, productMap, velocity } from '../../lib/selectors';
 import { TODAY, addDays, fmtDate, fmtHijri } from '../../lib/dates';
 import { money, money0, num } from '../../lib/format';
@@ -116,8 +118,9 @@ export function PromoModal({ batch, onClose }: { batch: Batch; onClose: () => vo
 }
 export function DisposeModal({ batch, onClose }: { batch: Batch; onClose: () => void }) {
   const act = useAct(),
-    may = useMay();
-  const [qty, setQty] = useState<number | ''>(batch.qty);
+    may = useMay(),
+    free = freeOf(batch);
+  const [qty, setQty] = useState<number | ''>(free);
   const [reason, setReason] = useState('انتهاء الصلاحية - محضر إتلاف');
   const value = Number(qty || 0) * batch.unitCost;
   return (
@@ -133,7 +136,7 @@ export function DisposeModal({ batch, onClose }: { batch: Batch; onClose: () => 
           <Button
             variant="danger"
             icon={<Trash2 className="h-4 w-4" />}
-            disabled={!qty || Number(qty) > batch.qty || Number(qty) <= 0}
+            disabled={!qty || Number(qty) > free || Number(qty) <= 0}
             onClick={async () => {
               const r = await act('dispose', { batchId: batch.id, qty: Number(qty), reason });
               if (r.ok) onClose();
@@ -145,17 +148,18 @@ export function DisposeModal({ batch, onClose }: { batch: Batch; onClose: () => 
       }
     >
       <div className="grid grid-cols-2 gap-3">
-        <Field
-          label="الكمية (كرتونة)"
-          hint={`المتوفر ${num(batch.qty)}`}
-          error={Number(qty) > batch.qty ? 'أكبر من المتوفر' : undefined}
-        >
+        <Field label="الكمية (كرتونة)" hint={`المتوفر ${num(free)}`} error={Number(qty) > free ? 'أكبر من المتوفر' : undefined}>
           <NumberInput whole value={qty} onValue={setQty} />
         </Field>
         <Field label="السبب">
           <Input value={reason} onChange={e => setReason(e.target.value)} />
         </Field>
       </div>
+      {!!batch.held && (
+        <div className="mt-3 rounded-xl bg-warn-bg px-3 py-2 text-xs leading-5 text-warn">
+          محجوز من الدفعة {arCartons(batch.held)} لطلب جاهز. إذا كانت ستُتلف أيضاً فأرجع الطلب للتعديل أولاً.
+        </div>
+      )}
       {may('cost') && (
         <>
           <div className="mt-4 text-2xs font-semibold text-ink-3">القيد الذي سيترحّل</div>
@@ -460,6 +464,11 @@ export function BatchDrawer({
               </div>
             ))}
           </div>
+          {!!batch.held && (
+            <div className="mt-3">
+              <BatchHolds b={batch} />
+            </div>
+          )}
           <Section title="توقع التصريف">
             <div className="rounded-xl border border-line p-3 text-sm leading-6">
               {batch.qty === 0 ? (

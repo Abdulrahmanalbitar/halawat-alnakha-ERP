@@ -31,6 +31,7 @@ import {
   cartonsIn,
   fillOf,
   isOpen,
+  leftOn,
   orderBrief,
   partyOf,
   quoteState,
@@ -147,8 +148,6 @@ export default function Orders() {
   );
 }
 
-/** The day an order left: its last step. Orders that came with older books have only the day they were promised for. */
-const leftOn = (o: SalesOrder) => o.steps?.findLast(s => s.what === 'delivered')?.at.slice(0, 10) ?? o.deliveryDate;
 const isRecent = (o: SalesOrder) => leftOn(o) > addDays(TODAY, -RECENT);
 
 function Board({ onPost }: { onPost: (o: SalesOrder) => void }) {

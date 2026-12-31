@@ -1,17 +1,14 @@
 import { Gift } from 'lucide-react';
 import type { Visit } from '../../data/types';
-import { useDB, useMay } from '../../data/store';
+import { useDB } from '../../data/store';
 import { VISIT_GOAL, VISIT_KIND } from '../../lib/plan';
 import { repMap } from '../../lib/selectors';
 import { fmtDateShort } from '../../lib/dates';
-import { money0 } from '../../lib/format';
-import { PageLink } from '../ui';
-import { KIND_ICON, VisitBadge } from '.';
+import { KIND_ICON, VisitBadge, VisitDeal } from '.';
 
 /** The contacts with one customer, branch or lead as a timeline, the newest first. */
 export function ContactLog({ visits, limit = 30, empty }: { visits: Visit[]; limit?: number; empty: string }) {
   const db = useDB(),
-    may = useMay(),
     rm = repMap(db),
     list = [...visits].sort((a, b) => b.date.localeCompare(a.date) || b.plannedTime.localeCompare(a.plannedTime)).slice(0, limit);
   if (!list.length) return <div className="rounded-xl bg-canvas py-6 text-center text-xs text-ink-3">{empty}</div>;
@@ -29,15 +26,7 @@ export function ContactLog({ visits, limit = 30, empty }: { visits: Visit[]; lim
                 <span className="font-medium">{VISIT_GOAL[v.goal]}</span>
                 <VisitBadge v={v} />
                 {v.samples && <Gift className="h-3.5 w-3.5 text-gold-600" aria-label="سلّم عينات" />}
-                {v.invoiceId && (
-                  <PageLink
-                    to={`/sales/invoices/${v.invoiceId}`}
-                    className="text-xs font-semibold text-ok"
-                    look="hover:underline"
-                  >
-                    {may('money') ? `${money0(v.amount ?? 0)} ر.س` : 'طلبية جديدة'}
-                  </PageLink>
-                )}
+                <VisitDeal v={v} />
               </div>
               <div className="text-2xs text-ink-3">
                 {VISIT_KIND[v.kind]} · {fmtDateShort(v.date)} · {rm.get(v.repId)?.name ?? '—'}

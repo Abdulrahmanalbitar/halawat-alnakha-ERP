@@ -209,7 +209,8 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     if (!prod) throw new PostingError('الصنف غير موجود');
     if (it.batchId) {
       const b = db.batches.find(x => x.id === it.batchId);
-      if (!b || freeOf(b) - (reserved.get(b.id) ?? 0) < it.qty) throw new PostingError(`الكمية غير متوفرة في الدفعة ${b?.lot ?? ''}`);
+      if (!b || freeOf(b) - (reserved.get(b.id) ?? 0) < it.qty)
+        throw new PostingError(`الكمية غير متوفرة في الدفعة ${b?.lot ?? ''}`);
       reserved.set(b.id, (reserved.get(b.id) ?? 0) + it.qty);
       plan.push({ batch: b, qty: it.qty, item: it });
       continue;

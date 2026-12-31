@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Plus, ScanBarcode } from 'lucide-react';
-import type { Stocktake } from '../../data/types';
+import type { Batch, Stocktake } from '../../data/types';
 import { UNREAD, useAct, useDB, useMay, useStore } from '../../data/store';
 import {
   Badge,
@@ -178,6 +178,10 @@ const nextCount = (box: HTMLInputElement) => {
   else box.blur();
 };
 
+/** Cartons that wait beside the door for an order. They still belong to the batch, so they are counted with it. */
+const Aside = ({ b }: { b: Batch }) =>
+  !!b.held && <span className="text-plum-700"> · منها {arCartons(b.held)} مجهّزة لطلب، عدّها معها</span>;
+
 /** A barcode reader types the code and presses Enter. The batch comes up, its cartons are typed, and Enter goes back for the next code. */
 function Scan({ st }: { st: Stocktake }) {
   const db = useDB(),
@@ -230,6 +234,7 @@ function Scan({ st }: { st: Stocktake }) {
           <Count key={at} autoFocus st={st} line={line} onEnter={done} />
           <div className="col-span-2 text-xs text-ink-2">
             الموقع <b className="num">{bm.get(at)!.location}</b> · تنتهي {fmtDate(bm.get(at)!.expiryDate)}
+            <Aside b={bm.get(at)!} />
           </div>
           {found.length > 1 && (
             <div className="col-span-2 flex flex-wrap items-center gap-1.5 text-2xs text-ink-3">
@@ -318,7 +323,12 @@ function Sheet({ st }: { st: Stocktake }) {
               cell: l => (
                 <ProductCell
                   p={pm.get(bm.get(l.batchId)!.productId)!}
-                  sub={<span className="num">{bm.get(l.batchId)!.lot}</span>}
+                  sub={
+                    <>
+                      <span className="num">{bm.get(l.batchId)!.lot}</span>
+                      {editable && <Aside b={bm.get(l.batchId)!} />}
+                    </>
+                  }
                 />
               ),
             },

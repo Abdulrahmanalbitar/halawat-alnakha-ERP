@@ -3,7 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Printer, RefreshCw, RotateCcw, ShieldCheck, Wallet } from 'lucide-react';
 import { useAct, useDB, useMay } from '../../data/store';
 import type { Invoice } from '../../data/types';
-import { Badge, Button, Card, CardHeader, IconButton, KV, NotThere, PageHeader } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, IconButton, KV, NotThere, PageHeader, PageLink, Segmented } from '../../components/ui';
+import { DeliveryNote } from '../../components/orders/papers';
+import { partyOf } from '../../lib/salesOrders';
 import { QR } from '../../components/common';
 import { PaperHead } from '../../components/print/PaperHead';
 import { PaperFacts, PaperParty, PaperTable, PaperTotals } from '../../components/print/parts';
@@ -34,7 +36,8 @@ function InvoicePaper({ i }: { i: Invoice }) {
     act = useAct(),
     may = useMay(),
     nav = useNavigate();
-  const [ret, setRet] = useState(false);
+  const [ret, setRet] = useState(false),
+    [view, setView] = useState<'invoice' | 'note'>('invoice');
   const c = customerMap(db).get(i.customerId)!,
     pm = productMap(db),
     bm = batchMap(db),
@@ -42,7 +45,12 @@ function InvoicePaper({ i }: { i: Invoice }) {
     paper = paperOf(i),
     st = payState(db, i),
     out = outstanding(db).get(i.id) ?? 0,
-    margin = i.net ? (i.net - i.cost) / i.net : 0;
+    margin = i.net ? (i.net - i.cost) / i.net : 0,
+    order = i.orderId && (
+      <PageLink to={`/sales/orders/${i.orderId}`} className="num" look="text-plum-700 hover:underline print:text-ink">
+        {i.orderId}
+      </PageLink>
+    );
   return (
     <div>
       <PageHeader
@@ -90,73 +98,101 @@ function InvoicePaper({ i }: { i: Invoice }) {
         }
       />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_330px]">
-        <Card className="print-sheet !p-4 sm:!p-7">
-          <PaperHead title={paper.title} en={paper.en} />
-          <div className="grid grid-cols-1 gap-6 py-5 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-            <PaperParty name={c.name} place={[c.district, c.city].filter(Boolean).join('، ')} vatNo={c.vatNo} />
-            <PaperFacts
-              rows={[
+        <div className="min-w-0">
+          {i.channel !== 'pos' && (
+            <div className="no-print mb-3">
+              <Segmented
+                value={view}
+                onChange={setView}
+                items={[
+                  { value: 'invoice', label: 'الفاتورة' },
+                  { value: 'note', label: 'سند التسليم' },
+                ]}
+              />
+            </div>
+          )}
+          {view === 'note' ? (
+            <DeliveryNote
+              party={partyOf(db, i)}
+              lines={i.lines}
+              note={db.orders.find(o => o.id === i.orderId)?.note}
+              facts={[
+                ['رقم الطلب', order],
                 ['رقم الفاتورة', <span className="num">{i.id}</span>],
-                [
-                  'التاريخ',
-                  <>
-                    {fmtDate(i.date)} <span className="num">{i.time}</span>
-                  </>,
-                ],
-                ['هجري', fmtHijri(i.date)],
-                ['الدفع', PAYMENT[i.payment]],
-                ['الاستحقاق', fmtDate(i.dueDate)],
-                ['الطلب', i.orderId && <span className="num">{i.orderId}</span>],
+                ['التاريخ', fmtDate(i.date)],
+                ['المندوب', i.repId && repMap(db).get(i.repId)?.name],
               ]}
             />
-            {paper.official ? (
-              <QR text={zatcaQr(co.name, co.vatNo, `${i.date}T${i.time}:00`, i.total, i.vat)} size={104} />
-            ) : (
-              <div className="flex h-[104px] w-[104px] items-center justify-center self-start rounded-xl border border-dashed border-line-2 p-2 text-center text-2xs leading-5 text-ink-3">
-                {INTERNAL}
+          ) : (
+            <Card className="print-sheet !p-4 sm:!p-7">
+              <PaperHead title={paper.title} en={paper.en} />
+              <div className="grid grid-cols-1 gap-6 py-5 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                <PaperParty name={c.name} place={[c.district, c.city].filter(Boolean).join('، ')} vatNo={c.vatNo} />
+                <PaperFacts
+                  rows={[
+                    ['رقم الفاتورة', <span className="num">{i.id}</span>],
+                    [
+                      'التاريخ',
+                      <>
+                        {fmtDate(i.date)} <span className="num">{i.time}</span>
+                      </>,
+                    ],
+                    ['هجري', fmtHijri(i.date)],
+                    ['الدفع', PAYMENT[i.payment]],
+                    ['الاستحقاق', fmtDate(i.dueDate)],
+                    ['الطلب', order],
+                  ]}
+                />
+                {paper.official ? (
+                  <QR text={zatcaQr(co.name, co.vatNo, `${i.date}T${i.time}:00`, i.total, i.vat)} size={104} />
+                ) : (
+                  <div className="flex h-[104px] w-[104px] items-center justify-center self-start rounded-xl border border-dashed border-line-2 p-2 text-center text-2xs leading-5 text-ink-3">
+                    {INTERNAL}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <PaperTable
-            words={3}
-            heads={['#', 'الصنف', 'الدفعة والانتهاء', 'الكمية', 'السعر', 'الخصم', 'الصافي', 'الضريبة', 'الإجمالي']}
-          >
-            {i.lines.map((l, k) => {
-              const n = l.qty * l.price * (1 - l.discPct / 100),
-                b = bm.get(l.batchId),
-                p = pm.get(l.productId)!,
-                free = freeIn(db, i.lines, l);
-              return (
-                <tr key={k} className="border-b border-line">
-                  <td className="px-2 py-2 text-ink-4">{k + 1}</td>
-                  <td className="px-2">
-                    <div className="font-medium">{p.name}</div>
-                    {free > 0 && i.lines.findIndex(x => x.productId === l.productId) === k && (
-                      <div className="text-2xs text-gold-700">منها {arCartons(free)} مجاناً ضمن العرض</div>
-                    )}
-                    <div className="text-2xs text-ink-4" dir="ltr" style={{ textAlign: 'right' }}>
-                      {p.nameEn}
-                    </div>
-                  </td>
-                  <td className="px-2 text-xs">
-                    <span className="num">{b?.lot}</span>
-                    <div className="text-2xs text-ink-3">ينتهي {fmtDate(b?.expiryDate)}</div>
-                  </td>
-                  <td className="px-2 text-left tabular-nums">{num(l.qty)}</td>
-                  <td className="px-2 text-left tabular-nums">{money(l.price)}</td>
-                  <td className="px-2 text-left tabular-nums">{l.discPct ? discText(l.discPct) : '—'}</td>
-                  <td className="px-2 text-left tabular-nums">{money(n)}</td>
-                  <td className="px-2 text-left tabular-nums">{money(n * 0.15)}</td>
-                  <td className="px-2 text-left font-medium tabular-nums">{money(n * 1.15)}</td>
-                </tr>
-              );
-            })}
-          </PaperTable>
-          <PaperTotals t={i} />
-          {co.invoiceNote && (
-            <div className="whitespace-pre-line mt-6 border-t border-line pt-3 text-2xs text-ink-4">{co.invoiceNote}</div>
+              <PaperTable
+                words={3}
+                heads={['#', 'الصنف', 'الدفعة والانتهاء', 'الكمية', 'السعر', 'الخصم', 'الصافي', 'الضريبة', 'الإجمالي']}
+              >
+                {i.lines.map((l, k) => {
+                  const n = l.qty * l.price * (1 - l.discPct / 100),
+                    b = bm.get(l.batchId),
+                    p = pm.get(l.productId)!,
+                    free = freeIn(db, i.lines, l);
+                  return (
+                    <tr key={k} className="border-b border-line">
+                      <td className="px-2 py-2 text-ink-4">{k + 1}</td>
+                      <td className="px-2">
+                        <div className="font-medium">{p.name}</div>
+                        {free > 0 && i.lines.findIndex(x => x.productId === l.productId) === k && (
+                          <div className="text-2xs text-gold-700">منها {arCartons(free)} مجاناً ضمن العرض</div>
+                        )}
+                        <div className="text-2xs text-ink-4" dir="ltr" style={{ textAlign: 'right' }}>
+                          {p.nameEn}
+                        </div>
+                      </td>
+                      <td className="px-2 text-xs">
+                        <span className="num">{b?.lot}</span>
+                        <div className="text-2xs text-ink-3">ينتهي {fmtDate(b?.expiryDate)}</div>
+                      </td>
+                      <td className="px-2 text-left tabular-nums">{num(l.qty)}</td>
+                      <td className="px-2 text-left tabular-nums">{money(l.price)}</td>
+                      <td className="px-2 text-left tabular-nums">{l.discPct ? discText(l.discPct) : '—'}</td>
+                      <td className="px-2 text-left tabular-nums">{money(n)}</td>
+                      <td className="px-2 text-left tabular-nums">{money(n * 0.15)}</td>
+                      <td className="px-2 text-left font-medium tabular-nums">{money(n * 1.15)}</td>
+                    </tr>
+                  );
+                })}
+              </PaperTable>
+              <PaperTotals t={i} />
+              {co.invoiceNote && (
+                <div className="whitespace-pre-line mt-6 border-t border-line pt-3 text-2xs text-ink-4">{co.invoiceNote}</div>
+              )}
+            </Card>
           )}
-        </Card>
+        </div>
         <div className="no-print space-y-4">
           <Card>
             <CardHeader

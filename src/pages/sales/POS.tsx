@@ -15,7 +15,7 @@ import {
 import type { Invoice } from '../../data/types';
 import { SERVER } from '../../data/remote';
 import { useAct, useDB, useMay, useStore } from '../../data/store';
-import { invoiceTotals } from '../../data/engine';
+import { batchAvailable, invoiceTotals } from '../../data/engine';
 import { Badge, Button, Card, cn, Empty, IconButton, LinkButton, Modal, NumberInput, Select } from '../../components/ui';
 import { QR } from '../../components/common';
 import { Logo, ProductIcon } from '../../components/brand';
@@ -56,12 +56,7 @@ export default function POS() {
   const nextExp = useMemo(() => {
     const m = new Map<string, string>();
     for (const b of db.batches)
-      if (
-        b.status === 'available' &&
-        b.qty > 0 &&
-        b.expiryDate > TODAY &&
-        (!m.has(b.productId) || b.expiryDate < m.get(b.productId)!)
-      )
+      if (batchAvailable(b) && b.expiryDate > TODAY && (!m.has(b.productId) || b.expiryDate < m.get(b.productId)!))
         m.set(b.productId, b.expiryDate);
     return m;
   }, [db]);

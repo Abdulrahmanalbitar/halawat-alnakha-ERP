@@ -2,12 +2,14 @@ import type { DB } from '../../data/types';
 import { mayOpen, mayTry, roleOf, sees } from '../access';
 import { realCustomers } from '../customers';
 import { REPORTS } from '../reports';
+import { quoteState, waiting } from '../salesOrders';
 import { setupSteps } from '../setup';
 import { missingPapers } from '../shipments';
 import { FIELD_RULES as F } from './field';
 import { GUIDE_RULES as G } from './guide';
 import { NO, find, norm, stem, wordsOf, type Answer, type Question, type Rule } from './kit';
 import { MONEY_RULES as M } from './money';
+import { ORDER_RULES as O } from './orders';
 import { PAPER_RULES, PARTY_RULES as P, sampleReceipt } from './records';
 import { SHIP_RULES as T } from './ships';
 import { STOCK_RULES as S } from './stock';
@@ -22,6 +24,10 @@ type Part = Parameters<typeof sees>[1];
  */
 const RULES: [rule: Rule, ...parts: Part[]][] = [
   [G.how],
+  [O.write],
+  [O.theOrder, 'orders'],
+  [O.theQuote, 'quotes'],
+  [O.pick, 'orders'],
   [G.setup],
   ...PAPER_RULES.map((r): [Rule] => [r]),
   [T.load, 'shipments'],
@@ -29,6 +35,8 @@ const RULES: [rule: Rule, ...parts: Part[]][] = [
   [T.cost, 'cost'],
   [T.where, 'shipments'],
   [G.report],
+  [O.quotes, 'quotes'],
+  [O.orders, 'orders'],
   [F.city, 'money'],
   [F.commissions, 'commissions', 'money'],
   [F.visits, 'visits'],
@@ -128,6 +136,7 @@ export function quickQuestions(db: DB): string[] {
     [db.mode === 'company' && setupSteps(db).some(s => !s.done), 'شو باقي لنبدأ الشغل؟'],
     [true, 'شو لازم أعمل اليوم؟'],
     [money && db.reps.length, 'كم وصلنا من هدف الشهر؟'],
+    [waiting(db).length, 'شو الطلبات المطلوب تجهيزها؟'],
     [live, 'وين الشاحنة الآن؟'],
     [live, 'شو حمولة الشاحنة وصلاحيتها؟'],
     [db.shipments.some(s => missingPapers(s).length), 'شو المستندات الناقصة للشحنات؟'],
@@ -139,6 +148,7 @@ export function quickQuestions(db: DB): string[] {
     [db.batches.length, 'شو الأصناف الناقصة؟'],
     [db.batches.length && sold, 'شو الأصناف الراكدة؟'],
     [db.leads.length, 'شو وضع العملاء المحتملين؟'],
+    [db.quotes.some(q => quoteState(db, q) === 'sent'), 'شو وضع عروض الأسعار؟'],
     [sees(db, 'commissions') && money && db.reps.length && sold, 'كم عمولات المناديب؟'],
     [sees(db, 'cost') && db.shipments.some(s => s.costs.length), 'كم تكلف الكرتونة الواصلة؟'],
     [sees(db, 'accounts'), 'كم السيولة؟'],
