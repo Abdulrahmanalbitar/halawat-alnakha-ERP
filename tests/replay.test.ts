@@ -166,6 +166,15 @@ const visit = {
 const line = (qty: number, x: object = {}) => ({ productId: 'P-1', qty, price: 90, ...x });
 const quote = { id: '', customerId: 'C-0002', repId: 'R-01', lines: [line(12, { price: 88 })], validTo: '2027-01-20' };
 const wanted = { id: '', customerId: 'C-0003', repId: 'R-02', lines: [line(50)], deliveryDate: '2027-01-27' };
+const ADDRESS = { street: 'شارع تجريبي', building: '1234', district: 'حي تجريبي', city: 'الرياض', postal: '12345' };
+/** Some cartons of the last sale come back. */
+const back = (qty: number) => (db: DB) => ({
+  date: '2027-02-08',
+  invoiceId: db.invoices.at(-1)!.id,
+  lines: [{ batchId: db.invoices.at(-1)!.lines[0].batchId, qty }],
+  reason: 'تالف',
+  restock: false,
+});
 const MONTH: [string, Step[]][] = [
   [
     '2027-01-02',
@@ -553,6 +562,32 @@ const MONTH: [string, Step[]][] = [
       ['orderSave', { order: { ...wanted, customerId: 'C-0002', lines: [line(2)], deliveryDate: '2027-02-09' } }],
     ],
   ],
+  [
+    '2027-02-08',
+    [
+      ['companySave', { company: { crNo: '1010000000', ...ADDRESS, plot: '7714' } }],
+      ['customerSave', { id: 'C-0002', patch: { vatNo: '311111111111113', ...ADDRESS } }],
+      ['zatcaStart', { stage: 'phase1' }],
+      ['invoice', sale({ date: '2027-02-08', payment: 'cash', items: [line(4)] })],
+      ['zatcaStop', {}],
+      // A tax invoice keeps its kind of return, and the next sale is a copy for the office
+      ['creditNote', back(1)],
+      ['invoice', sale({ date: '2027-02-08', payment: 'cash', items: [line(4)] })],
+      // The link itself, as the server writes it down
+      ['zatcaStart', { stage: 'linked', seq: { 'INV-2027': 40 } }],
+      ['creditNote', db => ({ ...back(1)(db), of: 'OLD-88' })],
+      ['zatcaAnswer', db => ({ id: db.creditNotes.at(-1)!.id, status: 'cleared' })],
+      ['invoice', sale({ date: '2027-02-08', payment: 'cash', items: [line(3)] })],
+      ['zatcaAnswer', db => ({ id: db.invoices.at(-1)!.id, status: 'rejected', error: 'BR-KSA-44' })],
+      ['zatcaAgain', db => ({ id: db.invoices.at(-1)!.id })],
+      ['zatcaAnswer', db => ({ id: db.invoices.at(-1)!.id, status: 'cleared' })],
+      ['invoice', sale({ date: '2027-02-08', payment: 'cash', items: [line(2)] })],
+      ['zatcaAnswer', db => ({ id: db.invoices.at(-1)!.id, status: 'rejected', error: 'BR-KSA-44' })],
+      ['creditNote', back(2)],
+      ['invoice', sale({ date: '2027-02-08', customerId: 'C-0003', repId: 'R-02', payment: 'cash', items: [line(1)] })],
+      ['zatcaAnswer', db => ({ id: db.invoices.at(-1)!.id, status: 'reported' })],
+    ],
+  ],
 ];
 
 /** The app as someone opens it on that day: every module starts afresh, then the saved log is applied. */
@@ -604,8 +639,8 @@ it('gives the same books whenever the log is opened', async () => {
   }
   // An operation that is added later belongs in this month too
   const done = new Set((JSON.parse(saved) as Op[]).map(o => o.t));
-  for (const file of ['salesOps', 'fieldOps', 'orderOps', 'companyOps', 'adminOps', 'shipOps'] as const) {
-    const ops = Object.values(await import(`../src/data/${file}.ts`)).find(x => typeof x === 'object') as object;
+  for (const file of ['salesOps', 'fieldOps', 'orderOps', 'taxOps', 'companyOps', 'adminOps', 'shipOps'] as const) {
+    const ops = Object.values(await import(`../src/data/${file}.ts`)).findLast(x => typeof x === 'object') as object;
     for (const t of Object.keys(ops)) expect(done, `${file}: ${t}`).toContain(t);
   }
   // At a release: RELEASED=2027-01-31 npx vitest run tests/replay.test.ts   keeps this month for released.test.ts

@@ -23,6 +23,7 @@ import { WALK_IN } from '../../lib/customers';
 import { TODAY, daysFromToday, fmtDate } from '../../lib/dates';
 import { buyerGaps, companyGaps, taxDoc, isNote, unanswered } from '../../lib/einvoice/paper';
 import { num } from '../../lib/format';
+import { normalizeDigits } from '../../lib/num';
 import { customerMap } from '../../lib/selectors';
 import { kindFor } from '../../lib/zatca';
 import { Password, Wrong } from '../door/parts';
@@ -54,7 +55,8 @@ export interface LinkState {
   reported: number;
   last?: { at: string; status: number };
   trouble?: string;
-  behind?: boolean;
+  /** The books came here from another machine, which may have issued papers that they do not have. */
+  moved?: boolean;
 }
 const PORTAL = 'https://fatoora.zatca.gov.sa/',
   SAID: Record<Tried['state'], { label: string; tone: Tone }> = {
@@ -265,6 +267,7 @@ function Link({ state, again }: { state: LinkState; again: () => Promise<void> }
         {(ask === 'trial' || ask === 'real') && (
           <CodeModal
             trial={ask === 'trial'}
+            moved={state.moved}
             group={db.company.vatNo[10] === '1'}
             onClose={() => setAsk(undefined)}
             again={again}
@@ -561,25 +564,27 @@ function Results({ at, list }: { at: string; list: Tried[] }) {
 /** Asks for the code from the company's page on the Fatoora portal, and says where it is found. */
 function CodeModal({
   trial,
+  moved,
   group,
   onClose,
   again,
 }: {
   trial: boolean;
+  moved?: boolean;
   /** The tax number belongs to a group of companies. */
   group: boolean;
   onClose: () => void;
   again: () => Promise<void>;
 }) {
-  const [code, setCode] = useState(''),
+  const db = useDB(),
+    [code, setCode] = useState(''),
     [member, setMember] = useState(''),
+    [invoice, setInvoice] = useState(db.invoices.findLast(i => !i.opening)?.id ?? ''),
+    [note, setNote] = useState(db.creditNotes.at(-1)?.id ?? ''),
     [password, setPassword] = useState(''),
     [busy, setBusy] = useState(false);
-  const digits = (s: string, n: number) =>
-    s
-      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-      .replace(/\D/g, '')
-      .slice(0, n);
+  const digits = (s: string, n: number) => normalizeDigits(s).replace(/\D/g, '').slice(0, n),
+    lost = moved && !trial;
   return (
     <Modal
       open
@@ -595,7 +600,7 @@ function CodeModal({
             disabled={busy || code.length !== 6 || !password || (group && member.length !== 10)}
             onClick={async () => {
               setBusy(true);
-              const r = await tell('zatca/link', { trial, code, password, member });
+              const r = await tell('zatca/link', { trial, code, password, member, ...(lost ? { invoice, note } : {}) });
               setBusy(false);
               if (!r) return;
               onClose();
@@ -644,6 +649,24 @@ function CodeModal({
           value={password}
           onChange={e => setPassword(e.target.value)}
         />
+        {lost && (
+          <>
+            <p className="rounded-xl bg-gold-50 px-3 py-2 text-xs leading-6 text-gold-700 sm:col-span-2">
+              الدفاتر على هذا السيرفر رجعت من نسخة احتياطية. إذا صدرت أوراق بعد تلك النسخة فاكتب آخر رقم منها، حتى لا يأخذ عميل
+              آخر الرقم نفسه.
+            </p>
+            {(
+              [
+                ['آخر فاتورة عند عميل', invoice, setInvoice],
+                ['آخر إشعار دائن', note, setNote],
+              ] as const
+            ).map(([label, value, set]) => (
+              <Field key={label} label={label}>
+                <Input dir="ltr" value={value} onChange={e => set(normalizeDigits(e.target.value).trim().toUpperCase())} />
+              </Field>
+            ))}
+          </>
+        )}
         {group && (
           <Field
             label="الرقم المميز للشركة (TIN)"

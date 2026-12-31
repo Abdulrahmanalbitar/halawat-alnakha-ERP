@@ -219,7 +219,10 @@ export function serve(books: Books, door: Door, keeper: Keeper, envoy: Envoy, se
       async a => {
         const env: Env = a.body.trial ? 'simulation' : 'production';
         await door.confirm(a.me!, a.body.password, a.from);
-        void envoy.link(env, String(a.body.code ?? '').trim(), caller(a), String(a.body.member ?? '').trim());
+        const [code, member, ...last] = [a.body.code, a.body.member, a.body.invoice, a.body.note].map(x =>
+          String(x ?? '').trim(),
+        );
+        void envoy.link(env, code, caller(a), member, last);
         door.note('zatca', a.me, a.from.ip, env === 'production' ? 'طلب شهادة من زاتكا للربط' : 'طلب شهادة من زاتكا للتجربة');
         return envoy.state();
       },

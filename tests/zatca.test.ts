@@ -354,6 +354,7 @@ describe('tax invoices', () => {
     clock('2027-01-14T11:40:00');
     o.envoy.work();
     await until(() => real().length === 1);
+    await rested(o);
     zatca.mood.lost = false;
     clock('2027-01-14T12:40:00');
     o.envoy.work();
@@ -400,9 +401,19 @@ describe('tax invoices', () => {
       boss = await linked(o),
       first = await sold(boss);
     await settled(o, first);
+    const acc = await hired(o, boss, 'acc', 'accountant'),
+      hears = async (d: Device) => {
+        const { v, seal } = (await d.get('/api/state')).body;
+        let said = '';
+        (await d.open(`/api/live?v=${v}&seal=${seal}`)).on('data', x => (said += x));
+        return () => said.includes('event: session');
+      },
+      [manager, other] = [await hears(boss), await hears(acc)];
     zatca.mood.revoked.add(zatca.units[0].serial);
     const id = await sold(boss);
-    await until(() => o.envoy.needs === 'link');
+    // The manager's open screen learns by itself that something is wrong
+    await until(manager);
+    expect([o.envoy.needs, other()]).toEqual(['link', false]);
     expect(status(o, id)).toBe('pending');
     expect((await boss.get('/api/session')).body.zatca).toBe('link');
     expect((await boss.get('/api/zatca')).body.trouble).toMatch(/اربطه من جديد/);
@@ -443,8 +454,22 @@ describe('tax invoices', () => {
     // Another machine has no key: nothing goes out in the name of the company
     const other = mkdtempSync(join(tmpdir(), 'office-'));
     next.store.copyTo(join(other, 'company.db'));
-    const third = await at(other);
+    const third = await at(other),
+      there = third.device('manager');
     expect(third.envoy.needs).toBe('link');
+    await there.post('/api/login', { login: BOSS.login, password: BOSS.password });
+    expect((await there.get('/api/zatca')).body.moved).toBe(true);
+    // What the lost machine issued after that copy only the papers can tell
+    const say = async (invoice: string) =>
+      (await there.post('/api/zatca/link', { code: '123456', password: BOSS.password, invoice, note: '' })).body.error;
+    expect(await say('00009')).toBe('اكتب الرقم كما هو على الورقة، مثل INV-2027-00045');
+    expect(await say('INV-2027-90000')).toMatch(/بعيد عن آخر رقم/);
+    await link(third, there, { invoice: 'INV-2027-00009', note: '' });
+    expect((await there.get('/api/zatca')).body).toMatchObject({ link: { usable: true } });
+    expect((await there.get('/api/zatca')).body.moved).toBeUndefined();
+    const after = await sold(there);
+    await settled(third, after);
+    expect(after).toBe('INV-2027-00010');
   });
 
   it('are kept as files for the people of the accounts, and a rep gets only his own', async () => {

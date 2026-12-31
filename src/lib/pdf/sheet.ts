@@ -138,29 +138,44 @@ export class Sheet {
     this.doc.endMarkedContent();
   }
 
-  private pick = ({ size = 9, bold }: Pick<Words, 'size' | 'bold'>) => this.doc.font(bold ? 'bold' : 'regular', size);
-  width(w: Words) {
-    this.pick(w);
-    return drawn(w.text, w.ltr).reduce((n, x) => n + this.doc.widthOfString(x, { features: [] }), 0);
+  /** The pieces of a line in the order in which they are drawn, and how wide each of them is. */
+  private pieces({ text, size = 9, bold, ltr }: Words) {
+    this.doc.font(bold ? 'bold' : 'regular', size);
+    return drawn(text, ltr).map(run => ({ run, wide: this.doc.widthOfString(run, { features: [] }) }));
   }
+  width = (w: Words) => this.pieces(w).reduce((n, x) => n + x.wide, 0);
+  /** Letters join inside a word only, so a line is as wide as its words and the gaps between them. The same words come back often. */
+  private wide(w: Words, text: string) {
+    const key = `${w.bold ? 'bold' : ''} ${text}`,
+      one = this.words.get(key) ?? this.width({ ...w, text, size: 1 });
+    this.words.set(key, one);
+    return one * (w.size ?? 9);
+  }
+  private words = new Map<string, number>();
   /** The same words on as many lines as they need. */
   wrap(w: Words, most: number): Words[] {
-    const out: Words[] = [];
+    const out: Words[] = [],
+      gap = this.wide(w, ' ');
     for (const row of w.text.split('\n')) {
-      let line = '';
-      for (const word of row.trim().split(/\s+/)) {
-        const longer = line ? `${line} ${word}` : word;
-        if (line && this.width({ ...w, text: longer }) > most) {
-          out.push({ ...w, text: line });
-          line = word;
-        } else line = longer;
-        // A word that is wider than the column is cut
-        while (line.length > 1 && this.width({ ...w, text: line }) > most) {
-          let n = line.length - 1;
-          while (n > 1 && this.width({ ...w, text: line.slice(0, n) }) > most) n--;
-          out.push({ ...w, text: line.slice(0, n) });
-          line = line.slice(n);
+      let line = '',
+        full = 0;
+      for (let word of row.trim().split(/\s+/)) {
+        const wide = this.wide(w, word);
+        if (line && full + gap + wide <= most) {
+          line += ` ${word}`;
+          full += gap + wide;
+          continue;
         }
+        if (line) out.push({ ...w, text: line });
+        // A word that is wider than the column is cut
+        while (word.length > 1 && this.wide(w, word) > most) {
+          let n = word.length - 1;
+          while (n > 1 && this.wide(w, word.slice(0, n)) > most) n--;
+          out.push({ ...w, text: word.slice(0, n) });
+          word = word.slice(n);
+        }
+        line = word;
+        full = this.wide(w, word);
       }
       out.push({ ...w, text: line });
     }
@@ -172,14 +187,15 @@ export class Sheet {
   /** Writes lines that fit into a box, one under the other. Answers where they end. */
   write(lines: Words[], x: number, y: number, w: number, side: Side = 'right') {
     for (const line of lines) {
-      const { size = 9, color = '#1E1A21', text, ltr } = line,
-        wide = this.width(line),
+      const { size = 9, color = '#1E1A21' } = line,
+        runs = this.pieces(line),
+        wide = runs.reduce((n, r) => n + r.wide, 0),
         tall = Sheet.lead(line);
       let at = side === 'right' ? x + w - wide : side === 'left' ? x : x + (w - wide) / 2;
       this.doc.fillColor(color);
-      for (const run of drawn(text, ltr)) {
-        this.doc.text(run, at, y + tall / 2 + size * 0.34, { lineBreak: false, features: [], baseline: 'alphabetic' });
-        at += this.doc.widthOfString(run, { features: [] });
+      for (const r of runs) {
+        this.doc.text(r.run, at, y + tall / 2 + size * 0.34, { lineBreak: false, features: [], baseline: 'alphabetic' });
+        at += r.wide;
       }
       y += tall;
     }

@@ -65,6 +65,8 @@ const WAITS = [10, 30, 60, 120, 300, 900],
   LONG = WAITS.at(-1)! * 1000,
   /** Days before the end of a certificate from which the manager is reminded. */
   SOON = 60,
+  /** So many papers at most can have gone out after the copy from which the books came back. More is a slip of the pen. */
+  LOST = 2000,
   /** How many of the last papers are tried: full invoices, each of another customer, simplified ones and returns. */
   COPIES = { standard: 5, simplified: 3, note: 2 },
   SYSTEM = { id: 'zatca', name: 'زاتكا' };
@@ -153,6 +155,22 @@ export class Envoy {
   private get linked() {
     return this.books.db.zatca?.stage === 'linked';
   }
+  /** These books came here as a copy from another machine. What that one issued after the copy, only the papers can tell. */
+  private get moved() {
+    return this.linked && !this.vault.reached && !this.unit('production') && this.books.official;
+  }
+  /** The numbers of such papers, so that none of them is given to another customer. */
+  private after(last: string[]) {
+    return Object.fromEntries(
+      last.filter(Boolean).map(no => {
+        const [, key, n] = /^((?:INV|CN)-20\d\d)-(\d{1,6})$/.exec(no) ?? [];
+        if (!key) throw new Refusal(400, `اكتب الرقم كما هو على الورقة، مثل INV-${now().slice(0, 4)}-00045`);
+        if (Number(n) > (this.books.db.seq[key] ?? 0) + LOST)
+          throw new Refusal(400, `الرقم ${no} بعيد عن آخر رقم في الدفاتر. راجعه`);
+        return [key, Number(n)];
+      }),
+    );
+  }
 
   // ---------- the link ----------
   /** One thing at a time that takes a while: the screen of the manager looks on. */
@@ -179,10 +197,12 @@ export class Envoy {
   }
   /**
    * Asks for a certificate with the code from the company's page on the Fatoora portal. In the place for trials, copies of the last
-   * papers follow at once. `member` is the number of this company in a VAT group.
+   * papers follow at once. `member` is the number of this company in a VAT group, and `last` the numbers of the last papers when the
+   * books do not have them.
    */
-  link(env: Env, code: string, who: Who, member = '') {
-    const group = this.books.db.company.vatNo[10] === '1';
+  link(env: Env, code: string, who: Who, member = '', last: string[] = []) {
+    const group = this.books.db.company.vatNo[10] === '1',
+      after = this.after(last);
     this.ready();
     if (!/^\d{6}$/.test(code)) throw new Refusal(400, 'الرمز 6 أرقام من بوابة فاتورة');
     if (group && !/^3\d{9}$/.test(member))
@@ -191,7 +211,7 @@ export class Envoy {
       await this.ask(env, code, group ? member : 'المركز الرئيسي');
       if (env === 'simulation') await this.copies();
       // Already at work: the new unit takes over at once
-      else if (this.linked) this.start(who);
+      else if (this.linked) this.start(who, after);
     });
   }
   private async ask(env: Env, code: string, branch: string) {
@@ -295,18 +315,19 @@ export class Envoy {
     }
   }
   /** From here on every sale is a tax invoice that goes to the authority. */
-  start(who: Who) {
+  start(who: Who, after: Record<string, number> = {}) {
     const { behind, linked } = this,
       gaps = companyGaps(this.books.db.company),
-      seq = behind ? this.vault.reached!.seq : undefined;
+      seq = behind ? this.vault.reached!.seq : after,
+      more = Object.keys(seq).length > 0;
     if (gaps.length) throw new Refusal(400, `أكمل بيانات الشركة أولاً: ${gaps.join('، ')}`);
     if (!this.unit('production')) throw new Refusal(409, 'أكمل الربط مع زاتكا أولاً');
-    if (!linked || seq) {
+    if (!linked || more) {
       // Numbers that went to customers after the copy that was put back are not given again
       const r = this.books.own(
         `zatca-start-${randomUUID()}`,
         'zatcaStart',
-        { stage: 'linked', ...(seq ? { seq } : {}) },
+        { stage: 'linked', ...(more ? { seq } : {}) },
         who,
         who.ip,
       );
@@ -521,6 +542,7 @@ export class Envoy {
       last: this.store.one('SELECT at, status, ms FROM sendings ORDER BY seq DESC LIMIT 1'),
       trouble: this.trouble,
       behind: this.behind || undefined,
+      moved: this.moved || undefined,
     };
   }
   /** Why the papers of the company do not get through, or nothing. */

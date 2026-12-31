@@ -94,7 +94,9 @@ export function useCode(d: TaxDoc): { code?: string; held?: string; late?: strin
   // A paper that is not sent has the five values that anyone can write. The seal of the others comes from the server
   const code =
     status === 'issued' || db.mode === 'demo' ? zatcaQr(name, vatNo, `${issuedAt(d)}:00`, d.total, d.vat) : sealed?.code;
-  return code ? { code, late } : { held: 'جاري تجهيز رمز الفاتورة' };
+  if (code) return { code, late };
+  // A backup file has the books and not the sealed documents. Those are in the copies of the server
+  return { held: sealed && status !== 'pending' ? 'ملفها الإلكتروني ليس على هذا السيرفر' : 'جاري تجهيز رمز الفاتورة' };
 }
 
 /** The corner of a sales paper that says what it is worth: the code of a tax invoice, or that it is a copy for the office. */

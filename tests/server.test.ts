@@ -18,9 +18,10 @@ import type { DB } from '../src/data/types';
 import { ACC } from '../src/data/engine';
 import { apply, fromServer } from '../src/data/mirror';
 import { RULES } from '../src/data/rules';
+import { SYSTEM_OPS } from '../src/data/taxOps';
 import { OPS } from '../src/lib/access';
 import { pickPlan } from '../src/lib/salesOrders';
-import month from './released/2027-01-01.json';
+import month from './released/2027-01-02.json';
 
 // Passwords are slow to check on purpose
 vi.setConfig({ testTimeout: 30000 });
@@ -917,7 +918,7 @@ describe('what each person sees', () => {
   });
   it('has a rule for every kind of entry', () => {
     const kinds = new Set(month.log.map(x => x.t));
-    expect([...kinds].filter(t => !OPS.includes(t))).toEqual([]);
+    expect([...kinds].filter(t => ![...OPS, ...SYSTEM_OPS].includes(t))).toEqual([]);
   });
 });
 

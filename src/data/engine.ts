@@ -19,6 +19,7 @@ import type {
   Product,
   Customer,
   ZatcaInfo,
+  ZatcaLink,
 } from './types';
 import { r2, sumBy, pad } from '../lib/num';
 import { addDays, yearOf, TODAY, diffDays, fmtDate, fmtMonth } from '../lib/dates';
@@ -188,8 +189,11 @@ const zatcaAnswer = (db: DB, kind: Invoice['kind']) =>
   db.mode === 'company' ? 'off' : kind === 'standard' ? 'cleared' : 'reported';
 const NO_CHAIN = { uuid: '', icv: 0, pih: '', hash: '' };
 /** A new paper of a company that issues its tax invoices here. Its place in the chain and its seal come from the server. */
-const taxPaper = (db: DB, issued: string): ZatcaInfo | undefined =>
-  db.zatca && { status: db.zatca.stage === 'phase1' ? 'issued' : 'pending', ...NO_CHAIN, issued };
+const taxPaper = (
+  stage: ZatcaLink['stage'] | undefined,
+  { date, time }: { date: string; time?: string },
+): ZatcaInfo | undefined =>
+  stage && { status: stage === 'phase1' ? 'issued' : 'pending', ...NO_CHAIN, issued: `${date}T${time}` };
 /** Whether this paper is a tax invoice, and not a copy for the office. One that was refused is none until it is corrected. */
 export const isTaxPaper = ({ status }: ZatcaInfo) => status !== 'off' && status !== 'rejected';
 
@@ -282,7 +286,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     status: 'posted',
     note: inp.note,
     ...(inp.orderId ? { orderId: inp.orderId } : {}),
-    zatca: taxPaper(db, `${inp.date}T${inp.time}`) ?? {
+    zatca: taxPaper(db.zatca?.stage, inp) ?? {
       status: zatcaAnswer(db, kind),
       uuid: demoUuid(id),
       icv,
@@ -653,7 +657,9 @@ export function postCreditNote(
     ],
   });
   // A note goes where its invoice went. An invoice that was refused is taken back as a whole, and nobody has to be told
-  const official = isTaxPaper(inv.zatca) || !!inp.of;
+  const official = isTaxPaper(inv.zatca) || !!inp.of,
+    // A tax invoice from here gets its tax note from here, also after the company went back to another program
+    stage = db.zatca?.stage ?? (inv.zatca.status === 'issued' ? 'phase1' : undefined);
   if (db.zatca && inv.zatca.status === 'rejected') inv.zatca.status = 'off';
   const cn: CreditNote = {
     id,
@@ -669,8 +675,8 @@ export function postCreditNote(
     restock: inp.restock,
     jeId: je.id,
     ...(inp.of ? { of: inp.of } : {}),
-    zatca: db.zatca
-      ? (official && taxPaper(db, `${inp.date}T${inp.time}`)) || { status: 'off', ...NO_CHAIN }
+    zatca: stage
+      ? (official && taxPaper(stage, inp)) || { status: 'off', ...NO_CHAIN }
       : {
           status: zatcaAnswer(db, inv.kind),
           uuid: demoUuid(id),

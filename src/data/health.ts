@@ -1,5 +1,6 @@
 import type { DB, JournalEntry } from './types';
 import { ACC, billOutstanding, invoiceOutstanding, ledgerTotals } from './engine';
+import { isNote, voided } from '../lib/einvoice/paper';
 import { r2 } from '../lib/num';
 
 const total = (n: Iterable<number>) => {
@@ -40,9 +41,10 @@ export function unsound(db: DB): string | undefined {
     return 'الكراتين المحجوزة لا تساوي الطلبات الجاهزة';
 }
 
-/** What a company reads off its books: balances, stock, what is owed, and its shipments. */
+/** What a company reads off its books: balances, stock, what is owed, its shipments and its tax invoices. */
 export const figures = (db: DB) => {
-  const owed = (m: Map<string, number>) => Object.fromEntries([...m].filter(([, v]) => v));
+  const owed = (m: Map<string, number>) => Object.fromEntries([...m].filter(([, v]) => v)),
+    taxed = [...db.invoices, ...db.creditNotes].filter(d => d.zatca.issued || voided(db, d));
   return {
     accounts: Object.fromEntries(
       [...ledgerTotals(db)].sort(([a], [b]) => a.localeCompare(b)).map(([code, t]) => [code, [r2(t.debit), r2(t.credit)]]),
@@ -53,7 +55,7 @@ export const figures = (db: DB) => {
     customers: owed(invoiceOutstanding(db)),
     suppliers: owed(billOutstanding(db)),
     shipments: db.shipments.map(s => [s.id, s.status, s.cartons, s.eta, s.costs.length].join(' ')),
-    // Books from before there were orders look the same as they did
+    // Books from before there were orders, or tax invoices, look the same as they did
     ...(db.orders.length + db.quotes.length > 0 && {
       orders: db.orders.map(o =>
         [
@@ -66,6 +68,11 @@ export const figures = (db: DB) => {
         ].join(' '),
       ),
       quotes: db.quotes.map(q => [q.id, q.customerId || q.leadId, q.status, q.validTo, q.orderId ?? '-'].join(' ')),
+    }),
+    ...(taxed.length > 0 && {
+      papers: taxed.map(d =>
+        [d.id, isNote(d) ? (d.of ?? d.invoiceId) : d.kind, d.zatca.status, d.zatca.issued ?? '-', d.zatca.again ?? 0].join(' '),
+      ),
     }),
     records: { journal: db.journal.length, invoices: db.invoices.length, vouchers: db.vouchers.length, audit: db.audit.length },
   };
