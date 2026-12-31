@@ -8,12 +8,17 @@ import { applyOp, fromLog, toLog, type Op } from '../src/data/ops';
 import { companyDB } from '../src/data/seed/empty';
 import { mayAct } from '../src/lib/access';
 import { newDay } from '../src/lib/dates';
+import { OWN_ONLY } from '../src/lib/own';
 
+/** Through whose eyes the books are looked at: a role and, for a rep, which one of the reps he is. */
+export interface Eyes {
+  role: string;
+  rep?: string;
+}
 /** Who asks, and from where. */
-export interface Caller {
+export interface Caller extends Eyes {
   id: string;
   name: string;
-  role: string;
   ip: string;
 }
 export type Reply = { ok: true; ref?: string; message?: string; v: number } | { ok: false; error: string; refused?: boolean };
@@ -64,7 +69,7 @@ export class ChangedFigures extends Error {}
 export class Books {
   db: DB = companyDB();
   private ops: Op[] = [];
-  private rooms = new Map<string, Room>();
+  private rooms = new Map<string, { eyes: Eyes; r: Room }>();
   private shadow = new Shadow({});
   private sound = true;
   private store: Store;
@@ -133,7 +138,7 @@ export class Books {
       const op: Op = {
         t: x.t,
         at,
-        p: toLog(prepare(this.db, role, x.t, fromLog(x.p ?? {}), at)),
+        p: toLog(prepare(this.db, role, x.t, fromLog(x.p ?? {}), at, who.rep)),
         by: { id: who.id, name: who.name },
         ip: who.ip,
       };
@@ -155,15 +160,17 @@ export class Books {
   }
 
   // ---------- the screens ----------
-  private room(role: string) {
-    const r = this.rooms.get(role) ?? new Room(this.db, this.role(role));
-    this.rooms.set(role, r);
+  private room({ role, rep }: Eyes) {
+    const key = role === OWN_ONLY ? `${role} ${rep ?? ''}` : role,
+      { r } = this.rooms.get(key) ?? { r: new Room(this.db, this.role(role), rep) };
+    this.rooms.set(key, { eyes: { role, rep }, r });
     return r;
   }
   /** These screens fetch all the books anew. */
-  private again(rooms = [...this.rooms]) {
-    for (const [role, r] of rooms) {
-      this.rooms.delete(role);
+  private again(rooms = [...this.rooms.keys()]) {
+    for (const key of rooms) {
+      const { r } = this.rooms.get(key)!;
+      this.rooms.delete(key);
       for (const show of r.screens) show();
     }
   }
@@ -172,10 +179,10 @@ export class Books {
     try {
       const found = this.shadow.changes(this.db),
         seal = this.store.sealOf(this.v);
-      for (const [role, r] of this.rooms)
-        if (!r.screens.size && Date.now() - r.empty > AWAY) this.rooms.delete(role);
-        else if (r.fits(this.role(role))) r.tell(this.v, seal, this.db, found);
-        else this.again([[role, r]]);
+      for (const [key, { eyes, r }] of this.rooms)
+        if (!r.screens.size && Date.now() - r.empty > AWAY) this.rooms.delete(key);
+        else if (r.fits(this.db, this.role(eyes.role))) r.tell(this.v, seal, this.db, found);
+        else this.again([key]);
     } catch (e) {
       console.error(e);
       this.shadow = new Shadow(this.db);
@@ -189,19 +196,19 @@ export class Books {
     console.error('These changes did not reach the screens:', ...missed);
     this.again();
   }
-  /** All the books, as this role may see them, with the number and the seal of the last entry in them. */
-  state(role: string) {
-    return `{"v":${this.v},"seal":"${this.store.sealOf(this.v)}","books":${this.room(role).state(this.db)}}`;
+  /** All the books, as this person may see them, with the number and the seal of the last entry in them. */
+  state(eyes: Eyes) {
+    return `{"v":${this.v},"seal":"${this.store.sealOf(this.v)}","books":${this.room(eyes).state(this.db)}}`;
   }
   /** The steps after the entry a screen has, or nothing when the books have to be fetched again: too long ago, or other books. */
-  since(role: string, v: unknown, seal: unknown) {
-    const room = this.room(role);
+  since(eyes: Eyes, v: unknown, seal: unknown) {
+    const room = this.room(eyes);
     if (typeof v !== 'number' || !(v <= this.v) || this.store.sealOf(v) !== seal) return undefined;
     return v === this.v ? '' : room.since(v);
   }
   /** Calls `show` with the step of each new entry, or with nothing when all has to be fetched again. Ends with the function it returns. */
-  watch(role: string, show: (step?: string) => void) {
-    const r = this.room(role);
+  watch(eyes: Eyes, show: (step?: string) => void) {
+    const r = this.room(eyes);
     r.screens.add(show);
     return () => {
       r.screens.delete(show);

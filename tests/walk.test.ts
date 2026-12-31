@@ -43,7 +43,8 @@ it.each(Array.from({ length: WALKS }, (_, i) => i + 1))('walk %i', seed => {
       at = `${day}T10:00`,
       was = JSON.stringify(db);
     try {
-      const op = { t, at, p: toLog(prepare(db, who, t, fromLog(toLog(p)), at)), by: { id: who.id, name: who.name } };
+      const rep = role === 'rep' ? one(['R-01', 'R-02']) : undefined,
+        op = { t, at, p: toLog(prepare(db, who, t, fromLog(toLog(p)), at, rep)), by: { id: who.id, name: who.name } };
       applyOp(db, op);
       log.push(op);
       done.set(t, (done.get(t) ?? 0) + 1);

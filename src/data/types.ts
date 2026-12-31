@@ -319,6 +319,10 @@ export interface Customer {
   accountantPhone?: string;
   papers?: CreditPaper[];
   note?: string;
+  /** Someone stood at his door and saved the place. Without it the place on the map is only the middle of his district. */
+  pinned?: boolean;
+  /** Only the name of somebody else's customer, for a rep who has old papers of his. It is never in the books themselves. */
+  guest?: boolean;
 }
 /** A customer's own shop or showroom: the place a rep visits and where our goods are displayed. */
 export type ShelfState = 'good' | 'refill' | 'missing' | 'setup';
@@ -356,6 +360,8 @@ export interface Lead {
   closedAt?: string;
   lostReason?: string;
   customerId?: string;
+  /** As with a customer: only the name of a lead that somebody else has by now. */
+  guest?: boolean;
 }
 export interface InvoiceLine {
   productId: string;
@@ -456,6 +462,8 @@ export interface Voucher {
   createdBy: string;
   createdAt: string;
   cancelReason?: string;
+  /** The rep who took this money from the customer. Cash stays with him until he hands it over. */
+  repId?: string;
 }
 
 export interface Bill {
@@ -565,6 +573,12 @@ export interface VanStock {
   batchId: string;
   qty: number;
 }
+/** A place that a phone told, and how exact it is, in metres. */
+export interface Spot {
+  lat: number;
+  lon: number;
+  m: number;
+}
 export type VisitKind = 'visit' | 'call' | 'whatsapp' | 'meeting';
 export type VisitGoal = 'order' | 'collect' | 'display' | 'newItems' | 'activate' | 'open' | 'issue';
 /** One contact with a customer or a lead: planned first, then closed with what came out of it. */
@@ -590,7 +604,11 @@ export interface Visit {
   invoiceId?: string;
   amount?: number;
   note?: string;
+  /** When its result was written down. */
   checkIn?: string;
+  /** When the rep came in, and where he was then. His phone tells the place only when he presses the button and agrees. */
+  arrived?: string;
+  spot?: Spot;
 }
 
 export interface Employee {
@@ -822,8 +840,8 @@ export interface Company {
 export interface DB {
   /** `demo` is the sample company; `company` starts empty and is filled from the owner's own files. */
   mode: 'demo' | 'company';
-  /** Who is at this screen. Without a role it is the manager: the books are on his own device. */
-  me: { name: string; title: string; avatar: string; role?: string };
+  /** Who is at this screen. Without a role it is the manager: the books are on his own device. `rep` is his card, when he is a rep. */
+  me: { name: string; title: string; avatar: string; role?: string; rep?: string };
   company: Company;
   accounts: Account[];
   journal: JournalEntry[];
@@ -870,4 +888,10 @@ export interface DB {
   accountIndex?: Set<string>;
   /** What was taken out before these books were given to someone: lists by their name, and kinds of figures. */
   hidden?: string[];
+  /**
+   * For a rep, who gets only his own customers: what the others wait for, without a name, so that he does not promise the same goods
+   * twice; and what is on its way to the warehouse, without what it costs.
+   */
+  others?: { id: string; deliveryDate: string; minShelfPct: number; lines: Pick<OrderLine, 'productId' | 'qty'>[] }[];
+  road?: { id: string; eta: string; lots: { productId: string; expiryDate: string; cartons: number }[] }[];
 }

@@ -24,8 +24,14 @@ describe('what the server sends after an operation', () => {
   it('leaves every role with the books it may see, for every kind of operation', () => {
     let db = companyDB();
     db.roles.push(...ODD);
-    const shadow = new Shadow(db),
-      rooms = db.roles.map(r => new Room(db, r)),
+    // One of each role, and two reps with their own customers
+    const people = [
+        ...db.roles.filter(r => r.id !== 'rep').map(r => ({ role: r.id, rep: '' })),
+        ...['R-01', 'R-02', ''].map(rep => ({ role: 'rep', rep })),
+      ],
+      roleOf = (id: string) => db.roles.find(r => r.id === id),
+      shadow = new Shadow(db),
+      rooms = people.map(x => new Room(db, roleOf(x.role), x.rep)),
       screens = rooms.map(r => JSON.parse(r.state(db)) as DB),
       sent: string[] = [];
     rooms.forEach((r, i) =>
@@ -40,15 +46,15 @@ describe('what the server sends after an operation', () => {
       db = { ...db };
       const found = shadow.changes(db);
       rooms.forEach((r, i) => {
-        // The month changes the rights of a role once. Its screens fetch all the books again then
-        const now = db.roles[i];
-        if (r.fits(now)) r.tell(n + 1, 'seal', db, found);
+        // The month changes the rights of a role once, and a rep gets new customers. Their screens fetch all the books again then
+        const { role, rep } = people[i];
+        if (r.fits(db, roleOf(role))) r.tell(n + 1, 'seal', db, found);
         else {
-          rooms[i] = new Room(db, now);
+          rooms[i] = new Room(db, roleOf(role), rep);
           rooms[i].screens.add([...r.screens][0]);
           screens[i] = JSON.parse(rooms[i].state(db));
         }
-        expect(screens[i], `${op.t} for ${now.id}`).toEqual(plain(viewFor(db, now)));
+        expect(screens[i], `${op.t} for ${role} ${rep}`).toEqual(plain(viewFor(db, roleOf(role), rep)));
       });
       // Nothing of an old record in the long lists changed that is not looked at after each entry
       expect(shadow.changes(db, true), op.t).toEqual([]);

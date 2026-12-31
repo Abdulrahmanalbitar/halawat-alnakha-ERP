@@ -20,6 +20,7 @@ import type {
   Vehicle,
   Visit,
 } from './types';
+import type { Collected, Stop } from './fieldOps';
 import type { CostEntry, Departure, Move, ShipDraft } from './shipOps';
 import { ACC, VAT, freeOf, invoiceTotals, minExpiry, type StockLine, type VoucherInput } from './engine';
 import { STOP_KEYS } from './geo/places';
@@ -32,7 +33,7 @@ import { money } from '../lib/format';
 import { r2, sumBy } from '../lib/num';
 import { orderReady } from '../lib/orders';
 import { payLine } from '../lib/payroll';
-import { commissionLines, isOpenLead } from '../lib/plan';
+import { commissionLines, isOpenLead, tookOrder } from '../lib/plan';
 import { accountMap, balances, billsOut, custBalances, outstanding, repCash, returnable } from '../lib/selectors';
 import { PAPERS, hoursBetween } from '../lib/shipments';
 import { billForms, claimBills, freeOrders, toDeparture } from '../lib/shipForm';
@@ -177,6 +178,13 @@ function contact(db: DB, v: Pick<Visit, 'leadId' | 'branchId'>, p: { shelf?: str
   if (!p.lead.stage || p.lead.stage === l.stage) return;
   must(isOpenLead(l), STALE);
   stage(p.lead as Lead);
+}
+/** With whom a visit or a call is. */
+function met(db: DB, v: Pick<Visit, 'customerId' | 'leadId' | 'branchId'>) {
+  must(v.customerId || v.leadId, 'اختر العميل أولاً');
+  maybe(db.customers, v.customerId, CUSTOMER);
+  maybe(db.leads, v.leadId, LEAD);
+  if (v.branchId) must(known(db.branches, v.branchId, 'الفرع غير موجود').customerId === v.customerId, 'الفرع لعميل آخر');
 }
 const waiting = (db: DB, id: string) => {
   const v = known(db.visits, id, 'سجل الزيارة غير موجود');
@@ -371,25 +379,33 @@ export const RULES: Record<string, Rule> = {
 
   // ---------- visits and the sales plan ----------
   visitAdd(db, p: { visit: Omit<Visit, 'id'>; shelf?: string; lead?: Partial<Lead> }) {
-    const v = p.visit;
-    must(v.customerId || v.leadId, 'اختر العميل أولاً');
-    maybe(db.customers, v.customerId, CUSTOMER);
-    maybe(db.leads, v.leadId, LEAD);
-    maybe(db.reps, v.repId, REP);
-    if (v.branchId) must(known(db.branches, v.branchId, 'الفرع غير موجود').customerId === v.customerId, 'الفرع لعميل آخر');
-    contact(db, v, p);
+    met(db, p.visit);
+    maybe(db.reps, p.visit.repId, REP);
+    contact(db, p.visit, p);
   },
-  visitClose(db, p: { id: string; patch: Partial<Visit>; shelf?: string; lead?: Partial<Lead> }) {
-    waiting(db, p.id);
+  visitClose(db, p: { id: string; patch: Partial<Visit>; shelf?: string; lead?: Partial<Lead> }, { today }) {
+    const v = db.visits.find(x => x.id === p.id);
+    // An order that was written down there has closed the visit, but it does not say how the visit went
+    if (v && v.status === 'done' && tookOrder(v) && !v.result && v.date === today)
+      must(p.patch.status === 'done', 'هذه الزيارة مسجلة من قبل');
+    else waiting(db, p.id);
     must(p.patch.status === 'done' || p.patch.status === 'skipped', 'اختر نتيجة الزيارة');
-    contact(
-      db,
-      db.visits.find(v => v.id === p.id)!,
-      p,
-    );
+    contact(db, v!, p);
   },
   visitMove(db, p: { id: string }) {
     waiting(db, p.id);
+  },
+  visitPlan(db, p: { repId: string; date: string; visits: Stop[] }, { today }) {
+    known(db.reps, p.repId, REP);
+    must(p.date >= today, 'هذا اليوم مضى');
+    must(once(p.visits.map(v => `${v.leadId || v.customerId} ${v.branchId || ''}`)), 'العميل مكرر في اليوم نفسه');
+    for (const v of p.visits) met(db, v);
+  },
+  visitArrive(db, p: { id: string }, { today }) {
+    waiting(db, p.id);
+    const v = db.visits.find(x => x.id === p.id)!;
+    must(v.date <= today, 'موعد هذه الزيارة لم يأت بعد. انقلها إلى اليوم أولاً');
+    must(!v.arrived || v.date < today, 'سُجّل وصولك من قبل');
   },
   optimiseRoute(db, p: { repId: string }) {
     known(db.reps, p.repId, REP);
@@ -629,8 +645,19 @@ export const RULES: Record<string, Rule> = {
       else must(isOtherIncome(accountOf(db, p.expenseAccount)), 'اختر حساب الإيراد');
     }
   },
+  repCollect(db, p: Collected) {
+    const parts = p.allocations ?? [];
+    known(db.reps, p.repId, REP);
+    buyer(db, p.customerId);
+    if (p.method === 'cheque') must(p.chequeNo?.trim(), 'اكتب رقم الشيك');
+    must(sumBy(parts, a => a.amount) <= p.amount + 0.005, 'مجموع التوزيع أكبر من المبلغ');
+    settles(parts, outstanding(db), id => db.invoices.some(i => i.id === id && i.customerId === p.customerId));
+  },
   cancelVoucher(db, p: { id: string; bounced?: boolean }) {
     const v = known(db.vouchers, p.id, 'السند غير موجود');
+    // Cash that a rep took and has handed over since is in the cash box, on a receipt of its own
+    if (v.repId && v.method === 'cash')
+      must((repCash(db).get(v.repId) ?? 0) + 0.005 >= v.amountSar, 'سلّم المندوب هذا النقد للصندوق. ألغِ سند التسليم أولاً');
     must(
       !p.bounced || (v.kind === 'receipt' && (v.chequeStatus === 'collecting' || v.chequeStatus === 'cleared')),
       'هذا السند ليس بشيك تحت التحصيل',

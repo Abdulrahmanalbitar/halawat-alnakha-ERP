@@ -1,7 +1,9 @@
 import type { DB, Role } from './types';
+import { autoAllocate } from './engine';
 import { freeId } from './opsKit';
 import { seesCost, setsPrices } from '../lib/access';
-import { productMap } from '../lib/selectors';
+import { OWN_ONLY, inMyName } from '../lib/own';
+import { outstanding, productMap } from '../lib/selectors';
 import { countForm, toCount, type CountLine } from '../lib/shipForm';
 import { loadOf } from '../lib/shipments';
 import { productCosts } from '../lib/stock';
@@ -27,10 +29,12 @@ const next = (list: { id: string }[], id: string) => {
 
 /**
  * What the system adds to an entry before it is recorded, because the screen could not know it or its user may not see it: the
- * number and the time of a document, the cost of goods. `at` is when it happens. The log then keeps the entry with its figures.
+ * number and the time of a document, the cost of goods, the name of the rep who sends it. `at` is when it happens. The log then
+ * keeps the entry with its figures.
  */
-export function complete(db: DB, role: Role | undefined, t: string, p: any, at: string): any {
-  const [day, time] = at.split('T');
+export function complete(db: DB, role: Role | undefined, t: string, sent: any, at: string, rep?: string): any {
+  const [day, time] = at.split('T'),
+    p = role?.id === OWN_ONLY && rep ? inMyName(rep, t, sent) : sent;
   if (NUMBERED[t]) return { ...p, id: next(db[NUMBERED[t]] as { id: string }[], p.id) };
   switch (t) {
     case 'leadConvert':
@@ -48,6 +52,12 @@ export function complete(db: DB, role: Role | undefined, t: string, p: any, at: 
     }
     case 'creditNote':
       return { ...p, date: day };
+    case 'repCollect': {
+      if (p.allocations?.length) return p;
+      const left = outstanding(db),
+        open = db.invoices.filter(i => i.customerId === p.customerId).map(i => ({ ...i, outstanding: left.get(i.id) ?? 0 }));
+      return { ...p, allocations: autoAllocate(open, p.amount).allocations };
+    }
     case 'voucher': {
       const list: { id: string; name: string }[] | undefined = db[PARTIES[p.partyType]];
       return { ...p, date: day, time, partyName: list?.find(x => x.id === p.partyId)?.name ?? p.partyName };

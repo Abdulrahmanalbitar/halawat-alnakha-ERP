@@ -32,7 +32,7 @@ let db: DB;
 /** One entry on its way into the books, as the server takes it. */
 function send(t: string, p: unknown, role = 'admin', at = `${DAY}T10:00`) {
   const who = db.roles.find(r => r.id === role)!,
-    entry = toLog(prepare(db, who, t, fromLog(toLog(p)), at)),
+    entry = toLog(prepare(db, who, t, fromLog(toLog(p)), at, role === 'rep' ? 'R-01' : undefined)),
     ref = applyOp(db, { t, at, p: entry, by: { id: role, name: who.name } }).ref!;
   db = { ...db }; // so that nothing worked out from the books before is used again
   expectHealthy(db);

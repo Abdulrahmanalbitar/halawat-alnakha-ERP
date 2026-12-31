@@ -29,6 +29,8 @@ export interface Person {
   spare: string;
   created: string;
   seen: string | null;
+  /** For a rep: his card in the books. He gets his own customers only. */
+  rep: string | null;
 }
 export interface Session {
   /** Hash of the cookie: whoever reads this file cannot enter with it. */
@@ -61,7 +63,7 @@ CREATE TRIGGER IF NOT EXISTS ops_stay BEFORE DELETE ON ops BEGIN SELECT RAISE(AB
 CREATE TABLE IF NOT EXISTS people (
   id TEXT PRIMARY KEY, login TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
   pass TEXT NOT NULL, fresh INTEGER NOT NULL DEFAULT 0, totp TEXT, totp_on INTEGER NOT NULL DEFAULT 0,
-  totp_step INTEGER NOT NULL DEFAULT 0, spare TEXT NOT NULL DEFAULT '[]', created TEXT NOT NULL, seen TEXT
+  totp_step INTEGER NOT NULL DEFAULT 0, spare TEXT NOT NULL DEFAULT '[]', created TEXT NOT NULL, seen TEXT, rep TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id), created INTEGER NOT NULL, used INTEGER NOT NULL,
@@ -94,6 +96,9 @@ export class Store {
       'PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;',
     );
     this.sql.exec(SCHEMA);
+    // Files from before the reps had accounts
+    if (!this.all('PRAGMA table_info(people)').some(c => c.name === 'rep'))
+      this.sql.exec('ALTER TABLE people ADD COLUMN rep TEXT');
   }
   all<T = Row>(q: string, ...x: SQLInputValue[]) {
     return this.sql.prepare(q).all(...x) as unknown as T[];

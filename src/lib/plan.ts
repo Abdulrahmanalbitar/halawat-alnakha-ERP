@@ -417,7 +417,7 @@ export const STAGE: Record<LeadStage, string> = {
   lost: 'لم يكتمل',
 };
 export const OPEN_STAGES: LeadStage[] = ['contact', 'samples', 'quote', 'account'];
-export const isOpenLead = (l: Lead) => l.stage !== 'won' && l.stage !== 'lost';
+export const isOpenLead = (l: Lead) => l.stage !== 'won' && l.stage !== 'lost' && !l.guest;
 export const leadStats = (db: DB) =>
   memo(db, 'leadstats', () => {
     const open = db.leads.filter(isOpenLead),

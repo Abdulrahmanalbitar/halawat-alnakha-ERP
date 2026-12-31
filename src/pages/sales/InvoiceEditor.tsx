@@ -4,7 +4,7 @@ import { AlertTriangle, PackageCheck, Plus, Trash2 } from 'lucide-react';
 import { useAct, useDB, useMay } from '../../data/store';
 import { invoiceTotals, minExpiry, pickFEFO } from '../../data/engine';
 import { Badge, Button, Field, IconButton, Modal, NumberInput, Progress, Segmented, Select } from '../../components/ui';
-import { ORDER_STATE, isOpen, promised } from '../../lib/salesOrders';
+import { ORDER_STATE, buyers, isOpen, promised } from '../../lib/salesOrders';
 import { custBalances, productMap, stockByProduct } from '../../lib/selectors';
 import { TODAY, daysFromToday, fmtDate, fmtDateShort, timeNow } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
@@ -38,7 +38,7 @@ export function InvoiceEditor({
     pricing = useMay()('sales.approve'),
     pm = productMap(db),
     stock = stockByProduct(db);
-  const custs = db.customers.filter(c => c.id !== 'C-0001').sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  const custs = buyers(db);
   const [cid, setCid] = useState(customerId ?? '');
   const [lines, setLines] = useState<L[]>([BLANK]);
   const [pay, setPay] = useState<'credit' | 'cash' | 'mada'>('credit');

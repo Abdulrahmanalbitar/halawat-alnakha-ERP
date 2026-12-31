@@ -16,12 +16,12 @@ import type {
 import { batchAvailable, freeOf, invoiceTotals, minExpiry } from '../data/engine';
 import { special } from './access';
 import { arCartons, arItems } from './ar';
-import { WALK_IN, defaultPriceList } from './customers';
+import { defaultPriceList, realCustomers } from './customers';
 import { TODAY, addDays, fmtDate, fmtDateShort, weekday } from './dates';
 import { money } from './format';
 import { sumBy } from './num';
 import { batchMap, customerMap, memo, productMap } from './selectors';
-import { lotsOf } from './shipments';
+import { roadOf } from './own';
 
 // ---------- in words ----------
 export const ORDER_STATE = {
@@ -111,7 +111,7 @@ interface Shelf {
   left: number;
 }
 interface Coming {
-  ship: Shipment;
+  ship: Pick<Shipment, 'id' | 'eta'>;
   expiryDate: string;
   left: number;
 }
@@ -124,7 +124,7 @@ export interface Supply {
 /** Where the cartons of one line come from. */
 export interface Cover {
   here: number;
-  road: { ship: Shipment; qty: number }[];
+  road: { ship: Coming['ship']; qty: number }[];
   /** Neither in the warehouse nor on a truck. */
   missing: number;
   /** Cartons on the shelves that this customer would refuse, because too little of their life is left. */
@@ -143,9 +143,8 @@ function supplyOf(db: DB): Supply {
     road = new Map<string, Coming[]>();
   for (const b of [...db.batches].sort(byExpiry))
     if (batchAvailable(b) && b.expiryDate > TODAY) push(here, b.productId, { b, left: freeOf(b) });
-  for (const ship of [...db.shipments].sort((a, b) => a.eta.localeCompare(b.eta)))
-    if (ship.status !== 'delivered')
-      for (const l of lotsOf(ship)) push(road, l.productId, { ship, expiryDate: l.expiryDate, left: l.cartons });
+  for (const s of [...(db.road ?? roadOf(db))].sort((a, b) => a.eta.localeCompare(b.eta)))
+    for (const l of s.lots) push(road, l.productId, { ship: s, expiryDate: l.expiryDate, left: l.cartons });
   return { here, road };
 }
 type Terms = { minShelfPct: number } | undefined;
@@ -178,25 +177,34 @@ function take(s: Supply, p: Product, c: Terms, qty: number, day: string): Cover 
   }
   return out;
 }
-/** Orders that wait for their goods, in the order in which they are served: the one that is due first, then the older one. */
+/** The one that is due first, then the older one. */
+const inTurn = (a: Pick<SalesOrder, 'id' | 'deliveryDate'>, b: Pick<SalesOrder, 'id' | 'deliveryDate'>) =>
+  a.deliveryDate.localeCompare(b.deliveryDate) || a.id.localeCompare(b.id);
+/** Orders that wait for their goods, in the order in which they are served. */
 export const waiting = (db: DB) =>
-  memo(db, 'waiting', () =>
-    db.orders
-      .filter(o => o.status === 'new' || o.status === 'picking')
-      .sort((a, b) => a.deliveryDate.localeCompare(b.deliveryDate) || a.id.localeCompare(b.id)),
-  );
+  memo(db, 'waiting', () => db.orders.filter(o => o.status === 'new' || o.status === 'picking').sort(inTurn));
 /** Shares what is on the shelves and on the road among the orders that wait. `except`: an order that is being written again. */
 export const allocate = (db: DB, except = '') =>
   memo(db, `alloc-${except}`, () => {
     const left = supplyOf(db),
       pm = productMap(db),
       cm = customerMap(db),
-      covers = new Map<string, Cover[]>();
-    for (const o of waiting(db))
+      covers = new Map<string, Cover[]>(),
+      // A rep does not see the orders of the others, but their goods are promised all the same
+      line = [
+        ...waiting(db).map(o => ({
+          id: o.id,
+          deliveryDate: o.deliveryDate,
+          lines: o.lines,
+          terms: cm.get(o.customerId) as Terms,
+        })),
+        ...(db.others ?? []).map(({ minShelfPct, ...o }) => ({ ...o, terms: { minShelfPct } })),
+      ].sort(inTurn);
+    for (const o of line)
       if (o.id !== except)
         covers.set(
           o.id,
-          o.lines.map(l => take(left, pm.get(l.productId)!, cm.get(o.customerId), l.qty, later(TODAY, o.deliveryDate))),
+          o.lines.map(l => take(left, pm.get(l.productId)!, o.terms, l.qty, later(TODAY, o.deliveryDate))),
         );
     return { covers, left };
   });
@@ -227,7 +235,8 @@ export function canPromise(db: DB, p: Product, x: { terms?: Terms; day?: string;
 export const promised = (db: DB) =>
   memo(db, 'promised', () => {
     const m = new Map<string, number>();
-    for (const o of waiting(db)) for (const l of o.lines) m.set(l.productId, (m.get(l.productId) ?? 0) + l.qty);
+    for (const o of [...waiting(db), ...(db.others ?? [])])
+      for (const l of o.lines) m.set(l.productId, (m.get(l.productId) ?? 0) + l.qty);
     return m;
   });
 /** How much of its order each item still misses, over all orders that wait. This is what has to be bought. */
@@ -385,8 +394,7 @@ export function orderMessage(db: DB, o: SalesOrder) {
 /** What an order holds, on one line. */
 export const orderBrief = (o: Pick<SalesOrder, 'lines'>) => `${arItems(o.lines.length)} · ${arCartons(cartonsIn(o.lines))}`;
 /** Customers whose name can stand on an order. */
-export const buyers = (db: DB) =>
-  memo(db, 'buyers', () => db.customers.filter(c => c.id !== WALK_IN).sort((a, b) => a.name.localeCompare(b.name, 'ar')));
+export const buyers = (db: DB) => memo(db, 'buyers', () => realCustomers(db).sort((a, b) => a.name.localeCompare(b.name, 'ar')));
 
 /** What a customer buys, the most frequent item first, and what he took the last time without the free cartons. */
 export const habits = (db: DB, customerId: string) =>

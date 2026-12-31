@@ -17,10 +17,11 @@ import { buyer, cost, leave, open } from './shipping';
 
 const demo = buildDB();
 const atWork = working();
-/** The books as they reach the screens of someone with this role. */
+/** The books as they reach the screens of someone with this role. A rep is the first of them. */
 const seenBy = (db: DB, role: Role): DB => {
-  const v = viewFor({ ...db, roles: [...db.roles.filter(r => r.id !== role.id), role] }, role);
-  return { ...v, me: { ...v.me, role: role.id } };
+  const rep = role.id === 'rep' ? db.reps[0].id : undefined,
+    v = viewFor({ ...db, roles: [...db.roles.filter(r => r.id !== role.id), role] }, role, rep);
+  return { ...v, me: { ...v.me, role: role.id, rep } };
 };
 /** Every default role but the manager's, and people who see just one part of the system. */
 const ROLES: Role[] = [

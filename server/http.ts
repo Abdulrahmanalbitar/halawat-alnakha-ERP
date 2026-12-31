@@ -1,12 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { gzip } from 'node:zlib';
-import { forPeople, type Books, type Caller } from './books';
+import { forPeople, type Books, type Caller, type Eyes } from './books';
 import { Refusal, type Door, type From } from './door';
 import type { Keeper } from './keeper';
 import { readSite } from './site';
 import type { Person, Session } from './store';
 import type { Updates } from './updates';
 import { can } from '../src/lib/access';
+import { OWN_ONLY } from '../src/lib/own';
 
 export interface Setting {
   /** Address of the system on the internet, such as https://erp.example.com. Without one it serves the office network. */
@@ -96,15 +97,26 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     login: p.login,
     role: p.role,
     roleName: books.role(p.role)?.name ?? '',
+    rep: p.rep ?? undefined,
     code: !!p.totp_on,
   });
-  const caller = (a: Ask): Caller => ({ id: a.me!.id, name: a.me!.name, role: a.me!.role, ip: a.from.ip });
-  const roleName = (id: string) => books.role(id)?.name ?? id;
+  const eyes = (a: Ask): Eyes => ({ role: a.me!.role, rep: a.me!.rep ?? undefined }),
+    caller = (a: Ask): Caller => ({ id: a.me!.id, name: a.me!.name, ip: a.from.ip, ...eyes(a) });
+  const say = {
+    role: (id: string) => books.role(id)?.name ?? id,
+    rep: (id: string) => books.db.reps.find(r => r.id === id)?.name ?? id,
+  };
   /** What a person who gets an account types in his browser. */
   const address = () => set.site ?? set.near?.()[0];
   const known = (id: unknown) => {
     if (!books.role(String(id))) throw new Refusal(400, 'اختر دور المستخدم');
     return String(id);
+  };
+  /** The account of a rep is tied to his card in the books. Nobody else has one. */
+  const tied = (role: string, rep: unknown) => {
+    if (role !== OWN_ONLY) return null;
+    if (!books.db.reps.some(r => r.id === rep)) throw new Refusal(400, 'اختر المندوب صاحب هذا الحساب');
+    return String(rep);
   };
 
   const routes: Record<string, Route> = {
@@ -136,7 +148,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     ],
 
     // ---------- the books ----------
-    'GET /api/state': ['work', a => sendText(a, books.state(a.me!.role))],
+    'GET /api/state': ['work', a => sendText(a, books.state(eyes(a)))],
     'GET /api/live': ['work', live],
     'POST /api/act': [
       'work',
@@ -150,7 +162,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
           return r;
         }
         // The answer brings the screen up to date by itself, even where something on the way holds the live line back
-        const steps = books.since(a.me!.role, v, seal);
+        const steps = books.since(eyes(a), v, seal);
         return sendText(a, `${JSON.stringify(r).slice(0, -1)}${steps === undefined ? '' : `,"steps":[${steps}]`}}`);
       },
       ENTRY,
@@ -178,22 +190,29 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     'GET /api/people': ['manager', () => door.people()],
     'POST /api/people': [
       'manager',
-      async a => ({ ...(await door.add({ ...a.body, role: known(a.body.role) }, a.me!, a.from.ip)), address: address() }),
+      async a => {
+        const { name, login } = a.body,
+          role = known(a.body.role),
+          made = await door.add({ name, login, role, rep: tied(role, a.body.rep) }, a.me!, a.from.ip);
+        return { ...made, address: address() };
+      },
     ],
     'POST /api/people/change': [
       'manager',
       a => {
-        const { id, name, role, active } = a.body;
+        const { id, name, active } = a.body,
+          role = a.body.role === undefined ? undefined : known(a.body.role),
+          rep = role && tied(role, a.body.rep ?? door.find('id', String(id))?.rep);
         door.change(
           String(id),
           {
             ...(typeof name === 'string' ? { name } : {}),
-            ...(role === undefined ? {} : { role: known(role) }),
+            ...(role === undefined ? {} : { role, rep }),
             ...(typeof active === 'boolean' ? { active } : {}),
           },
           a.me!,
           a.from.ip,
-          roleName,
+          say,
         );
         return {};
       },
@@ -298,9 +317,9 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
   /** Keeps a line open to a screen, and sends what each entry changed as soon as it is recorded. */
   function live(a: Ask) {
     const { res, url } = a,
-      { id, role } = a.me!,
+      { id } = a.me!,
       asked = url.searchParams,
-      missed = books.since(role, Number(asked.get('v') ?? NaN), asked.get('seal') ?? ''),
+      missed = books.since(eyes(a), Number(asked.get('v') ?? NaN), asked.get('seal') ?? ''),
       write = (s: string) => {
         // To write on a line that has ended is an error that would stop the whole server
         if (res.writableEnded || res.destroyed) return;
@@ -317,7 +336,7 @@ export function serve(books: Books, door: Door, keeper: Keeper, set: Setting) {
     if (missed === undefined) return again();
     const show = (steps?: string) => (steps === undefined ? again() : write(`data: [${steps}]\n\n`));
     if (missed) show(missed);
-    const stop = books.watch(role, show),
+    const stop = books.watch(eyes(a), show),
       // An open line does not keep a session alive, and does not outlive it
       beat = setInterval(() => (door.still(a.session!) ? write('event: beat\ndata: {}\n\n') : again()), BEAT),
       mine = lines.get(id) ?? new Set();

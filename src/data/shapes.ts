@@ -1,4 +1,5 @@
 import type {
+  Allocation,
   Branch,
   CommissionRun,
   Company,
@@ -21,6 +22,7 @@ import type {
   ShipDoc,
   ShipEvent,
   ShipStage,
+  Spot,
   Stocktake,
   Suggestion,
   Supplier,
@@ -32,6 +34,7 @@ import type {
 } from './types';
 import type { CompanyData } from './companyOps';
 import type { OpenDue, StockLine, VoucherInput } from './engine';
+import type { Collected, Stop } from './fieldOps';
 import type { OrderDraft, QuoteDraft } from './orderOps';
 import type { CostEntry, Departure, Move, ShipDraft } from './shipOps';
 import { MODULE_LABEL, PERM_LABEL } from './labels';
@@ -196,6 +199,8 @@ const PRODUCT: Shape<Product> = {
     accountantPhone: opt(text()),
     papers: opt(list(keyOf(CREDIT_PAPERS), 10)),
     note: opt(note),
+    pinned: opt(yes),
+    guest: opt(none<boolean>()),
   },
   BRANCH: Shape<Branch> = {
     id: maybe,
@@ -228,6 +233,7 @@ const PRODUCT: Shape<Product> = {
     closedAt: opt(maybeDay),
     lostReason: opt(text(1000)),
     customerId: opt(maybe),
+    guest: opt(none<boolean>()),
   },
   REP: Shape<Rep> = {
     id: maybe,
@@ -507,6 +513,8 @@ const item = thing<OrderLine>({
     promoId: opt(maybe),
   }),
   account = thing<{ code: string; name: string; parent?: string }>({ code: code, name: word(), parent: opt(maybe) }),
+  /** What a payment settles of one document. */
+  paid = thing<Allocation>({ docId: code, amount, jeId: opt(none()) }),
   figure = number(-MOST, MOST),
   payLine = thing<PayrollRun['lines'][number]>({
     employeeId: code,
@@ -637,7 +645,30 @@ export const SHAPES: Record<string, Check> = {
   visitAdd: thing<{ visit: Told } & After>({ visit: thing(VISIT), ...after }),
   visitClose: thing<{ id: string; patch: Partial<Outcome> } & After>({ id: code, patch: part(OUTCOME), ...after }),
   visitMove: thing<{ id: string; date: string; plannedTime: string }>({ id: code, date: day, plannedTime: maybeClock }),
-  optimiseRoute: thing<{ repId: string }>({ repId: code }),
+  visitPlan: thing<{ repId: string; date: string; visits: Stop[] }>({
+    repId: maybe,
+    date: day,
+    visits: list(
+      thing<Stop>({
+        customerId: maybe,
+        leadId: opt(maybe),
+        branchId: opt(maybe),
+        kind: keyOf(VISIT_KIND),
+        goal: keyOf(VISIT_GOAL),
+        plannedTime: clock,
+      }),
+      60,
+      1,
+    ),
+  }),
+  visitArrive: thing<{ id: string; spot?: Spot }>({
+    id: code,
+    spot: opt(thing<Spot>({ lat: number(-90, 90), lon: number(-180, 180), m: number(0, 1e6) })),
+  }),
+  optimiseRoute: thing<{ repId: string; from?: { lat: number; lon: number } }>({
+    repId: maybe,
+    from: opt(thing<{ lat: number; lon: number }>({ lat: number(-90, 90), lon: number(-180, 180) })),
+  }),
   repSave: thing<{ rep: Rep }>({ rep: thing(REP) }),
   planRules: thing<{ patch: Partial<SalesPlan> }>({ patch: part(PLAN) }),
   weekNote: thing<Omit<WeekNote, 'user'>>({ repId: code, week: day, note }),
@@ -769,7 +800,7 @@ export const SHAPES: Record<string, Check> = {
     note: opt(note),
   }),
 
-  voucher: thing<Unseen<Omit<VoucherInput, 'user'>, 'cashAccount'>>({
+  voucher: thing<Unseen<Omit<VoucherInput, 'user' | 'repId'>, 'cashAccount'>>({
     kind: of('receipt', 'payment'),
     date: day,
     time: opt(clock),
@@ -781,9 +812,7 @@ export const SHAPES: Record<string, Check> = {
     amount: above,
     currency: opt(of('SAR', 'USD')),
     rate: opt(number(0.01, 1000)),
-    allocations: opt(
-      list(thing<{ docId: string; amount: number; jeId?: string }>({ docId: code, amount, jeId: opt(none()) }), 5000),
-    ),
+    allocations: opt(list(paid, 5000)),
     memo: text(1000),
     ref: opt(text()),
     chequeNo: opt(maybe),
@@ -794,6 +823,17 @@ export const SHAPES: Record<string, Check> = {
   }),
   cancelVoucher: thing<{ id: string; reason: string; bounced?: boolean }>({ id: code, reason: word(1000), bounced: opt(yes) }),
   clearCheque: thing<{ id: string; bank: string }>({ id: code, bank: code }),
+  repCollect: thing<Collected>({
+    repId: maybe,
+    customerId: code,
+    amount: above,
+    method: of('cash', 'mada', 'cheque'),
+    chequeNo: opt(maybe),
+    chequeBank: opt(text()),
+    chequeDue: opt(maybeDay),
+    allocations: opt(list(paid, 5000)),
+    memo: text(1000),
+  }),
   repSettle: thing<{ repId: string }>({ repId: code }),
   billAdd: thing<{
     supplierId: string;
@@ -921,8 +961,8 @@ export const SHAPES: Record<string, Check> = {
 export const oddPlace = (t: string, p: unknown) => SHAPES[t](p, '');
 
 /** Nothing may stand here. */
-function none() {
-  return is<string>(() => false);
+function none<T = string>() {
+  return is<T>(() => false);
 }
 function without<T extends object, K extends keyof T>(shape: Shape<T>, k: K) {
   const { [k]: _, ...rest } = shape;

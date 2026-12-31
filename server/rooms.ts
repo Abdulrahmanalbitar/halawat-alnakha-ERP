@@ -1,5 +1,6 @@
 import type { DB, Invoice, JournalEntry, Quote, Role, SalesOrder, Voucher } from '../src/data/types';
-import { lensOf, NONE, shown, viewFor } from '../src/lib/access';
+import { lensFor, NONE, shown, through } from '../src/lib/access';
+import { OWN_ONLY, scopeOf, scopeText } from '../src/lib/own';
 
 /** In a list, from `at` on, the records `was` made room for `now`. */
 interface Swap {
@@ -113,7 +114,7 @@ const many = (list: unknown[], keep: (x: unknown) => boolean) => list.reduce<num
 /** Steps that are kept for a screen that was away for a while. */
 const KEPT = 300;
 
-/** People with the same role look at the same books. */
+/** People with the same role look at the same books. Each rep has a room of his own, because he sees his own customers only. */
 export class Room {
   /** Each is called with the step of a new entry, or with nothing when the screen has to fetch all the books again. */
   readonly screens = new Set<(step?: string) => void>();
@@ -121,23 +122,33 @@ export class Room {
   empty = Date.now();
   private lens;
   private rights: string;
+  private rep: string;
   /** Of the lists that this role gets a part of: how many records that part has. */
   private counts = new Map<string, number>();
+  /** What is worked out for this role from all the books, as it was told last. */
+  private made = new Map<string, string>();
   private recent: { v: number; step: string }[] = [];
 
-  constructor(db: DB, role: Role | undefined) {
-    this.lens = lensOf(role);
-    this.rights = text(role);
+  constructor(db: DB, role: Role | undefined, rep = '') {
+    this.rep = rep;
+    this.lens = lensFor(db, role, rep);
+    this.rights = this.see(db, role);
     for (const [k, r] of this.lens.rules)
       if (r.keep && r !== NONE) this.counts.set(k, many(db[k as keyof DB] as unknown[], r.keep));
+    for (const [k, make] of this.lens.made) this.made.set(k, text(make(db)));
   }
-  /** Whether the role may still see what it could see when the room was opened. */
-  fits(role: Role | undefined) {
-    return this.rights === text(role);
+  /** What decides which records are seen here: the rights of the role and, for a rep, whose customers they are. */
+  private see(db: DB, role: Role | undefined) {
+    if (role?.id !== OWN_ONLY) return text(role);
+    return text([role, scopeText(scopeOf(db, this.rep)), db.reps.find(r => r.id === this.rep)?.name]);
   }
-  /** All the books, as this role may see them. */
+  /** Whether the same is seen here as when the room was opened. */
+  fits(db: DB, role: Role | undefined) {
+    return this.rights === this.see(db, role);
+  }
+  /** All the books, as they are seen here. */
   state(db: DB) {
-    return text({ ...viewFor(db, undefined, this.lens), accountIndex: undefined, me: undefined });
+    return text({ ...through(db, this.lens), accountIndex: undefined, me: undefined });
   }
   /** Tells the screens what entry `v` changed for them. A step is the number of the entry, its seal, and the changes. */
   tell(v: number, seal: string, db: DB, found: Found[]) {
@@ -172,6 +183,12 @@ export class Room {
       if (r && text(was) === now) continue; // it changed in a place that this role does not see
       if ('at' in f) out.push(`["${f.key}",${this.place(db, f, r?.keep)},${(was as unknown[]).length},${now}]`);
       else out.push(`["${f.key}",${now}]`);
+    }
+    for (const [k, make] of this.lens.made) {
+      const now = text(make(db));
+      if (now === this.made.get(k)) continue;
+      this.made.set(k, now);
+      out.push(`["${k}",${now}]`);
     }
     return out;
   }

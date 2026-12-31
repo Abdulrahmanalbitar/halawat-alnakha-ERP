@@ -6,10 +6,11 @@ import { applyOp, fromLog, toLog, type Op, type OpResult } from './ops';
 import { SERVER } from './remote';
 import { buildDB } from './seed/build';
 import { companyDB } from './seed/empty';
-import { mayOpen, mayTry, roleOf } from '../lib/access';
+import { mayOpen, mayTry, roleOf, viewFor } from '../lib/access';
 import { TODAY } from '../lib/dates';
 import { read, write } from '../lib/local';
 import { pad } from '../lib/num';
+import { monogram } from '../lib/reps';
 
 /**
  * Event-sourced store: the starting data is rebuilt on every load, and the user's own actions are kept as a log of operations in
@@ -23,7 +24,8 @@ import { pad } from '../lib/num';
 export type Mode = DB['mode'];
 const LOG: Record<Mode, string> = { demo: 'hn-erp-ops-v1', company: 'hn-erp-company-v1' };
 const MODE = 'hn-erp-mode',
-  COPIED = 'hn-erp-copied';
+  COPIED = 'hn-erp-copied',
+  AS = 'hn-erp-as';
 
 const loadOps = (mode: Mode): Op[] => {
   try {
@@ -58,6 +60,38 @@ function build(mode: Mode, log: Op[]) {
   return { db, ops, failed };
 }
 
+/**
+ * Somebody else in the manager's chair. A device without sign-in has no doorman, so the manager can sit down as anybody: he sees
+ * what that person sees, and what he enters is in that person's name.
+ */
+export interface As {
+  role: string;
+  /** For a rep: which one. */
+  rep?: string;
+}
+const loadAs = (): As | undefined => {
+  try {
+    const x = JSON.parse(read(AS) || 'null');
+    return typeof x?.role === 'string' ? { role: x.role, rep: typeof x.rep === 'string' ? x.rep : undefined } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+/** Who that is in these books, if there is such a person. */
+function sits(db: DB, as: As | undefined) {
+  const role = db.roles.find(r => r.id === as?.role),
+    rep = db.reps.find(r => r.id === as?.rep);
+  if (!as || !role || role.id === 'admin' || (as.rep && !rep)) return;
+  return { role, rep: rep?.id, name: rep?.name ?? db.users.find(u => u.role === role.id)?.name ?? role.name };
+}
+/** The books as they are on the screen. */
+function seen(db: DB, as: As | undefined): DB {
+  const x = sits(db, as);
+  if (!x) return db;
+  const me = { name: x.name, title: x.role.name, avatar: monogram(x.name), role: x.role.id, rep: x.rep };
+  return { ...viewFor(db, x.role, x.rep), me };
+}
+
 /** How much of the company's log is in the last backup file, and when that was taken. */
 interface Copied {
   ops: number;
@@ -90,12 +124,15 @@ interface Toast {
   kind: 'ok' | 'bad' | 'info';
 }
 interface State {
+  /** The books as the person at this screen sees them. */
   db: DB;
   /** Goes up with every change. On the company's server it is the number of the last entry. */
   v: number;
   /** The books are here. They always are on a device of one's own. */
   loaded: boolean;
   ops: Op[];
+  /** Who sits here instead of the manager. */
+  as?: As;
   /** True when a company was started on this device, whichever data is open now. */
   hasCompany: boolean;
   copied: Copied;
@@ -106,6 +143,8 @@ interface State {
   reset: () => void;
   /** Shows the demo or the company, each with its own log. */
   open: (mode: Mode) => void;
+  /** Lets somebody else sit down here, or the manager again. */
+  sitAs: (as?: As) => void;
   /** Starts the company's own books from an import, replacing what was there. */
   startCompany: (p: unknown) => Promise<ActResult>;
   backup: () => Backup;
@@ -119,11 +158,24 @@ const companyLog = SERVER ? [] : loadOps('company'),
   startMode: Mode = read(MODE) === 'company' && companyLog.length ? 'company' : 'demo',
   initial = SERVER ? { db: companyDB(), ops: [] } : build(startMode, startMode === 'company' ? companyLog : loadOps('demo'));
 
+/** All of the books, whoever looks at them. On the company's server they stay there. */
+let books: DB = initial.db;
+const startAs = SERVER ? undefined : loadAs(),
+  firstAs = sits(books, startAs) && startAs;
+
 export const useStore = create<State>((set, get) => {
+  const sitAs = (as?: As) => {
+    const there = sits(books, as) && as;
+    write(AS, there ? JSON.stringify(there) : '');
+    set({ as: there, db: seen(books, there), v: get().v + 1 });
+  };
   const show = (mode: Mode, log: Op[]) => {
-    const x = build(mode, log);
+    const x = build(mode, log),
+      as = mode === get().db.mode ? get().as : undefined;
+    books = x.db;
     write(MODE, mode);
-    set({ db: x.db, ops: x.ops, v: get().v + 1, hasCompany: mode === 'company' || loadOps('company').length > 0 });
+    set({ ops: x.ops, hasCompany: mode === 'company' || loadOps('company').length > 0 });
+    sitAs(as);
     if (x.failed) get().toast(`تعذر تطبيق ${x.failed} من العمليات المحفوظة`, 'bad');
   };
   const mark = (copied: Copied) => {
@@ -131,34 +183,42 @@ export const useStore = create<State>((set, get) => {
     set({ copied });
   };
   return {
-    db: initial.db,
+    db: seen(books, firstAs),
     v: 0,
     loaded: !SERVER,
     ops: initial.ops,
+    as: firstAs,
     hasCompany: companyLog.length > 0,
     copied: loadCopied(),
     toasts: [],
     act: async (t, p) => {
-      const db = get().db,
+      const { as } = get(),
+        { mode } = books,
+        x = sits(books, as),
         at = now();
       let touched = false;
       try {
         // The demo can be tried with anything; what goes into the books of a company is checked first
-        const ready = db.mode === 'company' ? prepare : complete,
-          op: Op = { t, at, p: toLog(ready(db, roleOf(db), t, fromLog(toLog(p)), at)) };
+        const ready = mode === 'company' ? prepare : complete,
+          op: Op = { t, at, p: toLog(ready(books, x?.role ?? roleOf(books), t, fromLog(toLog(p)), at, x?.rep)) };
+        if (x) op.by = { id: x.rep ?? x.role.id, name: x.name };
         touched = true;
-        const r = applyOp(db, op),
+        const r = applyOp(books, op),
           ops = [...get().ops, op];
-        const saved = saveOps(db.mode, ops);
-        set({ db: { ...db }, v: get().v + 1, ops });
+        const saved = saveOps(mode, ops);
+        books = { ...books };
+        set({ db: seen(books, as), v: get().v + 1, ops });
         if (r.message) get().toast(r.message, 'ok');
-        if (!saved && db.mode === 'company') get().toast(NOT_SAVED, 'bad');
+        if (!saved && mode === 'company') get().toast(NOT_SAVED, 'bad');
         return { ok: true, ...r };
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
         get().toast(error, 'bad');
         // Whatever the operation had changed before it failed goes with it
-        if (touched) set({ db: build(db.mode, get().ops).db, v: get().v + 1 });
+        if (touched) {
+          books = build(mode, get().ops).db;
+          set({ db: seen(books, as), v: get().v + 1 });
+        }
         return { ok: false, error };
       }
     },
@@ -173,6 +233,7 @@ export const useStore = create<State>((set, get) => {
       get().toast('تمت إعادة البيانات التجريبية لحالتها الأصلية', 'info');
     },
     open: mode => show(mode, loadOps(mode)),
+    sitAs,
     startCompany: async p => {
       const log: Op[] = [],
         db = companyDB(),

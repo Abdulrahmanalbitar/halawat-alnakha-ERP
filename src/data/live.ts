@@ -22,7 +22,13 @@ function dress(db: DB): DB {
   const { me } = useSession.getState();
   return {
     ...db,
-    me: { name: me?.name ?? '', title: me?.roleName ?? '', avatar: monogram(me?.name ?? ''), role: me?.role ?? '' },
+    me: {
+      name: me?.name ?? '',
+      title: me?.roleName ?? '',
+      avatar: monogram(me?.name ?? ''),
+      role: me?.role ?? '',
+      rep: me?.rep,
+    },
     accountIndex: new Set(db.accounts.filter(a => !a.isGroup).map(a => a.code)),
   };
 }

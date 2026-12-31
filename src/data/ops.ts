@@ -15,6 +15,7 @@ import {
   type VoucherInput,
 } from './engine';
 import { BATCH_ACTION, CUSTOMER_ACTION, LEAVE_ACTION, MODULE_LABEL, PERM_LABEL, PO_ACTION } from './labels';
+import { FIELD_OPS } from './fieldOps';
 import { ORDER_OPS } from './orderOps';
 import { SALES_OPS } from './salesOps';
 import { SHIP_OPS } from './shipOps';
@@ -22,7 +23,7 @@ import { COMPANY_OPS } from './companyOps';
 import { ADMIN_OPS } from './adminOps';
 import { TODAY, addDays, fmtMonth } from '../lib/dates';
 import { r2, sumBy, pad } from '../lib/num';
-import { bestOrder } from '../lib/route';
+import { bestOrder, type GeoPt } from '../lib/route';
 
 /** One thing the user did. The log of these is all the app stores; everything else is rebuilt from it. */
 export interface Op {
@@ -66,13 +67,13 @@ function audit(db: DB, action: string, entity: string, ref: string, detail: stri
 }
 
 /** Re-sequences the visits a rep has left today by the shortest route from where he is now. */
-function optimiseRoute(db: DB, repId: string, today: string) {
+function optimiseRoute(db: DB, repId: string, today: string, from?: GeoPt) {
   const rep = db.reps.find(r => r.id === repId)!;
   const open = db.visits.filter(
     v => v.repId === repId && v.date === today && v.customerId && (v.status === 'next' || v.status === 'planned'),
   );
   const best = bestOrder(
-    rep,
+    from ?? rep,
     open.map(v => {
       const c = db.customers.find(x => x.id === v.customerId)!;
       return { lat: c.lat, lon: c.lon, v };
@@ -357,7 +358,7 @@ function run(db: DB, op: Op): OpResult {
       return { message: `تم تحديث صلاحيات ${r.name}` };
     }
     case 'optimiseRoute': {
-      optimiseRoute(db, p.repId, today);
+      optimiseRoute(db, p.repId, today, p.from);
       audit(db, 'تحسين مسار', 'مندوب', p.repId, 'إعادة ترتيب الزيارات المتبقية', op.at);
       return { message: 'تم ترتيب المسار وإرساله لتطبيق المندوب' };
     }
@@ -460,7 +461,8 @@ function run(db: DB, op: Op): OpResult {
       return { message: p.status === 'approved' ? 'تم اعتماد الاقتراح وتنفيذه' : 'تم تجاهل الاقتراح' };
     }
     default: {
-      const more = SALES_OPS[op.t] ?? ORDER_OPS[op.t] ?? ADMIN_OPS[op.t] ?? SHIP_OPS[op.t] ?? COMPANY_OPS[op.t];
+      const more =
+        SALES_OPS[op.t] ?? FIELD_OPS[op.t] ?? ORDER_OPS[op.t] ?? ADMIN_OPS[op.t] ?? SHIP_OPS[op.t] ?? COMPANY_OPS[op.t];
       if (!more) throw new Error(`عملية غير معروفة ${op.t}`);
       const r = more(db, p, { today, time });
       if (r.log) audit(db, ...r.log, op.at);

@@ -374,6 +374,8 @@ export interface VoucherInput {
   chequeDue?: string;
   expenseAccount?: string;
   vatAmount?: number;
+  /** The rep who took the money from a customer. His cash is on his account until he hands it over. */
+  repId?: string;
   user?: string;
   time?: string;
 }
@@ -388,10 +390,11 @@ export function voucherLines(
   const rounding =
     v.kind === 'payment' && v.partyType === 'supplier' && v.currency === 'USD' && allocated > 0 && rest < 0.05 ? rest : 0;
   const unallocated = r2(rest - rounding);
-  const cashAcc = v.method === 'cheque' && v.kind === 'receipt' ? ACC.cheques : v.cashAccount;
+  const cashAcc = v.method === 'cheque' && v.kind === 'receipt' ? ACC.cheques : v.cashAccount,
+    holder = cashAcc === ACC.repCash ? (v.repId ?? v.partyId) : undefined;
   const lines: JLine[] = [];
   if (v.kind === 'receipt') {
-    lines.push({ account: cashAcc, debit: amountSar, credit: 0, party: cashAcc === ACC.repCash ? v.partyId : undefined });
+    lines.push({ account: cashAcc, debit: amountSar, credit: 0, party: holder });
     if (v.partyType === 'customer') {
       if (allocated) lines.push({ account: ACC.ar, debit: 0, credit: allocated, party: v.partyId });
       if (unallocated) lines.push({ account: ACC.custAdv, debit: 0, credit: unallocated, party: v.partyId });
@@ -416,7 +419,7 @@ export function voucherLines(
       lines.push({ account: v.expenseAccount ?? ACC.misc, debit: r2(amountSar - vat), credit: 0 });
       if (vat) lines.push({ account: ACC.vatIn, debit: vat, credit: 0 });
     }
-    lines.push({ account: cashAcc, debit: 0, credit: amountSar, party: cashAcc === ACC.repCash ? v.partyId : undefined });
+    lines.push({ account: cashAcc, debit: 0, credit: amountSar, party: holder });
   }
   return { cashAcc, lines, unallocated };
 }
@@ -464,6 +467,7 @@ export function postVoucher(db: DB, v: VoucherInput): Voucher {
     jeId: je.id,
     createdBy: v.user ?? db.me.name,
     createdAt: `${v.date}T${v.time ?? '10:00'}`,
+    ...(v.repId ? { repId: v.repId } : {}),
   };
   db.vouchers.push(vch);
   return vch;

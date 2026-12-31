@@ -353,6 +353,7 @@ export class Door {
       login: p.login,
       role: p.role,
       active: !!p.active,
+      rep: p.rep ?? undefined,
       code: !!p.totp_on,
       fresh: !!p.fresh,
       seen: p.seen,
@@ -369,12 +370,18 @@ export class Door {
     if (!/^[a-z0-9][a-z0-9._@+-]{2,59}$/.test(tidy(x.login)))
       throw new Refusal(400, 'اسم الدخول 3 أحرف إنجليزية أو أرقام على الأقل، بدون مسافات');
   }
-  private insert(x: { name: string; login: string; role: string }, pass: string, fresh: 0 | 1) {
+  /** Two people behind one rep's card would sell and take money in each other's name. */
+  private alone(rep: string | null | undefined, but = '') {
+    const other = rep && this.store.one<Person>('SELECT * FROM people WHERE rep = ? AND active = 1 AND id <> ?', rep, but);
+    if (other) throw new Refusal(409, `هذا المندوب مربوط بحساب ${other.name}`);
+  }
+  private insert(x: { name: string; login: string; role: string; rep?: string | null }, pass: string, fresh: 0 | 1) {
     this.check(x);
+    this.alone(x.rep);
     if (this.find('login', tidy(x.login))) throw new Refusal(409, 'اسم الدخول مستخدم لشخص آخر');
     const id = freeId(this.store.all<{ id: string }>('SELECT id FROM people'), 'U', 2);
     this.store.run(
-      'INSERT INTO people (id, login, name, role, pass, fresh, created) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO people (id, login, name, role, pass, fresh, created, rep) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       id,
       tidy(x.login),
       x.name.trim(),
@@ -382,11 +389,12 @@ export class Door {
       pass,
       fresh,
       now(),
+      x.rep ?? null,
     );
     return this.find('id', id)!;
   }
   /** The manager gives him this password by phone or in person, and he changes it when he first comes in. */
-  async add(x: { name: string; login: string; role: string }, by: By, ip: string) {
+  async add(x: { name: string; login: string; role: string; rep?: string | null }, by: By, ip: string) {
     const password = readable(),
       p = this.insert(x, await lockAway(password), 1);
     this.note('person', by, ip, `أضاف المستخدم ${p.name} (${p.login})`);
@@ -394,14 +402,21 @@ export class Door {
   }
   change(
     id: string,
-    x: { name?: string; role?: string; active?: boolean },
+    x: { name?: string; role?: string; rep?: string | null; active?: boolean },
     by: By,
     ip: string,
-    roleName: (id: string) => string,
+    /** The name of a role, and of the rep who has this card. */
+    say: { role: (id: string) => string; rep: (id: string) => string },
   ) {
     const p = this.must(id),
-      to = { name: x.name?.trim() ?? p.name, role: x.role ?? p.role, active: x.active ?? !!p.active };
+      to = {
+        name: x.name?.trim() ?? p.name,
+        role: x.role ?? p.role,
+        rep: x.rep === undefined ? p.rep : x.rep,
+        active: x.active ?? !!p.active,
+      };
     this.check({ name: to.name, login: p.login });
+    if (to.active) this.alone(to.rep, p.id);
     if (p.id === by.id && (to.role !== p.role || !to.active))
       throw new Refusal(409, 'لا يمكنك تغيير دورك أو إيقاف حسابك، يفعلها مدير آخر');
     const managers = this.store.one<{ n: number }>(
@@ -409,11 +424,19 @@ export class Door {
       p.id,
     )!.n;
     if (!managers && (to.role !== 'admin' || !to.active)) throw new Refusal(409, 'يجب أن يبقى مدير واحد فعّال على الأقل');
-    this.store.run('UPDATE people SET name = ?, role = ?, active = ? WHERE id = ?', to.name, to.role, Number(to.active), p.id);
+    this.store.run(
+      'UPDATE people SET name = ?, role = ?, rep = ?, active = ? WHERE id = ?',
+      to.name,
+      to.role,
+      to.rep,
+      Number(to.active),
+      p.id,
+    );
     if (!to.active) this.store.run('DELETE FROM sessions WHERE person = ?', p.id);
     const what = [
       to.name !== p.name && `الاسم من ${p.name} إلى ${to.name}`,
-      to.role !== p.role && `الدور من ${roleName(p.role)} إلى ${roleName(to.role)}`,
+      to.role !== p.role && `الدور من ${say.role(p.role)} إلى ${say.role(to.role)}`,
+      to.rep && to.rep !== p.rep && `الحساب للمندوب ${say.rep(to.rep)}`,
       to.active !== !!p.active && (to.active ? 'أعاد تفعيل الحساب' : 'أوقف الحساب'),
     ].filter(Boolean);
     if (what.length) this.note('person', by, ip, `${to.name}: ${what.join('، ')}`);

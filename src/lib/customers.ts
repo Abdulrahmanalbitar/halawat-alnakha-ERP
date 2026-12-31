@@ -63,7 +63,8 @@ export const customerLabel = (c: Pick<Customer, 'name' | 'district' | 'city'>) =
 
 /** Walk-in cash sales are booked on this customer, so it is not listed among the real ones. */
 export const WALK_IN = 'C-0001';
-export const realCustomers = (db: DB) => db.customers.filter(c => c.id !== WALK_IN);
+/** A rep has the names of some who are not his any more. They stand on his old papers and in no list. */
+export const realCustomers = (db: DB) => db.customers.filter(c => c.id !== WALK_IN && !c.guest);
 /** The next code after the highest one in use (and the ones in `also`), as wide as the codes the company already writes. */
 export function nextCustomerId(db: DB, also: string[] = []) {
   const used = [...realCustomers(db).map(c => c.id), ...also].flatMap(id => /^C-(\d+)$/.exec(id)?.[1] ?? []),

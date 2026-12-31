@@ -139,8 +139,8 @@ export async function opened(o: Office, start: unknown) {
   return boss;
 }
 /** Someone the manager has let in, who has chosen his own password. */
-export async function hired(o: Office, boss: Device, login: string, role: string, name = `موظف ${login}`) {
-  const { password } = (await boss.post('/api/people', { name, login, role })).body,
+export async function hired(o: Office, boss: Device, login: string, role: string, name = `موظف ${login}`, rep?: string) {
+  const { password } = (await boss.post('/api/people', { name, login, role, rep })).body,
     d = o.device(login);
   await d.post('/api/login', { login, password });
   await d.post('/api/me/password', { old: password, password: `كلمة سر ${login} طويلة` });

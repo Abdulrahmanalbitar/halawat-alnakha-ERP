@@ -84,6 +84,8 @@ export interface Me {
   login: string;
   role: string;
   roleName: string;
+  /** For a rep: his card in the books. */
+  rep?: string;
   /** Whether the second step is on. */
   code: boolean;
 }

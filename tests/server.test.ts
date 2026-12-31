@@ -713,7 +713,7 @@ describe('what each person sees', () => {
         admin: Object.keys(secret),
       };
     for (const [role, list] of Object.entries(sees)) {
-      const text = o.books.state(role);
+      const text = o.books.state({ role, rep: 'R-01' });
       expect(
         Object.keys(secret).filter(k => secret[k].test(text)),
         role,
@@ -721,15 +721,15 @@ describe('what each person sees', () => {
     }
     // A role with no permission at all gets the names of the company and nothing else
     all.roles.push({ id: 'nobody', name: 'لا أحد', desc: '', perms: {} });
-    const { books } = JSON.parse(o.books.state('nobody'));
+    const { books } = JSON.parse(o.books.state({ role: 'nobody' }));
     const filled = Object.entries(books).filter(([, x]) => Array.isArray(x) && x.length);
     expect(filled.map(([k]) => k).sort()).toEqual(['hidden', 'roles', 'warehouses']);
     // What is hidden arrives as "not a number"
-    const seen = fromServer(o.books.state('quality'), true) as { books: DB };
+    const seen = fromServer(o.books.state({ role: 'quality' }), true) as { books: DB };
     expect(seen.books.batches[0].unitCost).toBeNaN();
     expect(seen.books.batches[0].qty).toBe(all.batches[0].qty);
     // An order goes to the warehouse with everything but its prices
-    const store = (fromServer(o.books.state('warehouse'), true) as { books: DB }).books;
+    const store = (fromServer(o.books.state({ role: 'warehouse' }), true) as { books: DB }).books;
     expect(store.orders.map(x => [x.id, x.status, x.lines[0].qty])).toEqual(
       all.orders.map(x => [x.id, x.status, x.lines[0].qty]),
     );
@@ -739,7 +739,7 @@ describe('what each person sees', () => {
     january();
     const o = await start(),
       boss = await opened(o, START),
-      seller = await hired(o, boss, 'seller', 'rep', 'سامر'),
+      seller = await hired(o, boss, 'seller', 'rep', 'سامر', 'R-01'),
       store = await hired(o, boss, 'store', 'warehouse', 'وليد'),
       first = (await store.get('/api/state')).body,
       line = await listen(store, first),

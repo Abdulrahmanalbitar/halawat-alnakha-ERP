@@ -3,15 +3,21 @@ import { ACC } from '../data/engine';
 import { defaultPriceList, priceFor } from './customers';
 import { TODAY } from './dates';
 import { mostOff } from './offers';
+import { ALWAYS, OWN_ONLY, isOwnOp, notMine, othersOf, ownBooks, roadOf, scopeOf, type Scope } from './own';
 
 /**
  * Who may see and do what. The company's server and the screens both use this file: the server cuts out what a person may not see
  * before the books leave it, and refuses what a person may not do; the screens leave out the pages and buttons that would not work.
  */
 export type Perm = 'view' | 'create' | 'approve' | 'delete';
+/** What this role has in a part of the system. A rep always has the pages that he works with, because they show him only what is his. */
+export const isGiven = (role: Role, module: string, perm: Perm) =>
+  role.id === 'admin'
+    ? module !== 'my'
+    : !!role.perms[module]?.includes(perm) || (role.id === OWN_ONLY && !!ALWAYS[module]?.includes(perm));
 /** Nobody works on what they cannot see, so every other permission counts only together with the first. */
 export const can = (role: Role | undefined, module: string, perm: Perm = 'view') =>
-  !!role && (role.id === 'admin' || ['view', perm].every(x => role.perms[module]?.includes(x as Perm)));
+  !!role && isGiven(role, module, 'view') && isGiven(role, module, perm);
 
 /** Permissions in words: `sales.create|pos.create` asks for one of the two, a list of such texts asks for each of them. */
 type Need = string;
@@ -77,7 +83,7 @@ const LISTS: Partial<Record<keyof DB, Need>> = {
   vanStock: 'distribution.view|inventory.view',
   weekNotes: 'distribution.view',
   tasks: 'distribution.view',
-  commissions: 'distribution.approve|finance.view|hr.view',
+  commissions: 'distribution.approve|finance.view|hr.view|my.view',
   employees: 'hr.view|compliance.view',
   payroll: 'hr.view',
   attendance: 'hr.view',
@@ -117,11 +123,14 @@ export interface Lens {
   /** Lists and kinds of figures that were taken out. Without it everything is shown as it is. */
   hidden?: string[];
   rules: Map<string, Rule>;
+  /** Worked out from all the books for someone who does not get the records themselves. */
+  made: Map<string, (db: DB) => unknown>;
 }
-/** How someone with this role looks at the books. The manager sees them as they are. */
-export function lensOf(role: Role | undefined): Lens {
-  const rules = new Map<string, Rule>();
-  if (role?.id === 'admin') return { rules };
+/** How someone with this role looks at the books. The manager sees them as they are, and a rep sees what is in `own`. */
+export function lensOf(role: Role | undefined, own?: { scope: Scope; name: string }): Lens {
+  const rules = new Map<string, Rule>(),
+    made: Lens['made'] = new Map();
+  if (role?.id === 'admin') return { rules, made };
   type Of<K extends keyof DB> = NonNullable<DB[K]> extends (infer R)[] ? R : DB[K];
   const hidden: string[] = [],
     keep = <K extends keyof DB>(k: K, f: (x: Of<K>) => boolean) => {
@@ -183,7 +192,28 @@ export function lensOf(role: Role | undefined): Lens {
   // A paper that is about to expire names the employee; the rest of the file stays with the people who pay the salaries
   if (!has(role, 'hr.view'))
     cut('employees', e => ({ ...hide(e, ['basic', 'housing', 'transport', 'other']), iban: '', idNo: '', phone: '' }));
-  return { hidden, rules };
+  // Last, so that it holds whatever else the role may see
+  if (role?.id === OWN_ONLY) {
+    const scope = own?.scope ?? scopeOf({ customers: [], leads: [], invoices: [], visits: [], vouchers: [] }),
+      books = ownBooks(scope, own?.name ?? '');
+    for (const k of books.gone) {
+      if (rules.get(k) !== NONE) hidden.push(k);
+      rules.set(k, NONE);
+    }
+    for (const [k, r] of Object.entries(books.rules) as [keyof DB, Rule][]) {
+      if (r.keep) keep(k, r.keep);
+      if (r.cut) cut(k, r.cut);
+    }
+    made.set('others', db => othersOf(db, scope));
+  }
+  // Someone who promises goods has to know what is on its way, also when the shipments are not his work
+  if (rules.get('shipments') === NONE && rules.get('orders') !== NONE) made.set('road', roadOf);
+  return { hidden, rules, made };
+}
+/** The same for a person: his role, and which rep he is if he is one. */
+export function lensFor(db: DB, role: Role | undefined, rep?: string): Lens {
+  if (role?.id !== OWN_ONLY) return lensOf(role);
+  return lensOf(role, { scope: scopeOf(db, rep), name: db.reps.find(r => r.id === rep)?.name.trim() ?? '' });
 }
 /** What someone gets of one part of the books: a list, or anything else. */
 export function shown(x: unknown, r: Rule | undefined): unknown {
@@ -193,19 +223,25 @@ export function shown(x: unknown, r: Rule | undefined): unknown {
   const kept = r.keep ? x.filter(r.keep) : x;
   return r.cut ? kept.map(r.cut) : kept;
 }
-/** The books as someone with this role may see them. */
-export function viewFor(db: DB, role: Role | undefined, lens = lensOf(role)): DB {
-  if (!lens.hidden) return db;
-  const v: Record<string, unknown> = { ...db, hidden: lens.hidden };
-  for (const [k, r] of lens.rules) v[k] = shown(v[k], r);
+/** The books as they look through a lens. */
+export function through(db: DB, { hidden, rules, made }: Lens): DB {
+  if (!hidden) return db;
+  const v: Record<string, unknown> = { ...db, hidden };
+  for (const [k, r] of rules) v[k] = shown(v[k], r);
+  for (const [k, make] of made) v[k] = make(db);
   return v as unknown as DB;
 }
+/** The books as someone with this role may see them. */
+export const viewFor = (db: DB, role: Role | undefined, rep?: string) => through(db, lensFor(db, role, rep));
 export const seesCost = (role: Role | undefined) => has(role, COST);
 /** Whether a figure (`cost`, `money`) or a list is in the books this person got. */
 export const sees = (db: DB, what: 'cost' | 'money' | keyof DB) => !db.hidden?.includes(what);
 
 // ---------- what a person may do ----------
-/** What each operation takes. An operation that is not in this list is refused, so a new one has to be added here. */
+/**
+ * What each operation takes. An operation that is not in this list is refused, so a new one has to be added here. With `my.create` a
+ * rep can make it for his own customers.
+ */
 const NEEDS: Record<string, Need | Need[]> = {
   invoice: 'sales.create|pos.create',
   quoteSave: 'sales.create',
@@ -221,21 +257,23 @@ const NEEDS: Record<string, Need | Need[]> = {
   zatcaResubmit: 'sales.create|finance.create',
   promoAdd: 'sales.approve',
   promoEnd: 'sales.approve',
-  promoReply: 'sales.create|customers.create',
+  promoReply: 'sales.create|customers.create|my.create',
   priceUpdate: 'sales.approve',
 
-  customerAdd: 'customers.create',
-  customerSave: 'customers.create|customers.approve',
+  customerAdd: 'customers.create|my.create',
+  customerSave: 'customers.create|customers.approve|my.create',
   customerStatus: 'customers.approve',
-  branchSave: 'customers.create|distribution.create',
-  leadSave: 'customers.create|distribution.create',
-  leadLost: 'customers.create|distribution.create',
-  leadConvert: 'customers.create',
+  branchSave: 'customers.create|distribution.create|my.create',
+  leadSave: 'customers.create|distribution.create|my.create',
+  leadLost: 'customers.create|distribution.create|my.create',
+  leadConvert: 'customers.create|my.create',
 
-  visitAdd: 'distribution.create|customers.create',
-  visitClose: 'distribution.create|customers.create',
-  visitMove: 'distribution.create|customers.create',
-  optimiseRoute: 'distribution.create',
+  visitAdd: 'distribution.create|customers.create|my.create',
+  visitPlan: 'distribution.create|customers.create|my.create',
+  visitArrive: 'my.create',
+  visitClose: 'distribution.create|customers.create|my.create',
+  visitMove: 'distribution.create|customers.create|my.create',
+  optimiseRoute: 'distribution.create|my.create',
   repSave: 'distribution.approve',
   planRules: 'distribution.approve',
   weekNote: 'distribution.create',
@@ -273,6 +311,7 @@ const NEEDS: Record<string, Need | Need[]> = {
   voucher: 'finance.create',
   cancelVoucher: 'finance.delete',
   clearCheque: 'finance.create',
+  repCollect: 'my.create',
   repSettle: 'finance.create',
   billAdd: 'finance.create|purchasing.create',
   billCancel: 'finance.delete',
@@ -303,6 +342,14 @@ const NEEDS: Record<string, Need | Need[]> = {
   rolePerm: 'admin',
 };
 export const OPS = Object.keys(NEEDS);
+/**
+ * What a rep's role adds to his own work counts only outside the sales: he can be given the warehouse or the company's papers, but
+ * nothing that touches the customers and the money of the others.
+ */
+const barred = (role: Role | undefined, op: string) =>
+  role?.id === OWN_ONLY &&
+  !isOwnOp(op) &&
+  /(^|\|)(sales|pos|customers|distribution|finance)\./.test([NEEDS[op]].flat().join('|'));
 
 type Terms = Pick<OrderLine, 'productId' | 'qty' | 'price' | 'discPct'>;
 /** Below the price list of this customer, or with a discount that no running offer gives. */
@@ -380,7 +427,7 @@ export const mayTry = (role: Role | undefined, op: string | string[]): boolean =
     .flat()
     .every(x =>
       Object.hasOwn(NEEDS, x)
-        ? [NEEDS[x]].flat().every(n => has(role, n))
+        ? !barred(role, x) && [NEEDS[x]].flat().every(n => has(role, n))
         : Object.hasOwn(FIGURES, x)
           ? has(role, FIGURES[x])
           : (x === 'admin' || x.includes('.')) && has(role, x),
@@ -393,4 +440,7 @@ export const mayDo = (role: Role | undefined, op: string, p: unknown, db: DB) =>
 /** Sale prices are set by the people who run the sales, or by the buyer who enters a new item. */
 export const setsPrices = (role: Role | undefined, isNew: boolean) =>
   has(role, isNew ? 'sales.approve|purchasing.create' : 'sales.approve');
+/** For a rep: why this entry is not about something of his, or false when it is. */
+export const notOwn = (db: DB, role: Role | undefined, rep: string | undefined, op: string, p: unknown) =>
+  role?.id === OWN_ONLY && notMine(db, rep, op, p);
 export const NOT_ALLOWED = 'ليست لديك صلاحية لهذه العملية';

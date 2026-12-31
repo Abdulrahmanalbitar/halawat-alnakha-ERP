@@ -9,7 +9,7 @@ import { arCount } from '../../lib/ar';
 import { customerMap, productMap, repMap } from '../../lib/selectors';
 import { fmtDateShort } from '../../lib/dates';
 import { money0, num, pct } from '../../lib/format';
-import { customerLabel } from '../../lib/customers';
+import { customerLabel, realCustomers } from '../../lib/customers';
 
 export const REPLY: Record<OfferReply, { label: string; tone: Tone }> = {
   ordered: { label: 'طلب', tone: 'ok' },
@@ -58,7 +58,7 @@ export function OfferDrawer({ p, onClose }: { p: Promotion; onClose: () => void 
   }
   const list = [...rows.values()].sort((a, b) => b.net - a.net || b.date.localeCompare(a.date)),
     asked = list.filter(x => x.id !== 'C-0001'),
-    left = db.customers.filter(c => c.id !== 'C-0001' && !rows.has(c.id));
+    left = realCustomers(db).filter(c => !rows.has(c.id));
   return (
     <Drawer
       open

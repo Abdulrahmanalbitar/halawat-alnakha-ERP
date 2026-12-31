@@ -17,7 +17,7 @@ import {
   visitState,
 } from '../../lib/plan';
 import { TODAY, addDays, dayName, fmtDateShort } from '../../lib/dates';
-import { customerLabel } from '../../lib/customers';
+import { customerLabel, realCustomers } from '../../lib/customers';
 import { money0 } from '../../lib/format';
 import { dealOf } from '../../lib/salesOrders';
 
@@ -203,13 +203,11 @@ export function ContactModal({ mode, visit, onClose, ...given }: ContactInput & 
             {who === 'customer' ? (
               <Select aria-label="العميل" value={cid} onChange={e => (setCid(e.target.value), setBid(''), setRep(''))}>
                 <option value="">اختر العميل...</option>
-                {db.customers
-                  .filter(c => c.id !== 'C-0001')
-                  .map(c => (
-                    <option key={c.id} value={c.id}>
-                      {customerLabel(c)}
-                    </option>
-                  ))}
+                {realCustomers(db).map(c => (
+                  <option key={c.id} value={c.id}>
+                    {customerLabel(c)}
+                  </option>
+                ))}
               </Select>
             ) : (
               <Select aria-label="العميل المحتمل" value={lid} onChange={e => pickLead(e.target.value)}>
