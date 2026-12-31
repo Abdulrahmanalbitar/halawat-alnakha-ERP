@@ -2,7 +2,7 @@
   "name": "halawat-alnakha-erp",
   "version": "0.1.0",
   "private": true,
-  "description": "ERP for importing and distributing confectionery (demo data)",
+  "description": "ERP for importing and distributing confectionery: the app and the company's server",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -11,6 +11,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:single": "tsc -b && vite build -c vite.single.config.ts",
+    "build:server": "tsc -b && vite build -c vite.server.config.ts",
+    "pack": "npm run build && npm run build:server && node install/pack.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",

@@ -11,6 +11,13 @@ node_modules
 dist
 dist-ssr
 dist-single
+dist-server
+
+# A company's own books
+/data
+*.db
+*.db-wal
+*.db-shm
 *.local
 
 # Editor directories and files
@@ -30,3 +37,7 @@ dist-single
 !.env.example
 
 coverage
+
+# The server with its screens, ready to install, and closed copies of a company's books
+dist-pack
+*.hn

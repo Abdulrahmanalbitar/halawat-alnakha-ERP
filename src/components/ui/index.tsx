@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
@@ -10,9 +11,11 @@ import {
   type SelectHTMLAttributes,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { X, ChevronLeft, ChevronRight, Search, ArrowUpDown, ArrowUp, ArrowDown, Inbox, Sparkles } from 'lucide-react';
-import { normalizeDigits } from '../../lib/num';
+import { UNREAD, useMay, useOpens } from '../../data/store';
+import { readNumber } from '../../lib/num';
 
 export const cn = clsx;
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'ai' | 'neutral' | 'plum' | 'gold' | 'dark';
@@ -78,7 +81,12 @@ const BTN: Record<BtnVariant, string> = {
   soft: 'bg-plum-50 text-plum-800 hover:bg-plum-100',
 };
 const BTN_SIZE = { sm: 'h-7 px-2.5 text-xs gap-1', md: 'h-8 px-3 text-sm gap-1.5', lg: 'h-10 px-4 text-base gap-2' };
-type BtnLook = { variant?: BtnVariant; size?: keyof typeof BTN_SIZE; icon?: ReactNode };
+/**
+ * `op`: the operation a button leads to, or a permission such as `finance.create`; for a figure, what it takes to see it, such as
+ * `cost`. Whoever may not do it, or see it, does not find it on the screen.
+ */
+type Asks = { op?: string | string[] };
+type BtnLook = Asks & { variant?: BtnVariant; size?: keyof typeof BTN_SIZE; icon?: ReactNode };
 const btnClass = (variant: BtnVariant, size: keyof typeof BTN_SIZE, className?: string) =>
   cn(
     'inline-flex items-center justify-center rounded-full font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none whitespace-nowrap',
@@ -88,6 +96,7 @@ const btnClass = (variant: BtnVariant, size: keyof typeof BTN_SIZE, className?: 
   );
 
 export function Button({
+  op,
   variant = 'outline',
   size = 'md',
   icon,
@@ -95,6 +104,8 @@ export function Button({
   className,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & BtnLook) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <button {...rest} className={btnClass(variant, size, className)}>
       {icon}
@@ -104,6 +115,7 @@ export function Button({
 }
 /** A link that looks like a button, for addresses outside the app. */
 export function LinkButton({
+  op,
   variant = 'outline',
   size = 'md',
   icon,
@@ -111,6 +123,8 @@ export function LinkButton({
   className,
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & BtnLook) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <a {...rest} className={btnClass(variant, size, className)}>
       {icon}
@@ -118,7 +132,15 @@ export function LinkButton({
     </a>
   );
 }
-export function IconButton({ children, className, label, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+export function IconButton({
+  op,
+  children,
+  className,
+  label,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & Asks & { label: string }) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <button
       aria-label={label}
@@ -131,6 +153,38 @@ export function IconButton({ children, className, label, ...rest }: ButtonHTMLAt
     >
       {children}
     </button>
+  );
+}
+
+/** Words that open another page of the system. For someone who may not open that page they are only words. */
+export function PageLink({
+  to,
+  children,
+  className,
+  look = 'text-plum-700 hover:underline',
+}: {
+  to: string | undefined;
+  children: ReactNode;
+  className?: string;
+  /** Classes that show it can be pressed. */
+  look?: string;
+}) {
+  const nav = useNavigate(),
+    opens = useOpens();
+  return to && opens(to) ? (
+    <button
+      type="button"
+      className={cn(className, look)}
+      onClick={e => {
+        // In a row that opens something itself, only the page opens
+        e.stopPropagation();
+        nav(to);
+      }}
+    >
+      {children}
+    </button>
+  ) : (
+    <span className={className}>{children}</span>
   );
 }
 
@@ -192,6 +246,7 @@ export function PageHeader({
 }
 
 export function Stat({
+  op,
   label,
   value,
   unit,
@@ -201,7 +256,7 @@ export function Stat({
   icon,
   className,
   spark,
-}: {
+}: Asks & {
   label: ReactNode;
   value: ReactNode;
   unit?: string;
@@ -212,14 +267,16 @@ export function Stat({
   className?: string;
   spark?: ReactNode;
 }) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <div className={cn('min-w-0', className)}>
       <div className="flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-ink-3">
         {icon}
         {label}
       </div>
-      <div className="mt-1.5 flex items-baseline gap-1.5">
-        <span className="text-[22px] font-semibold tabular-nums text-ink leading-none">{value}</span>
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+        <span className="whitespace-nowrap text-[22px] font-semibold tabular-nums text-ink leading-none">{value}</span>
         {unit && <span className="text-xs text-ink-3">{unit}</span>}
         {delta && <Badge tone={deltaTone ?? 'ok'}>{delta}</Badge>}
       </div>
@@ -247,7 +304,7 @@ export function Tabs<T extends string>({
           key={it.value}
           onClick={() => onChange(it.value)}
           className={cn(
-            'relative flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 text-sm transition-colors',
+            'relative flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-2 text-sm transition-colors 2xl:px-3',
             value === it.value ? 'text-ink font-semibold' : 'text-ink-3 hover:text-ink',
           )}
         >
@@ -367,7 +424,7 @@ export function Field({
 }
 const inputCls =
   'h-9 w-full rounded-xl border border-line-2 bg-white px-3 text-sm text-ink placeholder:text-ink-4 focus:border-plum-400 focus:outline-none focus:ring-2 focus:ring-plum-100 disabled:bg-canvas';
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: ComponentProps<'input'>) {
   return <input {...rest} className={cn(inputCls, className)} />;
 }
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -380,33 +437,49 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
 export function Textarea({ className, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...rest} className={cn(inputCls, 'h-auto py-2', className)} />;
 }
-/** Number input that accepts Arabic-Indic digits and keeps the raw text while typing. */
+/** A hidden figure arrives as NaN and has no text. */
+const shown = (n: number | '') => (n === '' || Number.isNaN(n) ? '' : String(n));
+/**
+ * A box for a number in Arabic or Latin digits. The text stays as it is typed. When it cannot be read, the box turns red, the form
+ * has no number from it, and `useAct` records nothing until it is put right. A `whole` box takes no part of a carton or a day, only
+ * a `signed` one goes below zero, and `most` is the end of a percentage.
+ */
 export function NumberInput({
   value,
   onValue,
+  whole,
+  signed,
+  most,
   className,
   ...rest
 }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
   value: number | '';
   onValue: (n: number | '') => void;
+  whole?: boolean;
+  signed?: boolean;
+  most?: number;
 }) {
-  const [text, setText] = useState(value === '' ? '' : String(value));
+  const read = (x: string) => readNumber(x, { whole, signed, most }),
+    [text, setText] = useState(() => shown(value)),
+    typed = read(text),
+    odd = typed === undefined;
   useEffect(() => {
-    const n = Number(normalizeDigits(text));
-    if (value !== (text === '' ? '' : n)) setText(value === '' ? '' : String(value));
+    // The form has another number than the one in the box. For many forms an empty box and a zero are the same
+    if ((value || 0) !== (typed || 0)) setText(shown(value));
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <input
-      inputMode="decimal"
+      inputMode={whole ? 'numeric' : 'decimal'}
       {...rest}
+      {...(odd
+        ? { [UNREAD]: '', 'aria-invalid': true, title: `${whole ? 'عدد صحيح' : 'رقم'}${most ? ` حتى ${most}` : ' بلا حروف'}` }
+        : {})}
       value={text}
       onChange={e => {
-        const t = e.target.value;
-        setText(t);
-        const n = normalizeDigits(t).trim();
-        onValue(n === '' ? '' : isNaN(Number(n)) ? '' : Number(n));
+        setText(e.target.value);
+        onValue(read(e.target.value) ?? '');
       }}
-      className={cn(inputCls, 'tabular-nums', className)}
+      className={cn(inputCls, 'tabular-nums', className, odd && '!border-bad !ring-2 !ring-bad/20')}
       dir="ltr"
       style={{ textAlign: 'right' }}
     />
@@ -486,11 +559,11 @@ export function Modal({
       <div className="no-print absolute inset-0 bg-plum-900/30 backdrop-blur-[3px]" onClick={onClose} />
       <div
         {...dialog(title)}
-        className="overlay-panel relative max-h-[92vh] w-full overflow-auto rounded-2xl bg-white shadow-pop animate-fadeUp"
+        className="overlay-panel relative flex max-h-full w-full flex-col overflow-hidden rounded-2xl bg-white shadow-pop animate-fadeUp"
         style={{ maxWidth: width }}
       >
         {title && (
-          <div className="no-print flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div className="no-print flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
             <div>
               <div className="text-base font-semibold">{title}</div>
               {sub && <div className="mt-0.5 text-xs text-ink-3">{sub}</div>}
@@ -500,9 +573,12 @@ export function Modal({
             </IconButton>
           </div>
         )}
-        <div className="px-5 py-4">{children}</div>
+        {/* A long form scrolls between its title and its buttons */}
+        <div className="min-h-0 overflow-auto px-5 py-4">{children}</div>
         {footer && (
-          <div className="no-print flex items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>
+          <div className="no-print flex shrink-0 items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">
+            {footer}
+          </div>
         )}
       </div>
     </div>,
@@ -545,8 +621,13 @@ export function Drawer({
             <X className="h-4 w-4" />
           </IconButton>
         </div>
-        <div className="flex-1 overflow-auto px-5 py-4">{children}</div>
-        {footer && <div className="no-print flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
+        {/* An iPhone draws its line over the foot of an installed app */}
+        <div className={cn('flex-1 overflow-auto px-5 pt-4', footer ? 'pb-4' : 'safe-b')}>{children}</div>
+        {footer && (
+          <div className="no-print flex items-center justify-end gap-2 border-t border-line px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,
@@ -574,7 +655,13 @@ export function Empty({
   );
 }
 
-export interface Column<T> {
+/** Something that is not there, or not any more, with the way to the list it belongs to. */
+export function NotThere({ title, sub, list, to }: { title: string; sub?: string; list: string; to: string }) {
+  const nav = useNavigate();
+  return <Empty title={title} sub={sub} action={<Button onClick={() => nav(to)}>{list}</Button>} />;
+}
+
+export interface Column<T> extends Asks {
   key: string;
   header: ReactNode;
   cell: (r: T, i: number) => ReactNode;
@@ -583,6 +670,8 @@ export interface Column<T> {
   width?: number | string;
   className?: string;
   hideSm?: boolean;
+  /** Words that go on to a second line where the table is short of room. */
+  wrap?: boolean;
 }
 /** True while the browser prints, so that a table puts every row on paper and not only the page on screen. */
 function usePrinting() {
@@ -600,10 +689,13 @@ function usePrinting() {
   return on;
 }
 
+/** Closer together on a laptop, where a wide table would otherwise lose its last column. */
+const CELL = 'px-2 first:ps-3 last:pe-3 2xl:px-3';
 export function DataTable<T>({
   rows,
-  columns,
+  columns: all,
   onRow,
+  rowTo,
   pageSize = 12,
   search,
   searchPlaceholder,
@@ -618,6 +710,8 @@ export function DataTable<T>({
   rows: T[];
   columns: Column<T>[];
   onRow?: (r: T) => void;
+  /** The page that a row opens, for those who may open it. */
+  rowTo?: (r: T) => string | undefined;
   pageSize?: number;
   search?: (r: T) => string;
   searchPlaceholder?: string;
@@ -633,7 +727,15 @@ export function DataTable<T>({
   const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(initialSort ?? null);
-  const printing = usePrinting();
+  const printing = usePrinting(),
+    may = useMay(),
+    nav = useNavigate(),
+    opens = useOpens(),
+    columns = all.filter(c => !c.op || may(c.op));
+  const press = (r: T) => {
+    const to = rowTo?.(r);
+    return onRow ? () => onRow(r) : to && opens(to) ? () => nav(to) : undefined;
+  };
   const filtered = useMemo(() => {
     let r = rows;
     if (q && search) {
@@ -641,7 +743,7 @@ export function DataTable<T>({
       r = r.filter(x => search(x).toLowerCase().includes(qq));
     }
     if (sort) {
-      const col = columns.find(c => c.key === sort.key);
+      const col = all.find(c => c.key === sort.key);
       if (col?.sort) {
         const f = col.sort;
         r = [...r].sort((a, b) => {
@@ -652,7 +754,7 @@ export function DataTable<T>({
       }
     }
     return r;
-  }, [rows, q, sort, search, columns]);
+  }, [rows, q, sort, search, all]);
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const p = printing ? 0 : Math.min(page, pages - 1);
   const view = printing ? filtered : filtered.slice(p * pageSize, p * pageSize + pageSize);
@@ -666,7 +768,7 @@ export function DataTable<T>({
         </div>
       )}
       <div className="overflow-hidden rounded-xl border border-line bg-white print:overflow-visible">
-        <div className="overflow-x-auto">
+        <div className="x-scroll">
           <table className="w-full text-sm">
             <thead className="bg-canvas/70 text-2xs font-medium text-ink-3">
               <tr>
@@ -675,7 +777,8 @@ export function DataTable<T>({
                     key={c.key}
                     style={{ width: c.width }}
                     className={cn(
-                      'whitespace-nowrap px-3 py-2 font-medium',
+                      'whitespace-nowrap py-2 font-medium',
+                      CELL,
                       c.align === 'end' ? 'text-left' : c.align === 'center' ? 'text-center' : 'text-right',
                       c.hideSm && 'hidden lg:table-cell',
                     )}
@@ -695,7 +798,7 @@ export function DataTable<T>({
                             <ArrowDown className="no-print h-3 w-3" />
                           )
                         ) : (
-                          <ArrowUpDown className="no-print h-3 w-3 opacity-40" />
+                          <ArrowUpDown className="no-print h-3 w-3 opacity-40 max-2xl:hidden" />
                         )}
                       </button>
                     ) : (
@@ -709,10 +812,10 @@ export function DataTable<T>({
               {view.map((r, i) => (
                 <tr
                   key={rowKey(r, i)}
-                  onClick={onRow ? () => onRow(r) : undefined}
+                  onClick={press(r)}
                   className={cn(
                     'border-t border-line transition-colors',
-                    onRow && 'cursor-pointer hover:bg-plum-50/40',
+                    press(r) && 'cursor-pointer hover:bg-plum-50/40',
                     rowClass?.(r),
                   )}
                 >
@@ -720,7 +823,8 @@ export function DataTable<T>({
                     <td
                       key={c.key}
                       className={cn(
-                        'whitespace-nowrap px-3',
+                        c.wrap ? 'min-w-28' : 'whitespace-nowrap',
+                        CELL,
                         dense ? 'py-1.5' : 'py-2.5',
                         c.align === 'end' ? 'text-left tabular-nums' : c.align === 'center' ? 'text-center' : 'text-right',
                         c.hideSm && 'hidden lg:table-cell',
@@ -774,7 +878,9 @@ export function DataTable<T>({
   );
 }
 
-export function KV({ k, v, className }: { k: ReactNode; v: ReactNode; className?: string }) {
+export function KV({ op, k, v, className }: Asks & { k: ReactNode; v: ReactNode; className?: string }) {
+  const may = useMay();
+  if (op && !may(op)) return null;
   return (
     <div className={cn('flex items-center justify-between gap-3 py-1.5 text-sm', className)}>
       <span className="text-ink-3">{k}</span>

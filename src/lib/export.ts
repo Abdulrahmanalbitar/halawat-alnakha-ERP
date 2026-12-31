@@ -6,7 +6,7 @@ type Cell = string | number | undefined | null;
 /** Text for a CSV file, with a UTF-8 BOM so that Excel opens Arabic correctly. */
 export function toCSV(header: string[], rows: Cell[][]) {
   const esc = (v: Cell) => {
-    const raw = v === undefined || v === null ? '' : String(v);
+    const raw = v === undefined || v === null || Number.isNaN(v) ? '' : String(v); // a figure he may not see has no text
     const safe = typeof v === 'string' && /^[=+\-@\t]/.test(raw) ? `'${raw}` : raw; // blocks spreadsheet formula injection
     return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };

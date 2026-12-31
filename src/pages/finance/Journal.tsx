@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ExternalLink, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { JLine, JournalEntry } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay, useOpens } from '../../data/store';
 import { ACC } from '../../data/engine';
 import {
   Badge,
@@ -117,8 +117,8 @@ function ManualEntry({ onClose }: { onClose: (id?: string) => void }) {
           <Button
             variant="primary"
             disabled={diff !== 0 || d === 0 || !memo.trim() || lines.length < 2}
-            onClick={() => {
-              const r = act('journal', { date, memo, lines });
+            onClick={async () => {
+              const r = await act('journal', { date, memo, lines });
               if (r.ok) onClose(r.ref);
             }}
           >
@@ -144,13 +144,13 @@ function ManualEntry({ onClose }: { onClose: (id?: string) => void }) {
       </div>
       <div className="grid grid-cols-[170px_minmax(0,1fr)] gap-3">
         <Field label="التاريخ">
-          <Input type="date" max={TODAY} value={date} onChange={e => setDate(e.target.value)} />
+          <Input type="date" max={TODAY} value={date} onChange={e => setDate(e.target.value || TODAY)} />
         </Field>
         <Field label="البيان">
           <Input value={memo} onChange={e => setMemo(e.target.value)} placeholder="شرح القيد" />
         </Field>
       </div>
-      <div className="mt-4 overflow-x-auto">
+      <div className="x-scroll mt-4">
         <div className="min-w-[620px] space-y-2">
           <div className="grid grid-cols-[minmax(0,1fr)_120px_120px_150px_32px] gap-2 text-2xs text-ink-3">
             <span>الحساب</span>
@@ -200,8 +200,10 @@ function ManualEntry({ onClose }: { onClose: (id?: string) => void }) {
 }
 export default function Journal() {
   const db = useDB(),
+    may = useMay(),
     act = useAct(),
     nav = useNavigate(),
+    opens = useOpens(),
     am = accountMap(db);
   const [sp, setSp] = useSearchParams();
   const [k, setK] = useState<string>('all'),
@@ -234,7 +236,7 @@ export default function Journal() {
                 )
               }
             />
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSp({ new: '1' })}>
+            <Button op="journal" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSp({ new: '1' })}>
               قيد يدوي
             </Button>
           </>
@@ -284,7 +286,12 @@ export default function Journal() {
             header: 'المصدر',
             cell: j => <Badge tone={SOURCE[j.source.kind].tone}>{SOURCE[j.source.kind].label}</Badge>,
           },
-          { key: 'm', header: 'البيان', cell: j => <span className="block max-w-[380px] truncate text-xs">{j.memo}</span> },
+          {
+            key: 'm',
+            header: 'البيان',
+            wrap: true,
+            cell: j => <span className="line-clamp-2 max-w-[380px] text-xs">{j.memo}</span>,
+          },
           {
             key: 'a',
             header: 'الحسابات',
@@ -303,17 +310,18 @@ export default function Journal() {
           sub={fmtDate(open.date)}
           footer={
             <>
-              {link && (
+              {link && opens(link) && (
                 <Button icon={<ExternalLink className="h-4 w-4" />} onClick={() => nav(link)}>
                   فتح المستند
                 </Button>
               )}
               {open.source.kind === 'manual' && open.status === 'posted' && (
                 <Button
+                  op="reverseJournal"
                   variant="danger"
                   icon={<RotateCcw className="h-4 w-4" />}
-                  onClick={() => {
-                    const r = act('reverseJournal', { id: open.id, reason: 'تصحيح' });
+                  onClick={async () => {
+                    const r = await act('reverseJournal', { id: open.id, reason: 'تصحيح' });
                     if (r.ok) setSp({ je: r.ref! });
                   }}
                 >
@@ -348,7 +356,7 @@ export default function Journal() {
           </div>
         </Drawer>
       )}
-      {sp.get('new') && <ManualEntry onClose={id => setSp(id ? { je: id } : {})} />}
+      {sp.get('new') && may('journal') && <ManualEntry onClose={id => setSp(id ? { je: id } : {})} />}
     </div>
   );
 }

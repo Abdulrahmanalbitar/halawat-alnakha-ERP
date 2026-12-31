@@ -37,6 +37,7 @@ export function SupplierPick({
         ))}
       </Select>
       <IconButton
+        op="supplierSave"
         type="button"
         label={add}
         className="!h-9 !w-9 shrink-0 border border-line-2 bg-white"

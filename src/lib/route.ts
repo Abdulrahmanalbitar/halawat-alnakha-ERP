@@ -3,10 +3,12 @@ export interface GeoPt {
   lat: number;
   lon: number;
 }
+/** How much longer the road is than the straight line. */
+export const ROAD = 1.32;
 export const km = (a: GeoPt, b: GeoPt) => {
   const dLat = (b.lat - a.lat) * 111.2,
     dLon = (b.lon - a.lon) * 111.2 * Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
-  return Math.hypot(dLat, dLon) * 1.32;
+  return Math.hypot(dLat, dLon) * ROAD;
 };
 export const routeKm = (start: GeoPt, stops: GeoPt[]) => stops.reduce((s, p, i) => s + km(i ? stops[i - 1] : start, p), 0);
 /** Nearest-neighbour order improved with 2-opt swaps: small daily routes reach the best order almost always. */

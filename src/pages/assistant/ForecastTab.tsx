@@ -6,7 +6,7 @@ import { Badge, Button, Card, DataTable } from '../../components/ui';
 import { Sparkline } from '../../components/charts';
 import { ProductCell } from '../../components/common';
 import { forecast } from '../../lib/forecast';
-import { num, pct } from '../../lib/format';
+import { num, pct, signed } from '../../lib/format';
 import { arDays } from '../../lib/ar';
 
 const cover = (d: number | null) => (d === null || d > 365 ? '—' : d < 1 ? 'أقل من يوم' : arDays(d));
@@ -28,7 +28,7 @@ export function ForecastTab() {
         rows={rows}
         rowKey={x => x.product.id}
         pageSize={24}
-        onRow={x => nav(`/inventory/products/${x.product.id}`)}
+        rowTo={x => `/inventory/products/${x.product.id}`}
         search={x => x.product.name}
         columns={[
           { key: 'p', header: 'الصنف', cell: x => <ProductCell p={x.product} /> },
@@ -39,10 +39,7 @@ export function ForecastTab() {
             cell: x => (
               <Badge tone={x.trend > 0.05 ? 'ok' : x.trend < -0.05 ? 'bad' : 'neutral'}>
                 {x.trend > 0.05 ? 'صاعد' : x.trend < -0.05 ? 'هابط' : 'ثابت'}
-                <span dir="ltr">
-                  {x.trend > 0 ? '+' : ''}
-                  {pct(x.trend, 0)}
-                </span>
+                <span>{signed(x.trend, y => pct(y, 0))}</span>
               </Badge>
             ),
             sort: x => x.trend,
@@ -67,7 +64,7 @@ export function ForecastTab() {
           },
         ]}
         toolbar={
-          <Button size="sm" variant="primary" onClick={() => nav('/purchasing/orders?new=1')}>
+          <Button op="poAdd" size="sm" variant="primary" onClick={() => nav('/purchasing/orders?new=1')}>
             أمر شراء
           </Button>
         }

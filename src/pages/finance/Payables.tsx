@@ -58,8 +58,8 @@ function AddBill({ onClose }: { onClose: () => void }) {
           <Button
             variant="primary"
             disabled={!sid || !amt || !ref.trim() || !desc.trim()}
-            onClick={() => {
-              const r = act('billAdd', {
+            onClick={async () => {
+              const r = await act('billAdd', {
                 supplierId: sid,
                 date,
                 dueDate: due < date ? date : due,
@@ -176,10 +176,10 @@ export default function Payables() {
                 rows.map(b => [b.id, sm.get(b.supplierId)?.name, b.ref, b.date, b.dueDate, r2(b.amount + b.vat), out.get(b.id)])
               }
             />
-            <Button icon={<Plus className="h-4 w-4" />} onClick={() => setAdd(true)}>
+            <Button op="billAdd" icon={<Plus className="h-4 w-4" />} onClick={() => setAdd(true)}>
               فاتورة مورد
             </Button>
-            <Button variant="primary" onClick={() => nav('/finance/vouchers/new?kind=payment')}>
+            <Button op="voucher" variant="primary" onClick={() => nav('/finance/vouchers/new?kind=payment')}>
               سند صرف
             </Button>
           </>
@@ -300,6 +300,7 @@ export default function Payables() {
             cell: b =>
               (out.get(b.id) ?? 0) > 0.01 ? (
                 <Button
+                  op="voucher"
                   size="sm"
                   variant="soft"
                   onClick={e => {

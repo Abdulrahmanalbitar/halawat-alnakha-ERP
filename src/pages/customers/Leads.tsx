@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarPlus, ClipboardPen, Flame, MapPin, Pencil, Phone, Plus, UserPlus, XCircle } from 'lucide-react';
+import { CalendarPlus, ClipboardPen, FileText, Flame, MapPin, Pencil, Phone, Plus, UserPlus, XCircle } from 'lucide-react';
 import type { CustomerType, DB, Lead, LeadHeat, LeadStage } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { CITIES } from '../../data/geo/cities';
 import {
   Avatar,
@@ -25,8 +25,10 @@ import {
   cn,
 } from '../../components/ui';
 import { CsvButton } from '../../components/common';
-import { ContactModal, placeText, type ContactInput } from '../../components/visits';
+import { ContactModal, LOST, placeText, type ContactInput } from '../../components/visits';
 import { ContactLog } from '../../components/visits/ContactLog';
+import { LeadQuotes } from '../../components/orders/History';
+import { OrderEditor } from '../../components/orders/OrderEditor';
 import { CUSTOMER_TYPES } from '../../lib/customers';
 import { HEAT, OPEN_STAGES, STAGE, isOpenLead, leadStats } from '../../lib/plan';
 import { repMap } from '../../lib/selectors';
@@ -37,8 +39,10 @@ import { normalizeDigits, sumBy } from '../../lib/num';
 import { CustomerForm } from './CustomerForm';
 
 type Tab = 'board' | 'list' | 'closed';
-type Dialog = { kind: 'edit'; lead: Lead } | { kind: 'open'; lead: Lead } | { kind: 'lost'; lead: Lead };
-const LOST = ['السعر أعلى من مورده الحالي', 'لا يحتاج أصنافاً جديدة حالياً', 'لم يرد على عدة محاولات', 'خارج نطاق التوزيع'];
+interface Dialog {
+  kind: 'edit' | 'open' | 'lost' | 'quote';
+  lead: Lead;
+}
 const newLead = (db: DB): Lead => ({
   id: '',
   date: TODAY,
@@ -120,6 +124,7 @@ export default function Leads() {
               }
             />
             <Button
+              op="leadSave"
               variant="primary"
               icon={<Plus className="h-4 w-4" />}
               onClick={() => setDialog({ kind: 'edit', lead: newLead(db) })}
@@ -194,6 +199,7 @@ export default function Leads() {
       {dialog?.kind === 'edit' && <LeadForm lead={dialog.lead} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'open' && <CustomerForm lead={dialog.lead} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'lost' && <LostForm lead={dialog.lead} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'quote' && <OrderEditor kind="quote" leadId={dialog.lead.id} onClose={() => setDialog(null)} />}
     </div>
   );
 }
@@ -311,6 +317,7 @@ function LeadDrawer({
 }) {
   const db = useDB(),
     act = useAct(),
+    may = useMay(),
     nav = useNavigate(),
     open = isOpenLead(l),
     log = db.visits.filter(v => v.leadId === l.id);
@@ -324,17 +331,31 @@ function LeadDrawer({
       footer={
         open ? (
           <>
-            <Button variant="danger" icon={<XCircle className="h-4 w-4" />} onClick={() => setDialog({ kind: 'lost', lead: l })}>
+            <Button
+              op="leadLost"
+              variant="danger"
+              icon={<XCircle className="h-4 w-4" />}
+              onClick={() => setDialog({ kind: 'lost', lead: l })}
+            >
               لم يكتمل
             </Button>
             <span className="flex-1" />
-            <Button icon={<CalendarPlus className="h-4 w-4" />} onClick={() => setContact({ mode: 'plan', leadId: l.id })}>
+            <Button
+              op="visitAdd"
+              icon={<CalendarPlus className="h-4 w-4" />}
+              onClick={() => setContact({ mode: 'plan', leadId: l.id })}
+            >
               جدولة
             </Button>
-            <Button icon={<ClipboardPen className="h-4 w-4" />} onClick={() => setContact({ mode: 'log', leadId: l.id })}>
+            <Button
+              op="visitAdd"
+              icon={<ClipboardPen className="h-4 w-4" />}
+              onClick={() => setContact({ mode: 'log', leadId: l.id })}
+            >
               تسجيل متابعة
             </Button>
             <Button
+              op="leadConvert"
               variant="primary"
               icon={<UserPlus className="h-4 w-4" />}
               onClick={() => setDialog({ kind: 'open', lead: l })}
@@ -348,6 +369,7 @@ function LeadDrawer({
           </Button>
         ) : (
           <Button
+            op="leadSave"
             onClick={() => act('leadSave', { lead: { ...l, stage: 'contact', closedAt: undefined, lostReason: undefined } })}
           >
             إعادة فتح الفرصة
@@ -365,6 +387,7 @@ function LeadDrawer({
                   key={s}
                   className="flex-1 text-center"
                   aria-pressed={l.stage === s}
+                  disabled={!may('leadSave')}
                   onClick={() => l.stage !== s && act('leadSave', { lead: { ...l, stage: s } })}
                 >
                   <span className={cn('block h-1.5 rounded-full', on ? 'bg-plum-700' : 'bg-line-2')} />
@@ -394,7 +417,12 @@ function LeadDrawer({
         <div>
           <div className="mb-1 flex items-center justify-between">
             <HeatBadge heat={l.heat} />
-            <Button size="sm" icon={<Pencil className="h-3 w-3" />} onClick={() => setDialog({ kind: 'edit', lead: l })}>
+            <Button
+              op="leadSave"
+              size="sm"
+              icon={<Pencil className="h-3 w-3" />}
+              onClick={() => setDialog({ kind: 'edit', lead: l })}
+            >
               تعديل
             </Button>
           </div>
@@ -425,6 +453,22 @@ function LeadDrawer({
           {l.note && <div className="mt-2 rounded-xl bg-canvas px-3 py-2 text-xs leading-5 text-ink-2">{l.note}</div>}
         </div>
         <div>
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-sm font-semibold">عروض الأسعار</span>
+            {open && (
+              <Button
+                op="quoteSave"
+                size="sm"
+                icon={<FileText className="h-3.5 w-3.5" />}
+                onClick={() => setDialog({ kind: 'quote', lead: l })}
+              >
+                عرض سعر
+              </Button>
+            )}
+          </div>
+          <LeadQuotes lead={l} />
+        </div>
+        <div>
           <div className="mb-2 text-sm font-semibold">سجل التواصل</div>
           <ContactLog visits={log} empty="لا يوجد تواصل مسجل بعد" />
         </div>
@@ -450,10 +494,10 @@ function LeadForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
           <Button
             variant="primary"
             disabled={!l.name.trim() || (!!l.nextDate && !l.action.trim())}
-            onClick={() =>
-              act('leadSave', { lead: { ...l, name: l.name.trim(), action: l.action.trim(), note: l.note?.trim() || undefined } })
-                .ok && onClose()
-            }
+            onClick={async () => {
+              const saved = { ...l, name: l.name.trim(), action: l.action.trim(), note: l.note?.trim() || undefined };
+              if ((await act('leadSave', { lead: saved })).ok) onClose();
+            }}
           >
             حفظ
           </Button>
@@ -554,7 +598,7 @@ function LostForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
           <Button
             variant="danger"
             disabled={!reason.trim()}
-            onClick={() => act('leadLost', { id: lead.id, reason: reason.trim() }).ok && onClose()}
+            onClick={async () => (await act('leadLost', { id: lead.id, reason: reason.trim() })).ok && onClose()}
           >
             إغلاق
           </Button>

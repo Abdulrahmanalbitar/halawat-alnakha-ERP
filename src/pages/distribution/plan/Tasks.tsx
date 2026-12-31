@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CalendarClock, Plus, Repeat, UserRound } from 'lucide-react';
 import type { PlanTask } from '../../../data/types';
-import { useAct, useDB } from '../../../data/store';
+import { useAct, useDB, useMay } from '../../../data/store';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Progress, Select, Textarea, cn } from '../../../components/ui';
 import { TASK_STATE, taskState } from '../../../lib/plan';
 import { TODAY, addDays, diffDays, fmtDateShort } from '../../../lib/dates';
@@ -19,6 +19,7 @@ const progress = (t: PlanTask[]) => {
 export function Tasks() {
   const db = useDB(),
     act = useAct(),
+    may = useMay(),
     [edit, setEdit] = useState<PlanTask | null>(null);
   const tasks = db.tasks,
     phases = [...new Set(tasks.map(t => t.phase))];
@@ -32,7 +33,7 @@ export function Tasks() {
     status: 'todo',
   });
   const add = (
-    <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEdit(blank())}>
+    <Button op="taskSave" variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEdit(blank())}>
       مهمة
     </Button>
   );
@@ -102,7 +103,7 @@ export function Tasks() {
                     key={t.id}
                     className="grid grid-cols-1 items-center gap-x-4 gap-y-2 px-4 py-2.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,38%)_130px] print:grid-cols-[minmax(0,1fr)_auto]"
                   >
-                    <button className="min-w-0 text-right" onClick={() => setEdit(t)}>
+                    <button className="min-w-0 text-right" disabled={!may('taskSave')} onClick={() => setEdit(t)}>
                       <div
                         className={cn('text-sm font-medium', t.status === 'done' && 'text-ink-3 line-through decoration-ink-4')}
                       >
@@ -134,6 +135,7 @@ export function Tasks() {
                       aria-label={`حالة ${t.title}`}
                       className={cn('no-print !h-8 !text-xs', s === 'late' && '!border-bad/40 text-bad')}
                       value={t.status}
+                      disabled={!may('taskSave')}
                       onChange={e => act('taskSave', { task: { ...t, status: e.target.value } })}
                     >
                       {(['todo', 'doing', 'done'] as const).map(x => (
@@ -173,7 +175,9 @@ function TaskModal({ task, phases, onClose }: { task: PlanTask; phases: string[]
           <Button
             variant="primary"
             disabled={!t.title.trim() || !t.phase.trim() || t.to < t.from}
-            onClick={() => act('taskSave', { task: { ...t, title: t.title.trim(), phase: t.phase.trim() } }).ok && onClose()}
+            onClick={async () =>
+              (await act('taskSave', { task: { ...t, title: t.title.trim(), phase: t.phase.trim() } })).ok && onClose()
+            }
           >
             حفظ
           </Button>

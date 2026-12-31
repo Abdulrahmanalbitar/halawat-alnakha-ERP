@@ -30,6 +30,17 @@ const service = <T>(name: string): Promise<T | null> =>
 /** True inside the preview window, where the browser ignores `window.print()` and `<a download>`. */
 export const inPreview = inBrowser && !!host && window.self !== window.top;
 
+/**
+ * The address of a page of the system for another device, such as a phone. A file and a preview have none. This computer's own name
+ * is no address either, so there it is the one that the server knows, `at`.
+ */
+export function appLink(path: string, at?: string) {
+  if (!inBrowser || !/^https?:$/.test(location.protocol) || window.self !== window.top) return;
+  const here = !/^(localhost|127\.|\[::1)/.test(location.hostname),
+    from = here ? location.origin + location.pathname : at && `${at}/`;
+  return from ? `${from}#${path}` : undefined;
+}
+
 /** Claude itself, on the viewer's own account. `null` outside the preview window: there the server will provide it. */
 export const claudeService = () => service<AskClaude>('sample');
 

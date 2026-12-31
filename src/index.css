@@ -50,6 +50,15 @@ body {
 .no-bar::-webkit-scrollbar {
   display: none;
 }
+/* Tables on a small screen: a soft shadow stands at the side where there is more to see, and goes when the end is reached. */
+.x-scroll {
+  overflow-x: auto;
+  background:
+    linear-gradient(to right, #fff 40%, #fff0) left / 36px 100% no-repeat local,
+    linear-gradient(to left, #fff 40%, #fff0) right / 36px 100% no-repeat local,
+    linear-gradient(to right, #3f13372e, #3f133700) left / 14px 100% no-repeat,
+    linear-gradient(to left, #3f13372e, #3f133700) right / 14px 100% no-repeat;
+}
 .num {
   font-variant-numeric: tabular-nums;
   direction: ltr;
@@ -67,6 +76,23 @@ body {
 }
 .map-grab:active {
   cursor: grabbing;
+}
+/* The reps' app. Below 16px an iPhone zooms in on every box that is typed in, and a double tap is a slip and no wish to zoom. */
+.my-app {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.my-app :is(input, select, textarea) {
+  font-size: 16px;
+}
+/* Room for the line at the foot of a phone without buttons. */
+.safe-b {
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+/* The buttons of an open window are at its foot, so what the system says meanwhile goes to the top. */
+body:has(> .overlay) .toasts {
+  top: 1.25rem;
+  bottom: auto;
 }
 @media print {
   .no-print {
@@ -89,12 +115,16 @@ body {
     display: none !important;
   }
   .overlay,
+  .overlay-panel,
+  .overlay-panel > * {
+    overflow: visible !important;
+  }
+  .overlay,
   .overlay-panel {
     position: static !important;
     display: block !important;
     max-width: none !important;
     max-height: none !important;
-    overflow: visible !important;
     padding: 0 !important;
     box-shadow: none !important;
     animation: none !important;
@@ -103,8 +133,12 @@ body {
   main:has(.print-sheet) .page-header {
     display: none !important;
   }
-  .overflow-x-auto {
+  .overflow-x-auto,
+  .x-scroll {
     overflow: visible !important;
+  }
+  .x-scroll {
+    background: none;
   }
   tr {
     break-inside: avoid;

@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useDB } from '../../data/store';
 import { Badge, Button, Card, CardHeader, DataTable, Empty, Modal, PageHeader, SearchInput, Stat } from '../../components/ui';
@@ -12,7 +11,6 @@ import { ReturnModal } from './ReturnModal';
 
 export default function Returns() {
   const db = useDB(),
-    nav = useNavigate(),
     cm = customerMap(db),
     pm = productMap(db);
   const [pick, setPick] = useState(false),
@@ -48,6 +46,7 @@ export default function Returns() {
         }
         actions={
           <Button
+            op="creditNote"
             variant="primary"
             icon={<Plus className="h-4 w-4" />}
             disabled={!db.invoices.some(i => !i.opening)}
@@ -75,7 +74,7 @@ export default function Returns() {
       <DataTable
         rows={rows}
         rowKey={r => r.id}
-        onRow={r => nav(`/sales/invoices/${r.invoiceId}`)}
+        rowTo={r => `/sales/invoices/${r.invoiceId}`}
         search={r => `${r.id} ${r.invoiceId} ${cm.get(r.customerId)?.name}`}
         empty={<Empty title="لا توجد مرتجعات" sub="سجّل المرتجع من هنا أو من صفحة الفاتورة نفسها" />}
         columns={[

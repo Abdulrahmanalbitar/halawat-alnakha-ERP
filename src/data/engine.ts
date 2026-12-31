@@ -135,7 +135,9 @@ export function reverseJE(db: DB, jeId: string, date: string, reason: string, us
 }
 
 // ---------- inventory ----------
-export const batchAvailable = (b: Batch) => b.status === 'available' && b.qty > 0;
+/** Cartons of a batch that nobody waits for. What stands aside for an order leaves with that order only. */
+export const freeOf = (b: Batch) => b.qty - (b.held ?? 0);
+export const batchAvailable = (b: Batch) => b.status === 'available' && freeOf(b) > 0;
 /** The earliest expiry a customer accepts: some, such as hypermarkets, refuse goods with too little of their shelf life left. */
 export const minExpiry = (p: Product, c: Customer | undefined, date: string) =>
   c?.minShelfPct ? addDays(date, Math.ceil((p.shelfLifeMonths * 30.4 * c.minShelfPct) / 100)) : date;
@@ -155,14 +157,14 @@ export function pickFEFO(db: DB, productId: string, qty: number, onDate: string,
   let left = qty;
   for (const b of cands) {
     if (left <= 0) break;
-    const q = Math.min(left, b.qty);
+    const q = Math.min(left, freeOf(b));
     picks.push({ batch: b, qty: q });
     left -= q;
   }
   return { picks, short: left };
 }
 export const stockOf = (db: DB, productId: string) =>
-  db.batches.filter(b => b.productId === productId && b.status === 'available').reduce((s, b) => s + b.qty, 0);
+  db.batches.filter(b => b.productId === productId && b.status === 'available').reduce((s, b) => s + freeOf(b), 0);
 
 // ---------- sales ----------
 export function invoiceTotals(lines: InvoiceLine[]) {
@@ -194,6 +196,7 @@ interface InvoiceInput {
   items: { productId: string; qty: number; price: number; discPct?: number; batchId?: string; promoId?: string }[];
   user?: string;
   note?: string;
+  orderId?: string;
 }
 export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
   const cust = db.customers.find(c => c.id === inp.customerId);
@@ -206,7 +209,8 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     if (!prod) throw new PostingError('الصنف غير موجود');
     if (it.batchId) {
       const b = db.batches.find(x => x.id === it.batchId);
-      if (!b || b.qty - (reserved.get(b.id) ?? 0) < it.qty) throw new PostingError(`الكمية غير متوفرة في الدفعة ${b?.lot ?? ''}`);
+      if (!b || freeOf(b) - (reserved.get(b.id) ?? 0) < it.qty)
+        throw new PostingError(`الكمية غير متوفرة في الدفعة ${b?.lot ?? ''}`);
       reserved.set(b.id, (reserved.get(b.id) ?? 0) + it.qty);
       plan.push({ batch: b, qty: it.qty, item: it });
       continue;
@@ -225,7 +229,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     let left = it.qty;
     for (const b of cands) {
       if (left <= 0) break;
-      const free = b.qty - (reserved.get(b.id) ?? 0);
+      const free = freeOf(b) - (reserved.get(b.id) ?? 0);
       if (free <= 0) continue;
       const q = Math.min(left, free);
       reserved.set(b.id, (reserved.get(b.id) ?? 0) + q);
@@ -270,6 +274,7 @@ export function postInvoice(db: DB, inp: InvoiceInput): Invoice {
     dueDate: inp.payment === 'credit' ? addDays(inp.date, cust.termsDays) : inp.date,
     status: 'posted',
     note: inp.note,
+    ...(inp.orderId ? { orderId: inp.orderId } : {}),
     zatca: {
       status: zatcaAnswer(db, kind),
       uuid: demoUuid(id),
@@ -369,6 +374,8 @@ export interface VoucherInput {
   chequeDue?: string;
   expenseAccount?: string;
   vatAmount?: number;
+  /** The rep who took the money from a customer. His cash is on his account until he hands it over. */
+  repId?: string;
   user?: string;
   time?: string;
 }
@@ -383,10 +390,11 @@ export function voucherLines(
   const rounding =
     v.kind === 'payment' && v.partyType === 'supplier' && v.currency === 'USD' && allocated > 0 && rest < 0.05 ? rest : 0;
   const unallocated = r2(rest - rounding);
-  const cashAcc = v.method === 'cheque' && v.kind === 'receipt' ? ACC.cheques : v.cashAccount;
+  const cashAcc = v.method === 'cheque' && v.kind === 'receipt' ? ACC.cheques : v.cashAccount,
+    holder = cashAcc === ACC.repCash ? (v.repId ?? v.partyId) : undefined;
   const lines: JLine[] = [];
   if (v.kind === 'receipt') {
-    lines.push({ account: cashAcc, debit: amountSar, credit: 0, party: cashAcc === ACC.repCash ? v.partyId : undefined });
+    lines.push({ account: cashAcc, debit: amountSar, credit: 0, party: holder });
     if (v.partyType === 'customer') {
       if (allocated) lines.push({ account: ACC.ar, debit: 0, credit: allocated, party: v.partyId });
       if (unallocated) lines.push({ account: ACC.custAdv, debit: 0, credit: unallocated, party: v.partyId });
@@ -411,7 +419,7 @@ export function voucherLines(
       lines.push({ account: v.expenseAccount ?? ACC.misc, debit: r2(amountSar - vat), credit: 0 });
       if (vat) lines.push({ account: ACC.vatIn, debit: vat, credit: 0 });
     }
-    lines.push({ account: cashAcc, debit: 0, credit: amountSar, party: cashAcc === ACC.repCash ? v.partyId : undefined });
+    lines.push({ account: cashAcc, debit: 0, credit: amountSar, party: holder });
   }
   return { cashAcc, lines, unallocated };
 }
@@ -459,6 +467,7 @@ export function postVoucher(db: DB, v: VoucherInput): Voucher {
     jeId: je.id,
     createdBy: v.user ?? db.me.name,
     createdAt: `${v.date}T${v.time ?? '10:00'}`,
+    ...(v.repId ? { repId: v.repId } : {}),
   };
   db.vouchers.push(vch);
   return vch;
@@ -1123,10 +1132,10 @@ export function ledgerTotals(db: DB, opts: { from?: string; to?: string } = {}) 
     if (opts.from && je.date < opts.from) continue;
     if (opts.to && je.date > opts.to) continue;
     for (const l of je.lines) {
-      const b = m.get(l.account) ?? { debit: 0, credit: 0 };
+      let b = m.get(l.account);
+      if (!b) m.set(l.account, (b = { debit: 0, credit: 0 }));
       b.debit += l.debit;
       b.credit += l.credit;
-      m.set(l.account, b);
     }
   }
   return m;

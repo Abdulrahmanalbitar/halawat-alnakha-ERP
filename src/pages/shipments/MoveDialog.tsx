@@ -4,7 +4,8 @@ import type { Shipment } from '../../data/types';
 import { useAct } from '../../data/store';
 import { Button, Field, Input, Modal, cn } from '../../components/ui';
 import { newArrival, nextSpot, saysSomething, spots, toMove, type MoveForm, type Spot } from '../../lib/shipMove';
-import { STOPS, fmtAt, hoursBetween, rightNow, whereIs } from '../../lib/shipments';
+import { rightNow } from '../../lib/dates';
+import { STOPS, fmtAt, hoursBetween, whereIs } from '../../lib/shipments';
 import { TruckFields } from './TruckFields';
 import { When } from './When';
 
@@ -74,9 +75,9 @@ export function MoveDialog({ s, onClose }: { s: Shipment; onClose: () => void })
     // The second driver is often known only when he takes the goods over
     handover = !!s.truckSy && !s.truckSa.driver && !!spot && leg(spot) >= s.stages.findIndex(x => x.key === 'transship'),
     form = { ...f, held: f.held && atBorder };
-  const save = () => {
+  const save = async () => {
     const move = toMove(s, form),
-      r = act('shipmentMove', handover && (second.driver || second.plate) ? { ...move, truckSa: second } : move);
+      r = await act('shipmentMove', handover && (second.driver || second.plate) ? { ...move, truckSa: second } : move);
     if (r.ok) onClose();
   };
   return (

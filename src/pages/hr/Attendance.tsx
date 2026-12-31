@@ -55,9 +55,9 @@ function LeaveModal({ onClose }: { onClose: () => void }) {
           <Button onClick={onClose}>إلغاء</Button>
           <Button
             variant="primary"
-            disabled={d < 1}
-            onClick={() => {
-              const r = act('leaveAdd', {
+            disabled={!(d >= 1)}
+            onClick={async () => {
+              const r = await act('leaveAdd', {
                 id: freeId(db.leaves, 'LV', 3),
                 employeeId: e,
                 type: t,
@@ -138,14 +138,16 @@ function DayModal({ onClose }: { onClose: () => void }) {
           <Button onClick={onClose}>إلغاء</Button>
           <Button
             variant="primary"
-            onClick={() =>
-              act('attendanceSave', {
-                date: TODAY,
-                rows: rows.map(r => {
-                  const came = r.status === 'present' || r.status === 'late';
-                  return { ...r, in: (came && r.in) || undefined, out: (came && r.out) || undefined };
-                }),
-              }).ok && onClose()
+            onClick={async () =>
+              (
+                await act('attendanceSave', {
+                  date: TODAY,
+                  rows: rows.map(r => {
+                    const came = r.status === 'present' || r.status === 'late';
+                    return { ...r, in: (came && r.in) || undefined, out: (came && r.out) || undefined };
+                  }),
+                })
+              ).ok && onClose()
             }
           >
             حفظ
@@ -212,7 +214,7 @@ export default function Attendance() {
             title="لا يوجد موظفون بعد"
             sub="أضف الموظفين أولاً ليظهر سجل حضورهم وطلبات إجازاتهم"
             action={
-              <Button variant="primary" onClick={() => nav('/hr')}>
+              <Button op="employeeSave" variant="primary" onClick={() => nav('/hr')}>
                 إضافة الموظفين
               </Button>
             }
@@ -228,10 +230,10 @@ export default function Attendance() {
         sub={`${dayName(TODAY)} ${fmtDateShort(TODAY)}`}
         actions={
           <>
-            <Button icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setDay(true)}>
+            <Button op="attendanceSave" icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setDay(true)}>
               حضور اليوم
             </Button>
-            <Button variant="primary" icon={<CalendarPlus className="h-4 w-4" />} onClick={() => setAdd(true)}>
+            <Button op="leaveAdd" variant="primary" icon={<CalendarPlus className="h-4 w-4" />} onClick={() => setAdd(true)}>
               طلب إجازة
             </Button>
           </>
@@ -257,7 +259,7 @@ export default function Attendance() {
               ))}
             </div>
           </div>
-          <div className="overflow-x-auto p-4">
+          <div className="x-scroll p-3 2xl:p-4">
             <table className="w-full border-separate border-spacing-[3px]">
               <thead>
                 <tr>
@@ -284,7 +286,7 @@ export default function Attendance() {
                         <td
                           key={d}
                           title={`${e.name} · ${fmtDateShort(d)} · ${C[s][0]}${a?.in ? ` · ${a.in}` : ''}${a?.out ? ` - ${a.out}` : ''}`}
-                          className={cn('h-6 min-w-[16px] rounded-[5px]', d === TODAY && 'ring-1 ring-plum-400')}
+                          className={cn('h-6 min-w-[14px] rounded-[5px] 2xl:min-w-[16px]', d === TODAY && 'ring-1 ring-plum-400')}
                           style={{ background: C[s][1] }}
                         />
                       );
@@ -315,6 +317,7 @@ export default function Attendance() {
                     {l.status === 'pending' ? (
                       <div className="flex gap-1">
                         <IconButton
+                          op="leave"
                           label="موافقة"
                           className="!bg-ok-bg !text-ok"
                           onClick={() => act('leave', { id: l.id, status: 'approved' })}
@@ -322,6 +325,7 @@ export default function Attendance() {
                           <Check className="h-4 w-4" />
                         </IconButton>
                         <IconButton
+                          op="leave"
                           label="رفض"
                           className="!bg-bad-bg !text-bad"
                           onClick={() => act('leave', { id: l.id, status: 'rejected' })}

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MARK, MIDDLE, WAVE } from '../brand/mark';
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
@@ -9,24 +10,15 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
-function drawMark(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number, stroke: string) {
+function drawMark(ctx: CanvasRenderingContext2D, cx: number, cy: number, width: number, color: string) {
+  const s = width / MIDDLE.width;
   ctx.save();
-  ctx.translate(cx - 32 * s, cy - 30 * s);
+  ctx.translate(cx - MIDDLE.x * s, cy - MIDDLE.y * s);
   ctx.scale(s, s);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = 3.6;
-  ctx.stroke(
-    new Path2D(
-      'M32 7c1.8 0 3.4 1 4.3 2.6l19.2 33.3c1.9 3.3-.5 7.6-4.3 7.6H12.8c-3.8 0-6.2-4.3-4.3-7.6L27.7 9.6C28.6 8 30.2 7 32 7z',
-    ),
-  );
-  ctx.fillStyle = stroke;
-  ctx.fill(new Path2D('M32 19c5 6.9 7.9 11.3 7.9 15.2a7.9 7.9 0 0 1-15.8 0c0-3.9 2.9-8.3 7.9-15.2z'));
-  ctx.strokeStyle = '#C4A2D5';
-  ctx.lineWidth = 3.2;
-  ctx.stroke(new Path2D('M23.5 41.5c4.6 3 12 3.2 17.9-1.6'));
+  ctx.fillStyle = color;
+  ctx.fill(new Path2D(MARK));
+  ctx.fillStyle = '#C4A2D5';
+  ctx.fill(new Path2D(WAVE));
   ctx.restore();
 }
 /** The side of the trailer: brand band, mark, Arabic wordmark, and the degrees it is kept at when it is a cooled one. */
@@ -70,7 +62,7 @@ export function trailerLivery(degrees?: number) {
   // brand block (right side when read in Arabic)
   ctx.direction = 'rtl';
   ctx.textAlign = 'right';
-  drawMark(ctx, W - 180, 142, 3.3, '#3F1337');
+  drawMark(ctx, W - 180, 138, 178, '#3F1337');
   ctx.font = '700 146px "IBM Plex Sans Arabic", Tahoma, sans-serif';
   ctx.fillStyle = '#3F1337';
   ctx.fillText('حلاوة', W - 310, 178);

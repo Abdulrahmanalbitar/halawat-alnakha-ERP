@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calculator, Check, Clock3, Eye, FileX2, Minus, Plus } from 'lucide-react';
 import type { ShipDoc, Shipment } from '../../data/types';
-import { useDB } from '../../data/store';
+import { useDB, useMay } from '../../data/store';
 import { VAT, inSar } from '../../data/engine';
 import {
   Badge,
@@ -23,7 +23,7 @@ import {
 import { ProductCell } from '../../components/common';
 import { SHIP_STATUS } from '../shipments/shared';
 import { PaperDialog } from '../shipments/SmallDialogs';
-import { fmtDate } from '../../lib/dates';
+import { fmtDate, rightNow } from '../../lib/dates';
 import { money, money0, pct } from '../../lib/format';
 import { arCount } from '../../lib/ar';
 import { r2, sumBy } from '../../lib/num';
@@ -38,7 +38,6 @@ import {
   hoursBetween,
   missingPapers,
   paperState,
-  rightNow,
   stageAt,
   whereIs,
 } from '../../lib/shipments';
@@ -56,7 +55,9 @@ const Mark = ({ state, small }: { state: ShipDoc['status']; small?: boolean }) =
     <span
       className={cn(
         'inline-flex items-center justify-center',
-        small ? 'h-5 w-5 rounded' : 'h-8 w-8 rounded-lg transition-shadow group-hover:ring-2 group-hover:ring-plum-200',
+        small
+          ? 'h-5 w-5 rounded'
+          : 'h-8 w-8 rounded-lg transition-shadow group-enabled:group-hover:ring-2 group-hover:ring-plum-200',
         cls,
       )}
     >
@@ -80,6 +81,7 @@ const progressOf = (s: Shipment): [Tone, string] =>
 export default function Customs() {
   const db = useDB(),
     nav = useNavigate(),
+    writes = useMay()('shipmentDoc'),
     [paper, setPaper] = useState<{ s: Shipment; doc: ShipDoc }>(),
     active = db.shipments.filter(s => s.status !== 'delivered'),
     hours = db.shipments.filter(s => atBorder(s) && cleared(s)).map(s => hoursBetween(atBorder(s)!, cleared(s)!)),
@@ -112,15 +114,23 @@ export default function Customs() {
       <Card className="mb-4">
         {active.length ? (
           <>
-            <CardHeader title="مصفوفة المستندات" sub="اضغط أي مستند لتغيير حالته وكتابة رقمه، أو اضغط الشحنة لفتح ملفها" />
-            <Papers active={active} onPaper={(s, doc) => setPaper({ s, doc })} />
+            <CardHeader
+              title="مصفوفة المستندات"
+              sub={writes ? 'اضغط أي مستند لتغيير حالته وكتابة رقمه، أو اضغط الشحنة لفتح ملفها' : undefined}
+            />
+            <Papers active={active} onPaper={writes ? (s, doc) => setPaper({ s, doc }) : undefined} />
           </>
         ) : (
           <Empty
             title="لا توجد شحنات في الطريق"
             sub="عند إضافة شحنة يظهر هنا كل مستند مطلوب للفسح وحالته: الفاتورة التجارية، شهادة المنشأ، الشهادة الصحية، والبيان الجمركي"
             action={
-              <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => nav('/shipments/new')}>
+              <Button
+                op="shipmentSave"
+                variant="primary"
+                icon={<Plus className="h-4 w-4" />}
+                onClick={() => nav('/shipments/new')}
+              >
                 شحنة جديدة
               </Button>
             }
@@ -134,7 +144,7 @@ export default function Customs() {
             rows={db.shipments.filter(s => s.declarationNo)}
             rowKey={s => s.id}
             empty="يظهر هنا كل بيان جمركي بعد كتابة رقمه في مستندات الشحنة"
-            onRow={s => nav(`/shipments/${s.id}`)}
+            rowTo={s => `/shipments/${s.id}`}
             columns={[
               {
                 key: 'n',
@@ -211,18 +221,19 @@ export default function Customs() {
 }
 
 /** Every active shipment against every paper it needs, with the last moment to send in the customs declaration. */
-function Papers({ active, onPaper }: { active: Shipment[]; onPaper: (s: Shipment, doc: ShipDoc) => void }) {
-  const nav = useNavigate();
+function Papers({ active, onPaper }: { active: Shipment[]; onPaper?: (s: Shipment, doc: ShipDoc) => void }) {
+  const nav = useNavigate(),
+    opens = useMay()('shipments.view');
   return (
     <>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[1080px] text-sm">
+      <div className="x-scroll">
+        <table className="w-full min-w-[930px] text-sm 2xl:min-w-[1080px]">
           <thead>
             <tr className="align-bottom text-2xs text-ink-3">
               <th className="py-2 text-right font-medium">الشحنة</th>
               <th className="py-2 text-right font-medium">منفذ الحديثة</th>
               {PAPERS.map(p => (
-                <th key={p.key} title={p.hint} className="w-[72px] px-1 pb-2 text-center font-medium leading-4">
+                <th key={p.key} title={p.hint} className="w-[62px] px-1 pb-2 text-center font-medium leading-4 2xl:w-[72px]">
                   {p.label}
                 </th>
               ))}
@@ -232,8 +243,8 @@ function Papers({ active, onPaper }: { active: Shipment[]; onPaper: (s: Shipment
             {active.map(s => (
               <tr
                 key={s.id}
-                onClick={() => nav(`/shipments/${s.id}`)}
-                className="cursor-pointer border-t border-line hover:bg-canvas/50"
+                onClick={opens ? () => nav(`/shipments/${s.id}`) : undefined}
+                className={cn('border-t border-line', opens && 'cursor-pointer hover:bg-canvas/50')}
               >
                 <td className="py-2.5 pe-3">
                   <div className="flex items-center gap-2">
@@ -256,9 +267,10 @@ function Papers({ active, onPaper }: { active: Shipment[]; onPaper: (s: Shipment
                         title={text}
                         aria-label={`${s.id} ${text}`}
                         className="group"
+                        disabled={!onPaper}
                         onClick={e => {
                           e.stopPropagation();
-                          onPaper(s, doc);
+                          onPaper?.(s, doc);
                         }}
                       >
                         <Mark state={state} />

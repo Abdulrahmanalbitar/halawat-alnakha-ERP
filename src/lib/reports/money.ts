@@ -16,6 +16,7 @@ const METHODS: [PayMethod, string][] = [
 export const MONEY_REPORTS: Report[] = [
   {
     id: 'open',
+    op: 'money',
     group: 'المالية',
     title: 'الفواتير غير المسددة',
     sub: 'المدفوع والمتبقي وأيام التأخير لكل فاتورة',
@@ -68,6 +69,7 @@ export const MONEY_REPORTS: Report[] = [
   },
   {
     id: 'aging',
+    op: 'money',
     group: 'المالية',
     title: 'أعمار ديون العملاء',
     sub: 'من تأخر وكم',
@@ -110,6 +112,7 @@ export const MONEY_REPORTS: Report[] = [
   },
   {
     id: 'coll',
+    op: 'money',
     group: 'المالية',
     title: 'التحصيل حسب المندوب',
     sub: 'سندات القبض من العملاء وطرق الدفع',
@@ -143,6 +146,7 @@ export const MONEY_REPORTS: Report[] = [
   },
   {
     id: 'opex',
+    op: 'finance.view',
     group: 'المالية',
     title: 'المصروفات حسب الشهر',
     sub: 'كل بند لآخر 4 أشهر',
@@ -175,6 +179,7 @@ export const MONEY_REPORTS: Report[] = [
   },
   {
     id: 'pay',
+    op: 'hr.view',
     group: 'الموارد البشرية',
     title: 'كلفة الرواتب حسب القسم',
     sub: 'الصافي والكلفة الكاملة على الشركة في آخر مسير',
@@ -209,6 +214,7 @@ export const MONEY_REPORTS: Report[] = [
   },
   {
     id: 'att',
+    op: 'hr.view',
     group: 'الموارد البشرية',
     title: 'الحضور حسب الموظف',
     sub: 'أيام الحضور والتأخير والغياب والإجازة',

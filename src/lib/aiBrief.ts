@@ -24,6 +24,7 @@ import {
   PO_LABEL,
 } from './selectors';
 import { firstExpiry, isLate, missingPapers, whereIs } from './shipments';
+import { ORDER_STATE, QUOTE_STATE, cartonsIn, fillText, isOpen, partyOf, quoteState, totalsOf } from './salesOrders';
 import { MOVE_CLASS, turnover } from './stock';
 import { quarter, vatReturn } from './vat';
 
@@ -38,7 +39,7 @@ const n0 = (n: number) => Math.round(n).toLocaleString('en-US');
 const pc = (n: number) => `${(n * 100).toFixed(1)}%`;
 const list = (title: string, rows: string[]) => `${title}:\n${rows.length ? rows.map(r => `- ${r}`).join('\n') : '- لا يوجد'}`;
 
-/** What Claude reads before a question: standing rules and a compact snapshot of the business, about 12,000 characters. */
+/** What Claude reads before a question: standing rules and a compact snapshot of the business, about 13,000 characters. */
 export function aiBrief(db: DB): string {
   const pm = productMap(db),
     cm = customerMap(db),
@@ -117,6 +118,28 @@ export function aiBrief(db: DB): string {
                 .map(d => d.label)
                 .join(' و') || 'لا يوجد'
             }`,
+        ),
+    ),
+    list(
+      'طلبات العملاء المفتوحة، والأقرب موعداً أولاً (التسليم، الحالة، كراتين، القيمة مع الضريبة، البضاعة)',
+      db.orders
+        .filter(isOpen)
+        .sort((a, b) => a.deliveryDate.localeCompare(b.deliveryDate))
+        .slice(0, 15)
+        .map(
+          o =>
+            `${o.id} لـ ${cm.get(o.customerId)?.name}: ${o.deliveryDate}، ${ORDER_STATE[o.status].label}، ${cartonsIn(o.lines)}، ${n0(totalsOf(o.lines).total)}، ${fillText(db, o)?.text}`,
+        ),
+    ),
+    list(
+      'عروض أسعار لم يُرد عليها (صالح حتى، الحالة، القيمة مع الضريبة)',
+      db.quotes
+        .filter(q => ['sent', 'approval', 'draft'].includes(quoteState(db, q)))
+        .sort((a, b) => a.validTo.localeCompare(b.validTo))
+        .slice(0, 10)
+        .map(
+          q =>
+            `${q.id} لـ ${partyOf(db, q)?.name}: ${q.validTo}، ${QUOTE_STATE[quoteState(db, q)].label}، ${n0(totalsOf(q.lines).total)}`,
         ),
     ),
     `ذمم العملاء: ${n0(owing)}، منها متأخر ${n0(lateRows.reduce((s, x) => s + x[1].sum, 0))} على ${lateRows.length} عميلاً.`,

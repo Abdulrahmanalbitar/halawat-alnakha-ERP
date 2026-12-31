@@ -1,6 +1,9 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { Shell } from './components/layout/Shell';
+import { NotThere } from './components/ui';
+import { SERVER, useSession } from './data/remote';
+import { useStore } from './data/store';
 
 const P = (f: () => Promise<{ default: React.ComponentType }>) => {
   const C = lazy(f);
@@ -13,6 +16,22 @@ const Loading = () => (
 );
 const routes: [string, ReactNode][] = [
   ['/', P(() => import('./pages/Dashboard'))],
+  ['/my', P(() => import('./pages/my/Day'))],
+  ['/my/visits/new', P(() => import('./pages/my/VisitNow'))],
+  ['/my/visits/:id', P(() => import('./pages/my/Visit'))],
+  ['/my/order', P(() => import('./pages/my/Order'))],
+  ['/my/orders', P(() => import('./pages/my/Orders'))],
+  ['/my/orders/:id', P(() => import('./pages/my/Paper'))],
+  ['/my/collect', P(() => import('./pages/my/Collect'))],
+  ['/my/receipts/:id', P(() => import('./pages/my/Receipt'))],
+  ['/my/customers', P(() => import('./pages/my/Customers'))],
+  ['/my/customers/:id', P(() => import('./pages/my/Customer'))],
+  ['/my/customers/:id/statement', P(() => import('./pages/my/Statement'))],
+  ['/my/leads/:id', P(() => import('./pages/my/Lead'))],
+  ['/my/new', P(() => import('./pages/my/New'))],
+  ['/my/branch', P(() => import('./pages/my/Branch'))],
+  ['/my/numbers', P(() => import('./pages/my/Numbers'))],
+  ['/my/news', P(() => import('./pages/my/News'))],
   ['/shipments', P(() => import('./pages/shipments/LiveTracking'))],
   ['/shipments/list', P(() => import('./pages/shipments/ShipmentsList'))],
   ['/shipments/new', P(() => import('./pages/shipments/ShipmentEditor'))],
@@ -28,6 +47,8 @@ const routes: [string, ReactNode][] = [
   ['/inventory/products', P(() => import('./pages/inventory/Products'))],
   ['/inventory/products/:id', P(() => import('./pages/inventory/ProductDetail'))],
   ['/inventory/warehouse', P(() => import('./pages/inventory/Warehouse'))],
+  ['/inventory/picking', P(() => import('./pages/inventory/Picking'))],
+  ['/inventory/picking/:id', P(() => import('./pages/inventory/PickOrder'))],
   ['/inventory/movements', P(() => import('./pages/inventory/Movements'))],
   ['/inventory/stocktake', P(() => import('./pages/inventory/Stocktake'))],
   ['/inventory/turnover', P(() => import('./pages/inventory/Turnover'))],
@@ -36,6 +57,8 @@ const routes: [string, ReactNode][] = [
   ['/sales/invoices/:id', P(() => import('./pages/sales/InvoiceDetail'))],
   ['/sales/pos', P(() => import('./pages/sales/POS'))],
   ['/sales/orders', P(() => import('./pages/sales/Orders'))],
+  ['/sales/orders/:id', P(() => import('./pages/sales/OrderDetail'))],
+  ['/sales/quotes/:id', P(() => import('./pages/sales/QuoteDetail'))],
   ['/sales/returns', P(() => import('./pages/sales/Returns'))],
   ['/sales/promotions', P(() => import('./pages/sales/Promotions'))],
   ['/customers', P(() => import('./pages/customers/Customers'))],
@@ -47,6 +70,7 @@ const routes: [string, ReactNode][] = [
   ['/distribution/plan', P(() => import('./pages/distribution/Plan'))],
   ['/distribution/visits', P(() => import('./pages/distribution/Visits'))],
   ['/distribution/fleet', P(() => import('./pages/distribution/Fleet'))],
+  ['/distribution/app', P(() => import('./pages/distribution/RepApp'))],
   ['/finance/vouchers', P(() => import('./pages/finance/Vouchers'))],
   ['/finance/vouchers/new', P(() => import('./pages/finance/VoucherEditor'))],
   ['/finance/vouchers/:id', P(() => import('./pages/finance/VoucherView'))],
@@ -66,21 +90,39 @@ const routes: [string, ReactNode][] = [
   ['/assistant', P(() => import('./pages/Assistant'))],
   ['/import', P(() => import('./pages/import/Import'))],
   ['/settings', P(() => import('./pages/Settings'))],
+  ...(SERVER ? [['/account', P(() => import('./pages/account/Account'))] as [string, ReactNode]] : []),
 ];
 
+const Door = lazy(() => import('./pages/door/Door'));
+
 export default function App() {
+  const { need } = useSession(),
+    loaded = useStore(s => s.loaded),
+    shut = !!SERVER && (!loaded || !!need);
   return (
     <HashRouter>
-      <Shell>
-        <Suspense fallback={<Loading />}>
-          <Routes>
-            {routes.map(([path, el]) => (
-              <Route key={path} path={path} element={el} />
-            ))}
-            <Route path="*" element={<div className="p-10 text-center text-ink-3">الصفحة غير موجودة</div>} />
-          </Routes>
-        </Suspense>
-      </Shell>
+      {/* When a session ends, the door closes over the page and everything typed on it stays where it is */}
+      {loaded && need !== 'books' && (
+        <div inert={shut}>
+          <Shell>
+            <Suspense fallback={<Loading />}>
+              <Routes>
+                {routes.map(([path, el]) => (
+                  <Route key={path} path={path} element={el} />
+                ))}
+                <Route path="*" element={<NotThere title="الصفحة غير موجودة" list="العودة إلى الرئيسية" to="/" />} />
+              </Routes>
+            </Suspense>
+          </Shell>
+        </div>
+      )}
+      {shut && (
+        <div className="fixed inset-0 z-[80] overflow-auto bg-white">
+          <Suspense fallback={<Loading />}>
+            <Door />
+          </Suspense>
+        </div>
+      )}
     </HashRouter>
   );
 }

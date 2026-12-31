@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CreditPaper, Customer, CustomerType, Lead } from '../../data/types';
-import { useAct, useDB } from '../../data/store';
+import { useAct, useDB, useMay } from '../../data/store';
 import { CITIES } from '../../data/geo/cities';
 import { Button, Field, Input, Modal, NumberInput, Segmented, Select, Textarea, cn } from '../../components/ui';
 import {
@@ -18,6 +18,7 @@ import {
 import { CREDIT_PAPERS } from '../../lib/plan';
 import { isValidVatNo } from '../../lib/zatca';
 import { normalizeDigits } from '../../lib/num';
+import { phoneKey, plain } from '../../lib/words';
 
 const DAYS = ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'];
 /** Saturday first; the data counts from Sunday = 0. */
@@ -25,9 +26,22 @@ const dayNo = (i: number) => (i + 6) % 7;
 const DIGITS = new Set(['phone', 'accountantPhone', 'crNo', 'vatNo']);
 
 /** Adds a customer, edits one, or opens an account for a lead that is ready to buy. */
-export function CustomerForm({ customer, lead, onClose }: { customer?: Customer; lead?: Lead; onClose: () => void }) {
+export function CustomerForm({
+  customer,
+  lead,
+  onClose,
+  onSaved,
+}: {
+  customer?: Customer;
+  lead?: Lead;
+  onClose: () => void;
+  /** What follows a new account. Without it, its page opens. */
+  onSaved?: (id: string) => void;
+}) {
   const db = useDB(),
     act = useAct(),
+    // How much a customer may owe, and since when, is for the people who approve accounts
+    lends = useMay()('customers.approve'),
     nav = useNavigate();
   const [f, setF] = useState(() => ({
     ...blankCustomer(),
@@ -54,13 +68,14 @@ export function CustomerForm({ customer, lead, onClose }: { customer?: Customer;
     });
   const districts = [...new Set(db.customers.filter(c => c.city === f.city).map(c => c.district))].filter(Boolean),
     vatBad = !!f.vatNo && !isValidVatNo(f.vatNo),
-    twin = db.customers.find(c => c.id !== customer?.id && c.name.trim() === f.name.trim()),
+    twin = db.customers.find(c => c.id !== customer?.id && plain(c.name) === plain(f.name)),
+    sameNo = phoneKey(f.phone) && db.customers.find(c => c.id !== customer?.id && phoneKey(c.phone) === phoneKey(f.phone)),
     missing = missingPapers(f),
     limitMissing = credit && !f.creditLimit,
     hadCredit = !!customer?.creditLimit && customer.status === 'active';
   // credit opens once every paper is in; until then the account buys in cash
   const status: Customer['status'] = f.status === 'hold' ? 'hold' : credit && missing.length && !hadCredit ? 'review' : 'active';
-  const save = () => {
+  const save = async () => {
     const x = {
       ...f,
       name: f.name.trim(),
@@ -73,15 +88,17 @@ export function CustomerForm({ customer, lead, onClose }: { customer?: Customer;
       status,
     };
     if (customer) {
-      if (act('customerSave', { id: customer.id, patch: x }).ok) onClose();
+      const { creditLimit, termsDays, papers, status: state, ...rest } = x;
+      const patch = lends ? { ...rest, creditLimit, termsDays, papers, status: state } : rest;
+      if ((await act('customerSave', { id: customer.id, patch })).ok) onClose();
       return;
     }
     const c: Customer = { ...x, id: nextCustomerId(db), ...placeOf(db, f.city, f.district) };
-    const r = lead ? act('leadConvert', { id: lead.id, customer: c }) : act('customerAdd', c);
-    if (r.ok) {
-      onClose();
-      nav(`/customers/${c.id}`);
-    }
+    const r = await (lead ? act('leadConvert', { id: lead.id, customer: c }) : act('customerAdd', c));
+    if (!r.ok) return;
+    onClose();
+    if (onSaved) onSaved(r.ref!);
+    else nav(`/customers/${r.ref}`);
   };
   return (
     <Modal
@@ -150,7 +167,7 @@ export function CustomerForm({ customer, lead, onClose }: { customer?: Customer;
         <Field label="المسؤول عن الطلب" className="sm:col-span-2">
           <Input {...text('contact')} />
         </Field>
-        <Field label="جواله" className="sm:col-span-2">
+        <Field label="جواله" className="sm:col-span-2" hint={sameNo ? `الرقم نفسه عند ${sameNo.name}` : undefined}>
           <Input dir="ltr" className="text-right" placeholder="05X XXX XXXX" {...text('phone')} />
         </Field>
         <Field label="المالك أو المدير العام" className="col-span-2">
@@ -215,7 +232,7 @@ export function CustomerForm({ customer, lead, onClose }: { customer?: Customer;
             })}
           </div>
         </div>
-        <div className="col-span-2 rounded-xl bg-canvas p-3 sm:col-span-6">
+        <div className={cn('col-span-2 rounded-xl bg-canvas p-3 sm:col-span-6', !lends && 'hidden')}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm font-medium">نوع التعامل</div>
             <Segmented
@@ -234,7 +251,13 @@ export function CustomerForm({ customer, lead, onClose }: { customer?: Customer;
                 <NumberInput value={f.creditLimit || ''} onValue={v => set({ creditLimit: v || 0 })} />
               </Field>
               <Field label="مدة السداد (أيام)">
-                <NumberInput value={f.termsDays || ''} placeholder="30" onValue={v => set({ termsDays: v || 0 })} />
+                <NumberInput
+                  whole
+                  most={3650}
+                  value={f.termsDays || ''}
+                  placeholder="30"
+                  onValue={v => set({ termsDays: v || 0 })}
+                />
               </Field>
               <div className="col-span-2">
                 <div className="mb-1.5 text-xs font-medium text-ink-2">أوراق الحساب الآجل</div>
@@ -264,6 +287,13 @@ export function CustomerForm({ customer, lead, onClose }: { customer?: Customer;
             <div className="mt-2 text-2xs text-ink-3">الطلبيات الأولى نقدية، ويُفتح الآجل بعد استلام أوراق الحساب</div>
           )}
         </div>
+        {!lends && (
+          <div className="col-span-2 rounded-xl bg-canvas px-3 py-2.5 text-xs text-ink-2 sm:col-span-6">
+            {customer?.creditLimit
+              ? 'الحد الائتماني ومدة السداد يعدّلهما من لديه صلاحية اعتماد الحسابات.'
+              : 'يشتري نقداً. الحساب الآجل يفتحه من لديه صلاحية اعتماد الحسابات.'}
+          </div>
+        )}
         <Field label="ملاحظات" className="col-span-2 sm:col-span-6">
           <Textarea rows={2} value={f.note ?? ''} onChange={e => set({ note: e.target.value })} />
         </Field>

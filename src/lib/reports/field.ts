@@ -23,7 +23,9 @@ import {
   partyOf,
   perf,
   targetMonths,
+  tookOrder,
 } from '../plan';
+import { totalsOf } from '../salesOrders';
 import { customerMap, firstDay, repMap } from '../selectors';
 import { col, sar, type Cell, type Report } from './kit';
 
@@ -31,6 +33,7 @@ const RUN = { approved: 'معتمدة', paid: 'مصروفة' } as const;
 export const FIELD_REPORTS: Report[] = [
   {
     id: 'perf',
+    op: 'distribution.view',
     group: 'المناديب',
     title: 'أداء المناديب مقابل الهدف',
     sub: 'المبيعات والتحصيل والزيارات والعملاء الجدد',
@@ -81,6 +84,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'comm',
+    op: 'distribution.approve|finance.view',
     group: 'المناديب',
     title: 'عمولات المناديب حسب الشهر',
     sub: 'المعتمد والمصروف والمتوقع لآخر 6 أشهر',
@@ -142,6 +146,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'visit',
+    op: 'customers.view|distribution.view|sales.view',
     group: 'المناديب',
     title: 'نتائج الزيارات والاتصالات',
     sub: 'كم تواصل تم، وكم منها خرج بطلبية',
@@ -150,19 +155,20 @@ export const FIELD_REPORTS: Report[] = [
     run: (db, a, b) => {
       const list = db.visits.filter(v => v.date >= a && v.date <= b),
         net = new Map(db.invoices.map(i => [i.id, i.net])),
+        orderNet = new Map(db.orders.map(o => [o.id, totalsOf(o.lines).net])),
         open = new Set(followUps(db).map(partyOf)),
         rows = (Object.keys(VISIT_GOAL) as VisitGoal[])
           .map(g => {
             const l = list.filter(v => v.goal === g),
               done = l.filter(v => v.status === 'done'),
-              orders = done.filter(v => v.invoiceId);
+              orders = done.filter(tookOrder);
             return {
               g,
               all: l.length,
               done: done.length,
               missed: l.filter(v => v.status === 'skipped' || (v.status !== 'done' && v.date < TODAY)).length,
               orders: orders.length,
-              value: sumBy(orders, v => net.get(v.invoiceId!) ?? 0),
+              value: sumBy(orders, v => net.get(v.invoiceId ?? '') ?? orderNet.get(v.orderId ?? '') ?? 0),
               samples: done.filter(v => v.samples).length,
               follow: new Set(done.map(partyOf).filter(k => open.has(k))).size,
             };
@@ -207,6 +213,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'lead',
+    op: 'customers.view|distribution.view',
     group: 'العملاء',
     title: 'العملاء المحتملون حسب المرحلة',
     sub: 'كم فرصة في كل مرحلة وكم نتوقع منها شهرياً',
@@ -248,6 +255,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'idle',
+    op: 'money',
     group: 'العملاء',
     title: 'العملاء حسب آخر شراء',
     sub: 'من توقف عن الشراء ويحتاج زيارة',
@@ -296,6 +304,7 @@ export const FIELD_REPORTS: Report[] = [
   },
   {
     id: 'branch',
+    op: 'customers.view|distribution.view',
     group: 'العملاء',
     title: 'فروع العملاء وحالة العرض',
     sub: 'حالة الرف في كل فرع وآخر زيارة له',

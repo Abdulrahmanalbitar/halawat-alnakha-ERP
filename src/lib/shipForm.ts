@@ -2,7 +2,7 @@ import type { DB, Pallet, Product, PurchaseOrder, ShipCount, Shipment, Truck } f
 import type { Departure, ShipDraft } from '../data/shipOps';
 import { billOutstanding, landedCost, openAdvances } from '../data/engine';
 import { originProgress } from '../data/geo/places';
-import { arCustomers, arDays, arItems } from './ar';
+import { arCount, arDays, arItems } from './ar';
 import { TODAY, addDays, diffDays, fmtDate } from './dates';
 import { money, num, pct } from './format';
 import { r2, sumBy } from './num';
@@ -286,7 +286,7 @@ export function expiryChecks(db: DB, s: Pick<Shipment, 'pallets' | 'eta'>, left 
       text: `${pm.get(l.productId)!.name} يصل وباقٍ له ${pct(life, 0)} من عمره (${arDays(diffDays(l.expiryDate, s.eta))})`,
       sub: [
         others > 0 && `ومعه ${arItems(others)} بصلاحية قصيرة`,
-        no > 0 && `لا يقبله ${arCustomers(no)} يشترطون عمراً أطول`,
+        no > 0 && `لا يقبله ${arCount(no, ['عميل واحد يشترط', 'عميلان يشترطان', 'عملاء يشترطون', 'عميلاً يشترطون'])} عمراً أطول`,
         left ? 'ابدأ ببيعه فور وصوله' : 'اطلب إنتاجاً أحدث قبل التحميل',
       ]
         .filter(Boolean)

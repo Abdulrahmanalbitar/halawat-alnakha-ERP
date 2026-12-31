@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { MessageCircle, Phone, Store, UsersRound, type LucideIcon } from 'lucide-react';
+import { MapPin, MapPinOff, MessageCircle, Phone, Store, UsersRound, type LucideIcon } from 'lucide-react';
 import type { DB, Lead, LeadHeat, LeadStage, ShelfState, Visit, VisitGoal, VisitKind } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
-import { Badge, Button, Field, Input, Modal, Segmented, Select, Textarea, cn } from '../ui';
+import { Badge, Button, Field, Input, Modal, PageLink, Segmented, Select, Textarea, cn } from '../ui';
+import { sees } from '../../lib/access';
 import {
   HEAT,
   OPEN_STAGES,
@@ -16,7 +17,10 @@ import {
   visitState,
 } from '../../lib/plan';
 import { TODAY, addDays, dayName, fmtDateShort } from '../../lib/dates';
-import { customerLabel } from '../../lib/customers';
+import { customerLabel, realCustomers } from '../../lib/customers';
+import { offBy } from '../../lib/day';
+import { money0, num1 } from '../../lib/format';
+import { dealOf } from '../../lib/salesOrders';
 
 export const KIND_ICON: Record<VisitKind, LucideIcon> = {
   visit: Store,
@@ -28,6 +32,35 @@ export const VisitBadge = ({ v }: { v: Visit }) => {
   const s = VISIT_STATE[visitState(useDB(), v)];
   return <Badge tone={s.tone}>{s.label}</Badge>;
 };
+/** When the rep pressed "arrived" on his phone, and whether that was at the shop. */
+export function Arrived({ v }: { v: Visit }) {
+  const away = offBy(useDB(), v);
+  if (!v.arrived) return null;
+  return (
+    <Badge tone={away ? 'warn' : v.spot ? 'ok' : 'neutral'}>
+      {away ? <MapPinOff className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}
+      <span>
+        وصل <span className="num">{v.arrived}</span>
+        {away ? `، على بعد ${num1(away)} كم من المحل` : !v.spot && '، بلا موقع'}
+      </span>
+    </Badge>
+  );
+}
+/** What a visit brought: the invoice it closed with, or the order that waits for its delivery. */
+export function VisitDeal({ v }: { v: Visit }) {
+  const db = useDB(),
+    x = dealOf(db, v);
+  if (!x) return null;
+  return (
+    <PageLink
+      to={x.to}
+      className={cn('text-xs font-semibold tabular-nums', x.order ? 'text-plum-700' : 'text-ok')}
+      look="hover:underline"
+    >
+      {sees(db, 'money') ? `${x.order ? 'طلب ' : ''}${money0(x.total)} ر.س` : 'طلبية جديدة'}
+    </PageLink>
+  );
+}
 /** District and city on one line, without repeating a town that is its own district. */
 export const placeText = (x?: { district: string; city: string }) =>
   [...new Set([x?.district, x?.city])].filter(Boolean).join('، ');
@@ -48,7 +81,8 @@ export function partyInfo(db: DB, v: { customerId: string; leadId?: string; bran
   };
 }
 
-const QUICK: Record<VisitGoal, string[]> = {
+/** What usually comes out of a visit, for a quick press. */
+export const QUICK: Record<VisitGoal, string[]> = {
   order: ['أخذت طلبية', 'لديه مخزون كافٍ', 'طلب عرض سعر'],
   collect: ['حوّل المبلغ', 'وعد بالتحويل', 'طلب مهلة'],
   display: ['رتبت الرف', 'ركبت ستاند العرض', 'صورت الرف'],
@@ -57,8 +91,9 @@ const QUICK: Record<VisitGoal, string[]> = {
   open: ['استلمت أوراق الحساب', 'يراجع الإدارة', 'اتفقنا على أول طلبية'],
   issue: ['تم حل المشكلة', 'سجلت مرتجعاً', 'أبلغت المستودع'],
 };
-const MISSED = ['المحل مغلق', 'المسؤول غير موجود', 'طلب تأجيل الزيارة'];
-const nextWorkday = (n: number) => {
+export const MISSED = ['المحل مغلق', 'المسؤول غير موجود', 'طلب تأجيل الزيارة'];
+export const LOST = ['السعر أعلى من مورده الحالي', 'لا يحتاج أصنافاً جديدة حالياً', 'لم يرد على عدة محاولات', 'خارج نطاق التوزيع'];
+export const nextWorkday = (n: number) => {
   let d = addDays(TODAY, n);
   if (!isWorkday(d)) d = addDays(d, 1);
   return d;
@@ -128,7 +163,7 @@ export function ContactModal({ mode, visit, onClose, ...given }: ContactInput & 
       setHeat(l.heat);
     }
   };
-  const save = () => {
+  const save = async () => {
     const party = who === 'lead' ? { customerId: '', leadId: lid } : { customerId: cid, branchId: bid || undefined };
     const extra = {
       ...(shelf && site ? { shelf } : {}),
@@ -141,11 +176,14 @@ export function ContactModal({ mode, visit, onClose, ...given }: ContactInput & 
     const later = { ...party, repId, date, plannedTime: visit?.plannedTime ?? time, kind, goal, status: 'planned' as const };
     const r =
       mode === 'plan'
-        ? act('visitAdd', { visit: later })
+        ? await act('visitAdd', { visit: later })
         : visit
-          ? act('visitClose', { id: visit.id, patch: outcome, ...extra })
-          : act('visitAdd', { visit: { ...party, repId, date: TODAY, plannedTime: time, kind, goal, ...outcome }, ...extra });
-    if (r.ok && mode === 'log' && !met && again) act('visitAdd', { visit: later });
+          ? await act('visitClose', { id: visit.id, patch: outcome, ...extra })
+          : await act('visitAdd', {
+              visit: { ...party, repId, date: TODAY, plannedTime: time, kind, goal, ...outcome },
+              ...extra,
+            });
+    if (r.ok && mode === 'log' && !met && again) await act('visitAdd', { visit: later });
     if (r.ok) onClose();
   };
   const name = who === 'lead' ? lead?.name : cust?.name;
@@ -182,13 +220,11 @@ export function ContactModal({ mode, visit, onClose, ...given }: ContactInput & 
             {who === 'customer' ? (
               <Select aria-label="العميل" value={cid} onChange={e => (setCid(e.target.value), setBid(''), setRep(''))}>
                 <option value="">اختر العميل...</option>
-                {db.customers
-                  .filter(c => c.id !== 'C-0001')
-                  .map(c => (
-                    <option key={c.id} value={c.id}>
-                      {customerLabel(c)}
-                    </option>
-                  ))}
+                {realCustomers(db).map(c => (
+                  <option key={c.id} value={c.id}>
+                    {customerLabel(c)}
+                  </option>
+                ))}
               </Select>
             ) : (
               <Select aria-label="العميل المحتمل" value={lid} onChange={e => pickLead(e.target.value)}>

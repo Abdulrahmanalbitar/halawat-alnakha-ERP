@@ -1,0 +1,259 @@
+{"log": [
+{"t":"companyStart","at":"2027-01-02T10:00","p":{"plan":{"goal":60000,"workDays":24},"products":[{"id":"P-1","name":"حلوى تجريبية P-1","nameEn":"","category":"سكاكر","brand":"","supplierId":"","pack":"20 كيس × 250 غ","unitsPerCarton":20,"cartonKg":5,"cartonCbm":0,"barcode":"","shelfLifeMonths":12,"priceWholesale":90,"priceRetail":100,"priceKey":90,"costUsd":0,"minStock":10,"icon":"candy","color":"#E08A2E","color2":"#FDE3BE","sfdaReg":"","halalCert":"","storage":"جاف، أقل من 25 درجة","hsCode":"","dutyRate":0.05,"active":true,"cost":50},{"id":"P-2","name":"حلوى تجريبية P-2","nameEn":"","category":"سكاكر","brand":"","supplierId":"","pack":"20 كيس × 250 غ","unitsPerCarton":20,"cartonKg":5,"cartonCbm":0,"barcode":"","shelfLifeMonths":12,"priceWholesale":60,"priceRetail":70,"priceKey":60,"costUsd":0,"minStock":10,"icon":"candy","color":"#E08A2E","color2":"#FDE3BE","sfdaReg":"","halalCert":"","storage":"جاف، أقل من 25 درجة","hsCode":"","dutyRate":0.05,"active":true,"cost":30}],"opening":[{"productId":"P-1","qty":40,"unitCost":50,"expiryDate":"2027-06-30"},{"productId":"P-1","qty":60,"unitCost":50,"expiryDate":"2027-12-31"}],"pending":[{"productId":"P-2","qty":25,"unitCost":30}],"reps":[{"id":"R-01","employeeId":"","name":"مندوب R-01","vehicleId":"","territory":"","phone":"","target":30000,"online":false,"lat":24.7136,"lon":46.6753,"color":"#E0A645","avatar":"","sector":"","weeklyVisits":50,"newAccounts":5,"commissionPct":2},{"id":"R-02","employeeId":"","name":"مندوب R-02","vehicleId":"","territory":"","phone":"","target":15000,"online":false,"lat":24.7136,"lon":46.6753,"color":"#E0A645","avatar":"","sector":"","weeklyVisits":50,"newAccounts":5,"commissionPct":3}],"suppliers":[{"id":"S-0001","name":"مورد تجريبي","kind":"goods","city":"","country":"سوريا","currency":"SAR","contact":"","phone":"","email":"","paymentTerms":"","leadDays":30,"rating":0,"onTimePct":0,"qualityPct":0,"since":""}],"customers":[{"name":"عميل C-0002","type":"سوبرماركت","city":"الرياض","district":"","repId":"R-01","creditLimit":20000,"termsDays":30,"phone":"","contact":"","priceList":"wholesale","minShelfPct":0,"status":"active","since":"2025-03-01","visitDays":[],"papers":[],"id":"C-0002","lat":24.7,"lon":46.7,"vatNo":"300000000000003"},{"name":"عميل C-0003","type":"هايبر ماركت","city":"الرياض","district":"","repId":"R-02","creditLimit":20000,"termsDays":30,"phone":"","contact":"","priceList":"wholesale","minShelfPct":66,"status":"active","since":"2025-03-01","visitDays":[],"papers":[],"id":"C-0003","lat":24.7,"lon":46.7}],"dues":[{"id":"OLD-7","customerId":"C-0002","date":"2026-12-01","dueDate":"2026-12-31","amount":1150}]}},
+{"t":"openBalances","at":"2027-01-02T10:00","p":{"accounts":[{"code":"1112","name":"بنك ثانٍ","parent":"110"}],"lines":[{"account":"1101","amount":5000},{"account":"1112","amount":20000}]}},
+{"t":"companySave","at":"2027-01-02T10:00","p":{"company":{"name":"شركة تجريبية","vatNo":"300000000000003"},"me":{"name":"مدير تجريبي","title":"المدير"}}},
+{"t":"accountSave","at":"2027-01-02T10:00","p":{"account":{"code":"5290","name":"مصروف تجريبي","parent":"520"}}},
+{"t":"repSave","at":"2027-01-02T10:00","p":{"rep":{"id":"R-01","target":32000}}},
+{"t":"planRules","at":"2027-01-02T10:00","p":{"patch":{"goal":70000}}},
+{"t":"taskSave","at":"2027-01-02T10:00","p":{"task":{"phase":"الأول","title":"زيارة السوق","owner":"المندوب","from":"2027-01-03","to":"2027-01-09","status":"todo","id":""}}},
+{"t":"supplierSave","at":"2027-01-02T10:00","p":{"supplier":{"id":"","name":"مورد خدمات","currency":"SAR"}}},
+{"t":"branchSave","at":"2027-01-02T10:00","p":{"branch":{"id":"","customerId":"C-0002","name":"فرع","city":"الرياض","district":"","manager":"","phone":"","grade":"A","shelf":"good"}}},
+{"t":"poAdd","at":"2027-01-04T10:00","p":{"id":"PO-2027-0001","supplierId":"S-0001","date":"2027-01-04","status":"pending","currency":"USD","rate":3.75,"incoterm":"EXW","paymentTerms":"","lines":[{"productId":"P-2","qty":30,"unitPrice":8}],"expectedDate":"2027-01-20"}},
+{"t":"poStatus","at":"2027-01-04T10:00","p":{"id":"PO-2027-0001","status":"approved"}},
+{"t":"promoAdd","at":"2027-01-04T10:00","p":{"id":"PR-001","name":"10 + 1","productIds":["P-1"],"discPct":0,"bonus":{"buy":10,"free":1},"from":"2027-01-04","to":"2027-01-31","target":"الكل","status":"active","replies":[]}},
+{"t":"invoice","at":"2027-01-04T10:00","p":{"time":"10:00","customerId":"C-0002","repId":"R-01","channel":"warehouse","payment":"credit","items":[{"productId":"P-1","qty":10,"price":90}],"date":"2027-01-04"}},
+{"t":"invoice","at":"2027-01-04T10:00","p":{"time":"10:00","customerId":"C-0003","repId":"R-02","channel":"warehouse","payment":"cash","items":[{"productId":"P-1","qty":4,"price":90}],"date":"2027-01-04"}},
+{"t":"leadSave","at":"2027-01-04T10:00","p":{"lead":{"id":"","date":"2027-01-04","repId":"R-01","name":"محل تجريبي","type":"بقالة","city":"الرياض","district":"","contact":"","phone":"","heat":"hot","stage":"new","monthly":3000,"action":"اتصال","nextDate":"2027-01-06"}}},
+{"t":"leadSave","at":"2027-01-04T10:00","p":{"lead":{"id":"","date":"2027-01-04","repId":"R-01","name":"محل آخر","type":"بقالة","city":"الرياض","district":"","contact":"","phone":"","heat":"hot","stage":"contact","monthly":3000,"action":"اتصال","nextDate":"2027-01-06"}}},
+{"t":"quoteSave","at":"2027-01-04T10:00","p":{"quote":{"id":"","customerId":"","repId":"R-01","lines":[{"productId":"P-1","qty":5,"price":100}],"validTo":"2027-01-20","leadId":"LD-002"},"send":true}},
+{"t":"visitAdd","at":"2027-01-04T10:00","p":{"visit":{"repId":"R-01","customerId":"C-0002","date":"2027-01-06","plannedTime":"10:00","kind":"visit","goal":"order","status":"planned"}}},
+{"t":"visitAdd","at":"2027-01-04T10:00","p":{"visit":{"repId":"R-01","customerId":"C-0002","date":"2027-01-08","plannedTime":"10:00","kind":"visit","goal":"order","status":"planned"}}},
+{"t":"promoReply","at":"2027-01-04T10:00","p":{"id":"PR-001","customerId":"C-0002","reply":"accepted"}},
+{"t":"visitClose","at":"2027-01-06T10:00","p":{"id":"VS-2027-00001","patch":{"status":"done","result":"طلب بضاعة","action":"فاتورة","nextDate":"2027-01-12"},"shelf":"mid"}},
+{"t":"visitMove","at":"2027-01-06T10:00","p":{"id":"VS-2027-00002","date":"2027-01-12","plannedTime":"11:00"}},
+{"t":"leadConvert","at":"2027-01-06T10:00","p":{"id":"LD-001","customer":{"name":"محل تجريبي","type":"سوبرماركت","city":"الرياض","district":"","repId":"R-01","creditLimit":20000,"termsDays":30,"phone":"","contact":"","priceList":"wholesale","minShelfPct":0,"status":"active","since":"2027-01-06","visitDays":[],"papers":[],"id":"C-0004","lat":24.7,"lon":46.7,"vatNo":"300000000000003"}}},
+{"t":"leadLost","at":"2027-01-06T10:00","p":{"id":"LD-002","reason":"السعر"}},
+{"t":"stockOpening","at":"2027-01-06T10:00","p":{"lines":[{"productId":"P-2","qty":25,"unitCost":30,"expiryDate":"2027-01-22"}]}},
+{"t":"productSave","at":"2027-01-06T10:00","p":{"product":{"id":"P-3","name":"صنف ثالث","nameEn":"","category":"سكاكر","brand":"","supplierId":"","pack":"20 كيس × 250 غ","unitsPerCarton":20,"cartonKg":5,"cartonCbm":0,"barcode":"","shelfLifeMonths":12,"priceWholesale":90,"priceRetail":100,"priceKey":90,"costUsd":0,"minStock":10,"icon":"candy","color":"#E08A2E","color2":"#FDE3BE","sfdaReg":"","halalCert":"","storage":"جاف، أقل من 25 درجة","hsCode":"","dutyRate":0.05,"active":true,"cost":50}}},
+{"t":"priceUpdate","at":"2027-01-06T10:00","p":{"id":"P-2","priceKey":62,"priceWholesale":62,"priceRetail":72}},
+{"t":"minStock","at":"2027-01-06T10:00","p":{"items":[{"id":"P-1","min":15}]}},
+{"t":"stockIn","at":"2027-01-11T10:00","p":{"poId":"PO-2027-0001","supplierId":"S-0001","ref":"F-1","date":"2027-01-11","dueDate":"2027-02-10","vat":0,"lines":[{"productId":"P-2","qty":30,"unitCost":30,"expiryDate":"2027-02-05"}]}},
+{"t":"batchDates","at":"2027-01-11T10:00","p":{"id":"B-IN-0004","expiryDate":"2027-02-08","reason":"خطأ في القراءة"}},
+{"t":"batchMove","at":"2027-01-11T10:00","p":{"id":"B-IN-0001","location":"B-02-1"}},
+{"t":"batchStatus","at":"2027-01-11T10:00","p":{"id":"B-IN-0002","status":"hold"}},
+{"t":"batchStatus","at":"2027-01-11T10:00","p":{"id":"B-IN-0002","status":"available"}},
+{"t":"employeeSave","at":"2027-01-11T10:00","p":{"employee":{"id":"","name":"موظف تجريبي","title":"محاسب","dept":"المالية","nationality":"سعودي","saudi":true,"idNo":"1000000000","idExpiry":"2027-05-01","hireDate":"2027-01-11","contractEnd":"2028-01-10","basic":6000,"housing":1500,"transport":600,"other":0,"iban":"","phone":"","status":"active","leaveBalance":21}}},
+{"t":"employeeSave","at":"2027-01-11T10:00","p":{"employee":{"id":"","name":"موظف ثانٍ","title":"محاسب","dept":"المالية","nationality":"سعودي","saudi":true,"idNo":"1000000000","idExpiry":"2027-05-01","hireDate":"2027-01-02","contractEnd":"2028-01-10","basic":6000,"housing":1500,"transport":600,"other":0,"iban":"","phone":"","status":"active","leaveBalance":21}}},
+{"t":"vehicleSave","at":"2027-01-11T10:00","p":{"vehicle":{"id":"","plate":"أ ب ج 1234","plateEn":"ABJ 1234","type":"van","model":"فان تجريبي","year":2024,"assignedTo":"R-01","istimaraExpiry":"2027-08-01","insuranceExpiry":"2027-08-01","inspectionExpiry":"","opCardExpiry":"","odometer":1000,"nextServiceKm":6000,"fuelPct":50,"reefer":false,"status":"active","maintenance":[],"fuelLog":[]}}},
+{"t":"docSave","at":"2027-01-11T10:00","p":{"doc":{"id":"","kind":"تراخيص","title":"رخصة البلدية","ref":"1","entity":"","issueDate":"2026-02-01","expiryDate":"2027-02-01","owner":"","authority":""}}},
+{"t":"attendanceSave","at":"2027-01-11T10:00","p":{"date":"2027-01-11","rows":[{"employeeId":"E-001","status":"present","in":"08:00","out":"17:00"}]}},
+{"t":"customerSave","at":"2027-01-11T10:00","p":{"id":"C-0004","patch":{"phone":"0500000000","district":null}}},
+{"t":"voucher","at":"2027-01-11T10:00","p":{"kind":"receipt","partyType":"customer","partyId":"C-0002","partyName":"عميل C-0002","method":"cash","cashAccount":"1101","amount":1150,"memo":"","date":"2027-01-11","allocations":[{"docId":"OLD-7","amount":1150}]}},
+{"t":"voucher","at":"2027-01-11T10:00","p":{"kind":"receipt","partyType":"customer","partyId":"C-0002","partyName":"عميل C-0002","method":"cheque","cashAccount":"1101","amount":500,"memo":"","date":"2027-01-11","chequeNo":"7","chequeDue":"2027-01-20"}},
+{"t":"voucher","at":"2027-01-11T10:00","p":{"kind":"receipt","partyType":"customer","partyId":"C-0002","partyName":"عميل C-0002","method":"cheque","cashAccount":"1101","amount":200,"memo":"","date":"2027-01-11","chequeNo":"8","chequeDue":"2027-01-20"}},
+{"t":"quoteClose","at":"2027-01-12T10:00","p":{"id":"QT-2027-0001","reason":"السعر أعلى"}},
+{"t":"quoteSave","at":"2027-01-12T10:00","p":{"quote":{"id":"","customerId":"C-0002","repId":"R-01","lines":[{"productId":"P-1","qty":12,"price":88}],"validTo":"2027-01-20"},"send":false}},
+{"t":"quoteSave","at":"2027-01-12T10:00","p":{"quote":{"id":"QT-2027-0002","customerId":"C-0002","repId":"R-01","lines":[{"productId":"P-1","qty":12,"price":88}],"validTo":"2027-01-25","note":"الدفع عند التسليم"},"send":true}},
+{"t":"quoteSave","at":"2027-01-12T10:00","p":{"quote":{"id":"","customerId":"C-0002","repId":"R-01","lines":[{"productId":"P-1","qty":12,"price":88}],"validTo":"2027-02-20"},"send":true}},
+{"t":"orderSave","at":"2027-01-12T10:00","p":{"order":{"id":"","customerId":"C-0002","repId":"R-01","lines":[{"productId":"P-1","qty":12,"price":88}],"deliveryDate":"2027-01-27","quoteId":"QT-2027-0002"},"visitId":"VS-2027-00002"}},
+{"t":"orderSave","at":"2027-01-12T10:00","p":{"order":{"id":"","customerId":"C-0003","repId":"R-02","lines":[{"productId":"P-1","qty":50,"price":90}],"deliveryDate":"2027-01-27","note":"الباب الخلفي"}}},
+{"t":"orderSplit","at":"2027-01-12T10:00","p":{"id":"SO-2027-0002","rest":[{"productId":"P-1","qty":20}],"deliveryDate":"2027-02-03"}},
+{"t":"orderStart","at":"2027-01-12T10:00","p":{"id":"SO-2027-0002"}},
+{"t":"orderPick","at":"2027-01-12T10:00","p":{"id":"SO-2027-0002","picks":[{"productId":"P-1","batchId":"B-IN-0002","qty":30}]}},
+{"t":"orderPick","at":"2027-01-14T10:00","p":{"id":"SO-2027-0001","picks":[{"productId":"P-1","batchId":"B-IN-0001","qty":12}]}},
+{"t":"orderBack","at":"2027-01-14T10:00","p":{"id":"SO-2027-0001","note":"كرتونة مبللة"}},
+{"t":"orderSave","at":"2027-01-14T10:00","p":{"order":{"id":"SO-2027-0001","customerId":"C-0002","repId":"R-01","lines":[{"productId":"P-1","qty":11,"price":88}],"deliveryDate":"2027-01-27","note":null,"quoteId":"QT-2027-0002"}}},
+{"t":"orderPick","at":"2027-01-14T10:00","p":{"id":"SO-2027-0001","picks":[{"productId":"P-1","batchId":"B-IN-0001","qty":4},{"productId":"P-1","batchId":"B-IN-0002","qty":7}]}},
+{"t":"orderPost","at":"2027-01-14T10:00","p":{"id":"SO-2027-0001","payment":"credit","channel":"warehouse"}},
+{"t":"invoice","at":"2027-01-20T10:00","p":{"time":"10:00","customerId":"C-0002","repId":"R-01","channel":"warehouse","payment":"credit","items":[{"productId":"P-2","qty":12,"price":62}],"date":"2027-01-20"}},
+{"t":"creditNote","at":"2027-01-20T10:00","p":{"date":"2027-01-20","invoiceId":"INV-2027-00004","lines":[{"batchId":"B-IN-0003","qty":2}],"reason":"تالف","restock":false}},
+{"t":"clearCheque","at":"2027-01-20T10:00","p":{"id":"RV-2027-00002","bank":"1112"}},
+{"t":"clearCheque","at":"2027-01-20T10:00","p":{"id":"RV-2027-00003","bank":"1112"}},
+{"t":"cancelVoucher","at":"2027-01-20T10:00","p":{"id":"RV-2027-00003","reason":"شيك مرتجع","bounced":true}},
+{"t":"stockStart","at":"2027-01-20T10:00","p":{"zone":""}},
+{"t":"stockCount","at":"2027-01-20T10:00","p":{"id":"ST-2027-001","batchId":"B-IN-0001","counted":25}},
+{"t":"stockPost","at":"2027-01-20T10:00","p":{"id":"ST-2027-001"}},
+{"t":"stockStart","at":"2027-01-20T10:00","p":{"zone":""}},
+{"t":"stockCancel","at":"2027-01-20T10:00","p":{"id":"ST-2027-002"}},
+{"t":"journal","at":"2027-01-20T10:00","p":{"date":"2027-01-20","memo":"رسوم","lines":[{"account":"5270","debit":25,"credit":0},{"account":"1112","debit":0,"credit":25}]}},
+{"t":"reverseJournal","at":"2027-01-20T10:00","p":{"id":"JE-2027-000019","reason":"تصحيح"}},
+{"t":"weekNote","at":"2027-01-20T10:00","p":{"repId":"R-01","week":"2027-01-16","note":"ممتاز"}},
+{"t":"userAdd","at":"2027-01-20T10:00","p":{"id":"U-02","name":"محاسب","email":"a@example.com","role":"accountant","status":"active","lastLogin":"","mfa":false,"avatar":"م"}},
+{"t":"userStatus","at":"2027-01-20T10:00","p":{"id":"U-02","status":"disabled"}},
+{"t":"rolePerm","at":"2027-01-20T10:00","p":{"role":"accountant","module":"sales","perm":"view"}},
+{"t":"docRenew","at":"2027-01-20T10:00","p":{"id":"DOC-003","expiryDate":"2028-02-01"}},
+{"t":"leaveAdd","at":"2027-01-20T10:00","p":{"id":"LV-1","employeeId":"E-001","type":"سنوية","from":"2027-01-24","to":"2027-01-26","days":3,"status":"pending"}},
+{"t":"leave","at":"2027-01-20T10:00","p":{"id":"LV-1","status":"approved"}},
+{"t":"customerStatus","at":"2027-01-20T10:00","p":{"id":"C-0002","status":"hold","creditLimit":5000}},
+{"t":"poAdd","at":"2027-01-21T10:00","p":{"id":"PO-2027-0002","supplierId":"S-0001","date":"2027-01-04","status":"approved","currency":"USD","rate":3.75,"incoterm":"EXW","paymentTerms":"","lines":[{"productId":"P-1","qty":200,"priceUsd":12}],"expectedDate":"2027-01-20"}},
+{"t":"voucher","at":"2027-01-21T10:00","p":{"kind":"payment","partyType":"supplier","partyId":"S-0001","partyName":"مورد تجريبي","method":"cash","cashAccount":"1112","amount":1500,"memo":"","date":"2027-01-21"}},
+{"t":"shipmentSave","at":"2027-01-21T10:00","p":{"shipment":{"id":null,"status":"loading","poIds":["PO-2027-0002"],"supplierId":"S-0001","origin":"","departDate":"2027-01-21","eta":"2027-01-28","etaTime":"10:00","truckSy":{"plate":"","driver":"","phone":"","trailer":"","carrierId":""},"truckSa":{"plate":"","driver":"","phone":"","trailer":"","carrierId":""},"stages":[{"key":"loading","label":"التحميل في المصنع","place":"","planned":"2027-01-21T08:00"},{"key":"nasib","label":"الوصول إلى معبر نصيب","place":"الحدود السورية","planned":"2027-01-22T05:30"},{"key":"transship","label":"المناقلة في ساحة نصيب","place":"ساحة نصيب","planned":"2027-01-22T19:30"},{"key":"jaber","label":"معبر جابر","place":"الجمارك الأردنية","planned":"2027-01-23T05:00"},{"key":"transit","label":"عبور الأردن","place":"المفرق ← الأزرق","planned":"2027-01-23T16:30"},{"key":"omari","label":"معبر العمري","place":"الخروج من الأردن","planned":"2027-01-24T07:00"},{"key":"haditha","label":"منفذ الحديثة","place":"الجمارك السعودية","planned":"2027-01-24T16:30"},{"key":"onroad","label":"الطريق إلى الرياض","place":"القريات ← حائل ← القصيم","planned":"2027-01-25T20:30"},{"key":"warehouse","label":"الاستلام في المستودع","place":"الرياض - المستودع الرئيسي","planned":"2027-01-28T10:00"}],"progress":0,"reeferSet":null,"pallets":[{"productId":"P-1","cartons":90,"lot":"L-1","expiryDate":"2027-12-01","productionDate":null,"priceUsd":12,"poId":"PO-2027-0002"},{"productId":"P-1","cartons":90,"lot":"L-1","expiryDate":"2027-12-01","productionDate":null,"priceUsd":12,"poId":"PO-2027-0002"}],"docs":[{"key":"register","label":"تسجيل الأصناف في منصة غد","status":"pending"},{"key":"invoice","label":"الفاتورة التجارية","status":"pending"},{"key":"packing","label":"قائمة التعبئة","status":"pending"},{"key":"origin","label":"شهادة المنشأ","status":"pending"},{"key":"health","label":"الشهادة الصحية","status":"pending"},{"key":"halal","label":"شهادة الحلال","status":"pending"},{"key":"cmr","label":"بوليصة الشحن البري","status":"pending"},{"key":"transit","label":"بيان الترانزيت الأردني","status":"pending"},{"key":"conformity","label":"شهادة المطابقة","status":"pending"},{"key":"customs","label":"البيان الجمركي على منصة فسح","status":"pending"},{"key":"sfda","label":"فسح الغذاء والدواء","status":"pending"}],"goodsUsd":2160,"rate":3.75,"weightKg":900,"cartons":180,"note":null}}},
+{"t":"shipmentSave","at":"2027-01-21T10:00","p":{"shipment":{"id":null,"status":"loading","poIds":[],"supplierId":"S-0001","origin":"","departDate":"2027-01-21","eta":"2027-01-28","etaTime":"10:00","truckSy":{"plate":"","driver":"","phone":"","trailer":"","carrierId":""},"truckSa":{"plate":"","driver":"","phone":"","trailer":"","carrierId":""},"stages":[{"key":"loading","label":"التحميل في المصنع","place":"","planned":"2027-01-21T08:00"},{"key":"nasib","label":"الوصول إلى معبر نصيب","place":"الحدود السورية","planned":"2027-01-22T05:30"},{"key":"transship","label":"المناقلة في ساحة نصيب","place":"ساحة نصيب","planned":"2027-01-22T19:30"},{"key":"jaber","label":"معبر جابر","place":"الجمارك الأردنية","planned":"2027-01-23T05:00"},{"key":"transit","label":"عبور الأردن","place":"المفرق ← الأزرق","planned":"2027-01-23T16:30"},{"key":"omari","label":"معبر العمري","place":"الخروج من الأردن","planned":"2027-01-24T07:00"},{"key":"haditha","label":"منفذ الحديثة","place":"الجمارك السعودية","planned":"2027-01-24T16:30"},{"key":"onroad","label":"الطريق إلى الرياض","place":"القريات ← حائل ← القصيم","planned":"2027-01-25T20:30"},{"key":"warehouse","label":"الاستلام في المستودع","place":"الرياض - المستودع الرئيسي","planned":"2027-01-28T10:00"}],"progress":0,"reeferSet":null,"pallets":[],"docs":[{"key":"register","label":"تسجيل الأصناف في منصة غد","status":"pending"},{"key":"invoice","label":"الفاتورة التجارية","status":"pending"},{"key":"packing","label":"قائمة التعبئة","status":"pending"},{"key":"origin","label":"شهادة المنشأ","status":"pending"},{"key":"health","label":"الشهادة الصحية","status":"pending"},{"key":"halal","label":"شهادة الحلال","status":"pending"},{"key":"cmr","label":"بوليصة الشحن البري","status":"pending"},{"key":"transit","label":"بيان الترانزيت الأردني","status":"pending"},{"key":"conformity","label":"شهادة المطابقة","status":"pending"},{"key":"customs","label":"البيان الجمركي على منصة فسح","status":"pending"},{"key":"sfda","label":"فسح الغذاء والدواء","status":"pending"}],"goodsUsd":0,"rate":3.75,"weightKg":0,"cartons":0,"note":null}}},
+{"t":"shipmentDrop","at":"2027-01-21T10:00","p":{"id":"SH-2027-002"}},
+{"t":"shipmentLeave","at":"2027-01-21T10:00","p":{"id":"SH-2027-001","at":"2027-01-21T12:00","seal":null,"bills":[{"supplierId":"S-0001","ref":"CI-1","dueDate":"2027-02-20","usd":2160,"sar":8100,"advance":1500}],"rest":[{"supplierId":"S-0001","date":"2027-01-21","status":"approved","currency":"USD","rate":3.75,"incoterm":"EXW","paymentTerms":"","expectedDate":"2027-02-06","approvedBy":null,"lines":[{"productId":"P-1","qty":20,"priceUsd":12}],"notes":"باقي الأمر PO-2027-0002","restOf":"PO-2027-0002"}]}},
+{"t":"shipmentRecall","at":"2027-01-21T10:00","p":{"id":"SH-2027-001","reason":"خطأ في السعر"}},
+{"t":"shipmentLeave","at":"2027-01-21T10:00","p":{"id":"SH-2027-001","at":"2027-01-21T12:00","seal":null,"bills":[{"supplierId":"S-0001","ref":"CI-1","dueDate":"2027-02-20","usd":2160,"sar":8100,"advance":1500}],"rest":[{"supplierId":"S-0001","date":"2027-01-21","status":"approved","currency":"USD","rate":3.75,"incoterm":"EXW","paymentTerms":"","expectedDate":"2027-02-06","approvedBy":null,"lines":[{"productId":"P-1","qty":20,"priceUsd":12}],"notes":"باقي الأمر PO-2027-0002","restOf":"PO-2027-0002"}]}},
+{"t":"shipmentCost","at":"2027-01-21T10:00","p":{"id":"SH-2027-001","partyId":"S-0002","ref":"N-1","date":"2027-01-21","dueDate":"2027-02-21","lines":[{"key":"main_freight","label":"main_freight","basis":"value","amount":900,"vat":0,"currency":"SAR","amountFx":900}]}},
+{"t":"shipmentCost","at":"2027-01-21T10:00","p":{"id":"SH-2027-001","partyId":"S-0002","ref":"N-1","date":"2027-01-21","dueDate":"2027-02-21","lines":[{"key":"port","label":"port","basis":"value","amount":60,"vat":0,"currency":"SAR","amountFx":60}]}},
+{"t":"shipmentCostDrop","at":"2027-01-21T10:00","p":{"id":"SH-2027-001","billId":"BL-2027-00005","reason":"مكرر"}},
+{"t":"shipmentDoc","at":"2027-01-21T10:00","p":{"id":"SH-2027-001","doc":{"key":"origin","label":"شهادة المنشأ","status":"ok","ref":"7"}}},
+{"t":"shipmentMove","at":"2027-01-27T10:00","p":{"id":"SH-2027-001","stop":{"key":"haditha","at":"2027-01-27T08:00"},"status":"at_border","progress":0.32,"eta":"2027-01-28","event":{"time":"2027-01-27T08:00","text":"وصلت الحديثة","kind":"info"}}},
+{"t":"receiveShipment","at":"2027-01-27T10:00","p":{"id":"SH-2027-001","count":{"lines":[{"productId":"P-1","lot":"L-1","expiryDate":"2027-12-01","productionDate":null,"cartons":175,"lost":5,"unitCost":50}],"loss":250,"claim":{"billId":"BL-2027-00003","amount":100},"note":null}}},
+{"t":"invoice","at":"2027-01-27T10:00","p":{"time":"10:00","customerId":"C-0002","repId":"R-01","channel":"warehouse","payment":"credit","items":[{"productId":"P-1","qty":5,"price":90,"batchId":"B-27001-01"}],"date":"2027-01-27"}},
+{"t":"shipmentCost","at":"2027-01-27T10:00","p":{"id":"SH-2027-001","partyId":"S-0002","ref":"N-1","date":"2027-01-21","dueDate":"2027-02-21","lines":[{"key":"clearance","label":"clearance","basis":"value","amount":350,"vat":0,"currency":"SAR","amountFx":350}],"pay":{"account":"1112","method":"transfer"}}},
+{"t":"orderPost","at":"2027-01-27T10:00","p":{"id":"SO-2027-0002","payment":"cash","channel":"van"}},
+{"t":"orderPick","at":"2027-01-27T10:00","p":{"id":"SO-2027-0003","picks":[{"productId":"P-1","batchId":"B-27001-01","qty":20}]}},
+{"t":"orderCancel","at":"2027-01-27T10:00","p":{"id":"SO-2027-0003","reason":"اكتفى العميل"}},
+{"t":"orderSave","at":"2027-01-27T10:00","p":{"order":{"id":"","customerId":"C-0003","repId":"R-02","lines":[{"productId":"P-1","qty":6,"price":90}],"deliveryDate":"2027-02-10"}}},
+{"t":"orderPick","at":"2027-01-27T10:00","p":{"id":"SO-2027-0004","picks":[{"productId":"P-1","batchId":"B-27001-01","qty":6}]}},
+{"t":"billAdd","at":"2027-01-27T10:00","p":{"supplierId":"S-0002","ref":"K-0","date":"2027-02-01","dueDate":"2027-02-15","desc":"كهرباء","amount":200,"vat":30,"debitAccount":"5290"}},
+{"t":"voucher","at":"2027-01-27T10:00","p":{"kind":"payment","partyType":"supplier","partyId":"S-0002","partyName":"خدمات","method":"cash","cashAccount":"1101","amount":50,"memo":"","date":"2027-01-27"}},
+{"t":"advanceApply","at":"2027-01-27T10:00","p":{"billId":"BL-2027-00007","amount":50}},
+{"t":"billCancel","at":"2027-01-27T10:00","p":{"id":"BL-2027-00007","reason":"مكررة"}},
+{"t":"dispose","at":"2027-02-01T10:00","p":{"batchId":"B-IN-0003","qty":13,"reason":"منتهي الصلاحية"}},
+{"t":"promoEnd","at":"2027-02-01T10:00","p":{"id":"PR-001"}},
+{"t":"payrollNew","at":"2027-02-01T10:00","p":{"month":"2027-01"}},
+{"t":"payrollEdit","at":"2027-02-01T10:00","p":{"month":"2027-01","employeeId":"E-001","overtime":200,"deductions":50}},
+{"t":"payroll","at":"2027-02-01T10:00","p":{"month":"2027-01","lines":[{"employeeId":"E-002","basic":5806.45,"housing":1451.61,"transport":580.65,"other":0,"overtime":0,"deductions":0,"gosiEmp":707.66,"gosiCo":852.82,"net":7131.05,"days":30},{"employeeId":"E-001","basic":4064.52,"housing":1016.13,"transport":406.45,"other":0,"overtime":200,"deductions":50,"gosiEmp":495.36,"gosiCo":596.98,"net":5141.74,"days":21}]}},
+{"t":"commissionApprove","at":"2027-02-01T10:00","p":{"month":"2027-01","base":"sales","lines":[{"repId":"R-01","amount":2938,"pct":2},{"repId":"R-02","amount":3060,"pct":3}]}},
+{"t":"billAdd","at":"2027-02-01T10:00","p":{"supplierId":"S-0002","ref":"K-1","date":"2027-02-01","dueDate":"2027-02-15","desc":"كهرباء","amount":200,"vat":30,"debitAccount":"5290"}},
+{"t":"companyImport","at":"2027-02-01T10:00","p":{"products":[{"id":"P-3","name":"صنف ثالث","nameEn":"","category":"سكاكر","brand":"","supplierId":"","pack":"20 كيس × 250 غ","unitsPerCarton":20,"cartonKg":5,"cartonCbm":0,"barcode":"","shelfLifeMonths":12,"priceWholesale":90,"priceRetail":100,"priceKey":90,"costUsd":0,"minStock":10,"icon":"candy","color":"#E08A2E","color2":"#FDE3BE","sfdaReg":"","halalCert":"","storage":"جاف، أقل من 25 درجة","hsCode":"","dutyRate":0.05,"active":true,"cost":55}],"tasks":[{"phase":"الأول","title":"زيارة السوق","owner":"المندوب","from":"2027-01-03","to":"2027-01-09","status":"todo","id":"T-09"}]}},
+{"t":"payrollPay","at":"2027-02-07T10:00","p":{"month":"2027-01","bank":"1112"}},
+{"t":"commissionPay","at":"2027-02-07T10:00","p":{"month":"2027-01","bank":"1112"}},
+{"t":"voucher","at":"2027-02-07T10:00","p":{"kind":"payment","partyType":"supplier","partyId":"S-0001","partyName":"مورد تجريبي","method":"transfer","cashAccount":"1112","amount":900,"memo":"","date":"2027-02-07","allocations":[{"docId":"BL-2027-00001","amount":900}]}},
+{"t":"voucher","at":"2027-02-07T10:00","p":{"kind":"receipt","partyType":"customer","partyId":"C-0002","partyName":"عميل C-0002","method":"cash","cashAccount":"1101","amount":100,"memo":"","date":"2027-02-07"}},
+{"t":"cancelVoucher","at":"2027-02-07T10:00","p":{"id":"RV-2027-00004","reason":"سند مكرر"}},
+{"t":"optimiseRoute","at":"2027-02-07T10:00","p":{"repId":"R-01"}}
+],
+"figures": {
+ "accounts": {
+  "1101": [
+   6664,
+   150
+  ],
+  "1102": [
+   3105,
+   0
+  ],
+  "1112": [
+   20725,
+   15398.35
+  ],
+  "1115": [
+   900,
+   900
+  ],
+  "1150": [
+   3100,
+   3050
+  ],
+  "1180": [
+   60,
+   30
+  ],
+  "1210": [
+   4671.3,
+   1292.6
+  ],
+  "1301": [
+   15740,
+   3800
+  ],
+  "1310": [
+   17510,
+   17510
+  ],
+  "2105": [
+   300,
+   800
+  ],
+  "2110": [
+   12790,
+   20420
+  ],
+  "2120": [
+   18.6,
+   918.3
+  ],
+  "2130": [
+   12272.79,
+   12272.79
+  ],
+  "2140": [
+   0,
+   2652.82
+  ],
+  "2150": [
+   150.56,
+   150.56
+  ],
+  "3101": [
+   0,
+   31900
+  ],
+  "4101": [
+   0,
+   6122
+  ],
+  "4102": [
+   124,
+   0
+  ],
+  "5101": [
+   3370,
+   0
+  ],
+  "5102": [
+   590,
+   0
+  ],
+  "5201": [
+   13475.81,
+   0
+  ],
+  "5202": [
+   1449.8,
+   0
+  ],
+  "5260": [
+   150.56,
+   0
+  ],
+  "5270": [
+   25,
+   25
+  ],
+  "5290": [
+   400,
+   200
+  ]
+ },
+ "stock": [
+  "B-IN-0001 P-1 OP2701-001 25 50 2027-06-30 available",
+  "B-IN-0002 P-1 OP2701-002 19 50 2027-12-31 available",
+  "B-IN-0003 P-2 OP2701-003 0 30 2027-01-22 disposed",
+  "B-IN-0004 P-2 IN2701-004 30 30 2027-02-08 available",
+  "B-27001-01 P-1 L-1 170 52 2027-12-01 available held 6"
+ ],
+ "customers": {
+  "INV-2027-00001": 1035,
+  "INV-2027-00003": 1113.2,
+  "INV-2027-00004": 713,
+  "INV-2027-00005": 517.5
+ },
+ "suppliers": {
+  "BL-2027-00003": 6500,
+  "BL-2027-00004": 900,
+  "BL-2027-00008": 230
+ },
+ "shipments": [
+  "SH-2027-001 delivered 180 2027-01-28 2"
+ ],
+ "orders": [
+  "SO-2027-0004 C-0003 ready 2027-02-10 - P-1x6@90",
+  "SO-2027-0003 C-0003 cancelled 2027-02-03 - P-1x20@90",
+  "SO-2027-0002 C-0003 delivered 2027-01-27 INV-2027-00006 P-1x30@90",
+  "SO-2027-0001 C-0002 delivered 2027-01-27 INV-2027-00003 P-1x11@88"
+ ],
+ "quotes": [
+  "QT-2027-0003 C-0002 sent 2027-02-20 -",
+  "QT-2027-0002 C-0002 accepted 2027-01-25 SO-2027-0001",
+  "QT-2027-0001 LD-002 refused 2027-01-20 -"
+ ],
+ "records": {
+  "journal": 50,
+  "invoices": 7,
+  "vouchers": 8,
+  "audit": 114
+ }
+}}

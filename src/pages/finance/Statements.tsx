@@ -11,7 +11,7 @@ import { PrintButton } from '../../components/common';
 import { moneyAccounts } from '../../lib/accounts';
 import { accountMap, firstDay } from '../../lib/selectors';
 import { TODAY, addDays, diffDays, fmtDate, fmtMonth, monthKey } from '../../lib/dates';
-import { compact, money0, pct } from '../../lib/format';
+import { compact, money0, pct, signed } from '../../lib/format';
 import { r2, sumBy } from '../../lib/num';
 
 type T = Map<string, { debit: number; credit: number }>;
@@ -138,9 +138,8 @@ const Row = ({
           </span>
           <span className="text-left text-2xs">
             {ch !== null && Math.abs(ch) < 9.99 && Math.abs(ch) >= 0.005 && (
-              <span dir="ltr" className={big ? 'text-white/80' : (inv ? ch > 0 : ch < 0) ? 'text-bad' : 'text-ok'}>
-                {ch > 0 ? '+' : ''}
-                {pct(ch, 0)}
+              <span className={big ? 'text-white/80' : (inv ? ch > 0 : ch < 0) ? 'text-bad' : 'text-ok'}>
+                {signed(ch, x => pct(x, 0))}
               </span>
             )}
           </span>

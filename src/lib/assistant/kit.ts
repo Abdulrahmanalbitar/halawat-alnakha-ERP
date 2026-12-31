@@ -4,12 +4,21 @@ export interface Answer {
   text: string;
   kpis?: { l: string; v: string }[];
   table?: { head: string[]; rows: (string | number)[][] };
-  links?: { label: string; to: string; primary?: boolean }[];
+  /** `op` is what the button is for, where opening its page is not enough. */
+  links?: { label: string; to: string; primary?: boolean; op?: string }[];
   /** The rules found no matching question. */
   unknown?: boolean;
   /** Shows where to do a thing, so there is nothing for Claude to add. */
   guide?: boolean;
+  /** The question is about something outside this person's work. */
+  denied?: boolean;
 }
+/** Said instead of the answer, because «there is none» would be wrong. */
+export const NO: Answer = {
+  denied: true,
+  guide: true,
+  text: 'هذا خارج صلاحياتك في النظام. إذا كنت تحتاجه في عملك فاطلبه من مدير النظام.',
+};
 export interface Question {
   db: DB;
   /** The question with the spelling variants of Arabic made equal. */
@@ -25,6 +34,8 @@ export interface Question {
   has: (...parts: string[]) => boolean;
   /** Any of these is a word of its own, with or without «ال» and the like in front. */
   word: (...words: string[]) => boolean;
+  /** Whether the person who asks may do such a thing, or see such a figure. */
+  may: (op: string | string[]) => boolean;
 }
 /** Answers one kind of question, or nothing when the question is about something else. */
 export type Rule = (x: Question) => Answer | undefined;
