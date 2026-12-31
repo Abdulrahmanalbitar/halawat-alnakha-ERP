@@ -27,7 +27,7 @@ import { useArrive } from '../../components/my/useArrive';
 import { PartyFacts } from './Day';
 import { arMinutes } from '../../lib/ar';
 import { TODAY, dayName, diffDays, fmtDateShort, relDays, timeNow } from '../../lib/dates';
-import { doneAt, pointOf } from '../../lib/day';
+import { doneAt, offBy } from '../../lib/day';
 import { money, money0, num1 } from '../../lib/format';
 import { placeLeave, type Leave } from '../../lib/here';
 import { sumBy } from '../../lib/num';
@@ -44,21 +44,12 @@ import {
   partyOf,
   tookOrder,
 } from '../../lib/plan';
-import { km } from '../../lib/route';
 import { QUOTE_STATE, orderBrief, quoteState, totalsOf } from '../../lib/salesOrders';
 
 const isOpen = (v: V) => v.status === 'planned' || v.status === 'next';
 const onFoot = (v: V) => v.kind === 'visit' || v.kind === 'meeting';
 const mins = (a: string, b: string) =>
   (Number(b.slice(0, 2)) - Number(a.slice(0, 2))) * 60 + Number(b.slice(3, 5)) - Number(a.slice(3, 5));
-/** Kilometres between where he pressed "arrived" and the door that was saved, when that is more than the phone can be wrong. */
-export function offBy(db: Parameters<typeof pointOf>[0], v: V) {
-  const c = db.customers.find(x => x.id === v.customerId);
-  if (!v.spot || !c?.pinned || v.branchId) return;
-  const way = km(v.spot, c) / 1.32; // as the crow flies
-  return way > 0.3 + v.spot.m / 1000 ? way : undefined;
-}
-
 /** One visit, from the way there to what came out of it. */
 export default function Visit() {
   const db = useDB(),

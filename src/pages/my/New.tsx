@@ -8,7 +8,7 @@ import { NotThere, NumberInput, cn } from '../../components/ui';
 import { nextWorkday } from '../../components/visits';
 import { useBack, useRep } from '../../components/my/Frame';
 import { Area, Ask, Choose, PinHere, Text } from '../../components/my/form';
-import { Act, Block, Chip, ChipRow, ChipWrap, Page, plain } from '../../components/my/parts';
+import { Act, Block, Chip, ChipRow, ChipWrap, Page } from '../../components/my/parts';
 import { PickDay } from '../../components/my/pick';
 import { useKept } from '../../components/my/useKept';
 import {
@@ -23,6 +23,7 @@ import {
 import { TODAY, weekday } from '../../lib/dates';
 import { HEAT, isWorkday } from '../../lib/plan';
 import { buyers } from '../../lib/salesOrders';
+import { phoneKey, plain } from '../../lib/words';
 import { isValidVatNo } from '../../lib/zatca';
 
 /** What one learns at a shop, whether it buys today or later. */
@@ -66,8 +67,6 @@ function usualCity(db: DB) {
   for (const c of buyers(db)) n.set(c.city, (n.get(c.city) ?? 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'الرياض';
 }
-/** The last nine digits, however the number was written. */
-const tail = (phone: string) => phone.replace(/\D/g, '').slice(-9);
 
 /** Writes down a shop he has just met, opens an account for one that agreed, or puts right what is known about one. */
 export default function New() {
@@ -145,9 +144,9 @@ function Form({
   const set = (x: Partial<Fields>) => setF({ ...f, ...x }),
     account = f.kind === 'customer',
     others = buyers(db).filter(c => c.id !== customer?.id),
-    twin = f.name.trim() && others.find(c => plain(c.name.trim()) === plain(f.name.trim())),
-    number = tail(f.phone),
-    same = number.length === 9 && others.find(c => tail(c.phone) === number),
+    twin = f.name.trim() && others.find(c => plain(c.name) === plain(f.name)),
+    number = phoneKey(f.phone),
+    same = number && others.find(c => phoneKey(c.phone) === number),
     vatBad = account && !!f.vatNo && !isValidVatNo(f.vatNo),
     // The name of an account that the office has settled stands on its papers
     named = !customer || customer.status === 'new',

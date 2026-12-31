@@ -17,7 +17,7 @@ import {
   Store,
   Wallet,
 } from 'lucide-react';
-import type { Branch, CreditPaper } from '../../data/types';
+import type { Branch, CreditPaper, Customer } from '../../data/types';
 import { useAct, useDB, useMay } from '../../data/store';
 import { ACC, agingBuckets } from '../../data/engine';
 import {
@@ -35,6 +35,7 @@ import {
   Field,
   NumberInput,
   PageHeader,
+  PageLink,
   Progress,
   Stat,
   Tabs,
@@ -46,7 +47,7 @@ import { ContactModal, placeText, type ContactInput } from '../../components/vis
 import { ContactLog } from '../../components/visits/ContactLog';
 import { CustomerDeals } from '../../components/orders/History';
 import { OrderEditor } from '../../components/orders/OrderEditor';
-import { CUSTOMER_STATUS, PRICE_LIST, missingPapers, shelfRule } from '../../lib/customers';
+import { CUSTOMER_STATUS, PRICE_LIST, missingPapers, shelfRule, twinsOf } from '../../lib/customers';
 import { CREDIT_PAPERS, GRADE, SHELF, branchPlans, branchVisits } from '../../lib/plan';
 import { arInvoices } from '../../lib/ar';
 import {
@@ -61,7 +62,7 @@ import {
   repMap,
 } from '../../lib/selectors';
 import { partyOf } from '../../lib/salesOrders';
-import { TODAY, diffDays, fmtDate, fmtMonth, monthKey } from '../../lib/dates';
+import { TODAY, diffDays, fmtDate, fmtMonth, monthKey, relDays } from '../../lib/dates';
 import { money, money0, num, pct } from '../../lib/format';
 import { printPage } from '../../lib/export';
 import { CustomerForm } from './CustomerForm';
@@ -70,6 +71,55 @@ import { BranchForm, newBranch } from './BranchForm';
 const TABS = ['statement', 'invoices', 'orders', 'vouchers', 'visits', 'branches'] as const;
 type Tab = (typeof TABS)[number];
 
+/** An account that a rep opened. It buys in cash, and he may still change its name, until the office has looked at it. */
+function Opened({ c, onEdit }: { c: Customer; onEdit: () => void }) {
+  const db = useDB(),
+    act = useAct(),
+    may = useMay(),
+    rep = repMap(db).get(c.repId),
+    twins = twinsOf(db.customers, c);
+  return (
+    <Card className="no-print mb-4 flex flex-wrap items-center gap-x-4 gap-y-3 !border-info/25 !bg-info-bg">
+      <Store className="h-5 w-5 shrink-0 text-info" />
+      <div className="min-w-0 flex-1 basis-72 text-sm">
+        <div className="font-semibold">
+          حساب جديد{rep && ` فتحه ${rep.name}`} {relDays(diffDays(c.since, TODAY))}
+        </div>
+        <div className="mt-0.5 text-xs leading-5 text-ink-2">
+          {twins.length ? (
+            <>
+              قد يكون مسجلاً من قبل:{' '}
+              {twins.slice(0, 3).map((x, n) => (
+                <span key={x.id}>
+                  {n > 0 && '، '}
+                  <PageLink to={`/customers/${x.id}`} className="font-medium text-info">
+                    {x.name} ({x.id})
+                  </PageLink>
+                </span>
+              ))}
+            </>
+          ) : may('customerStatus') ? (
+            'راجع بياناته ثم اعتمده. يشتري نقداً حتى تفتح له حداً آجلاً.'
+          ) : (
+            'بانتظار اعتماد الإدارة. يشتري نقداً حتى ذلك الوقت.'
+          )}
+        </div>
+      </div>
+      <Button op="customerSave" size="sm" onClick={onEdit}>
+        مراجعة البيانات
+      </Button>
+      <Button
+        op="customerStatus"
+        size="sm"
+        variant="primary"
+        icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+        onClick={() => act('customerStatus', { id: c.id, status: 'active' })}
+      >
+        اعتماد الحساب
+      </Button>
+    </Card>
+  );
+}
 export default function CustomerProfile() {
   const { id } = useParams(),
     [params] = useSearchParams(),
@@ -193,6 +243,7 @@ export default function CustomerProfile() {
           </>
         }
       />
+      {c.status === 'new' && <Opened c={c} onEdit={() => setEdit(true)} />}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[310px_minmax(0,1fr)]">
         <div className="no-print space-y-4">
           <Card>

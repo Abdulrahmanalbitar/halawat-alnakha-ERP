@@ -3,6 +3,7 @@ import { CITIES } from '../data/geo/cities';
 import { CREDIT_PAPERS } from './plan';
 import { TODAY } from './dates';
 import { pad } from './num';
+import { phoneKey, plain } from './words';
 
 export const CUSTOMER_TYPES: CustomerType[] = [
   'بقالة',
@@ -87,4 +88,20 @@ export function whatsapp(phone: string, text: string) {
   const d = phone.replace(/\D/g, ''),
     n = d.startsWith('966') ? d : d.startsWith('0') ? `966${d.slice(1)}` : `966${d}`;
   return /^9665\d{8}$/.test(n) ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : undefined;
+}
+/** Accounts that may be the same shop entered twice: the same name, phone, tax number or registration. */
+export function twinsOf(
+  list: Customer[],
+  c: Pick<Customer, 'name'> & Partial<Pick<Customer, 'id' | 'phone' | 'vatNo' | 'crNo'>>,
+) {
+  const name = plain(c.name),
+    phone = phoneKey(c.phone);
+  return list.filter(
+    x =>
+      x.id !== c.id &&
+      ((name && plain(x.name) === name) ||
+        (phone && phoneKey(x.phone) === phone) ||
+        (c.vatNo && x.vatNo === c.vatNo) ||
+        (c.crNo && x.crNo === c.crNo)),
+  );
 }

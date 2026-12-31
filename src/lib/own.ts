@@ -1,8 +1,9 @@
 import type { Customer, DB, JLine, Lead, Voucher } from '../data/types';
 import { ACC } from '../data/engine';
 import { defaultPriceList } from './customers';
-import { normalizeDigits, sumBy } from './num';
+import { sumBy } from './num';
 import { lotsOf } from './shipments';
+import { phoneKey } from './words';
 
 /**
  * A rep works on his own customers. What belongs to the others is not on his screen, and on the company's server it does not even
@@ -178,17 +179,12 @@ const SEEN: (keyof Customer)[] = [
 ];
 export const STRANGER = 'هذا العميل ليس من عملائك';
 
-/** The last nine digits of a phone are the same however it was written: with a zero in front, with 966, or with neither. */
-const digits = (phone?: string) => {
-  const d = normalizeDigits(phone ?? '').replace(/\D/g, '');
-  return d.length < 9 ? '' : d.slice(-9);
-};
 type Known = Partial<Pick<Customer, 'phone' | 'vatNo' | 'crNo'>>;
 /** Two reps with one customer is what a company argues about, so his number tells it, but not whose customer he is. */
 function taken(s: Scope, db: DB, x: Known) {
-  const phone = digits(x.phone),
+  const phone = phoneKey(x.phone),
     same = (y: Known) =>
-      (phone && digits(y.phone) === phone) || (x.vatNo && y.vatNo === x.vatNo) || (x.crNo && y.crNo === x.crNo);
+      (phone && phoneKey(y.phone) === phone) || (x.vatNo && y.vatNo === x.vatNo) || (x.crNo && y.crNo === x.crNo);
   return (
     (db.customers.some(c => !s.customers.has(c.id) && same(c)) ||
       db.leads.some(l => l.stage !== 'lost' && !s.leads.has(l.id) && same(l))) &&

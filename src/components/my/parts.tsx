@@ -274,21 +274,6 @@ export function Find({
     </div>
   );
 }
-/** The letters that people write in more than one way are the same to a search. */
-export const plain = (s: string) =>
-  normalizeDigits(s)
-    .toLowerCase()
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي')
-    .replace(/[\u064b-\u0652]/g, '');
-export const finds = (q: string) => {
-  const words = plain(q).split(/\s+/).filter(Boolean);
-  return (text: string) => {
-    const t = plain(text);
-    return words.every(w => t.includes(w));
-  };
-};
 /** One more, one less, or a number that is typed. */
 export function Stepper({
   value,

@@ -7,7 +7,7 @@ import { ProductIcon } from '../../components/brand';
 import { CoverHint } from '../../components/orders/parts';
 import { Badge, Empty, NotThere, NumberInput, cn } from '../../components/ui';
 import { Sheet, sheetGone, useRep } from '../../components/my/Frame';
-import { Act, Block, Chip, ChipRow, Find, Group, Page, Stepper, finds } from '../../components/my/parts';
+import { Act, Block, Chip, ChipRow, Find, Group, Page, Stepper } from '../../components/my/parts';
 import { PickDay, PickParty } from '../../components/my/pick';
 import { special, offered } from '../../lib/access';
 import { arCartons, arItems } from '../../lib/ar';
@@ -33,6 +33,7 @@ import {
   type Party,
 } from '../../lib/salesOrders';
 import { custBalances, productMap } from '../../lib/selectors';
+import { finds } from '../../lib/words';
 
 /**
  * An order at the customer's counter, or a quote: what he usually takes stands in front, one press adds a carton, and the total is

@@ -1,8 +1,8 @@
-import type { DB, PayMethod, Voucher } from '../data/types';
-import { dayName, fmtDate } from './dates';
+import type { Customer, DB, PayMethod, Voucher } from '../data/types';
+import { TODAY, dayName, fmtDate } from './dates';
 import { money } from './format';
 import type { DueRow } from './plan';
-import { custBalances, customerMap } from './selectors';
+import { custAdvances, custBalances, customerMap, outstanding } from './selectors';
 
 /** What the company writes to a customer about his money. Messages about quotes and orders stand with those. */
 
@@ -36,6 +36,26 @@ export function receiptMessage(db: DB, v: Voucher) {
     ...(v.allocations.length ? ['', 'سددت:', ...v.allocations.map(a => `• ${a.docId}: ${money(a.amount)} ر.س`)] : []),
     '',
     left > 0.5 ? `المتبقي عليكم ${money(left)} ر.س.` : 'لا يوجد عليكم أي مبلغ.',
+    `شكراً لكم، ${db.company.name}`,
+  ].join('\n');
+}
+/** His account in a few lines: the invoices that are open, with what is left of each. */
+export function statementMessage(db: DB, c: Customer) {
+  const left = outstanding(db),
+    owed = custBalances(db).get(c.id) ?? 0,
+    ahead = -(custAdvances(db).get(c.id) ?? 0),
+    open = db.invoices
+      .filter(i => i.customerId === c.id && (left.get(i.id) ?? 0) > 0.01)
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  return [
+    hello(c.accountant || c.contact),
+    `كشف حسابكم حتى ${fmtDate(TODAY)}:`,
+    ...open.map(
+      i =>
+        `- ${i.id} بتاريخ ${fmtDate(i.date)}، بقي منها ${money(left.get(i.id)!)} ر.س، ${i.dueDate < TODAY ? 'استحقت' : 'تستحق'} ${fmtDate(i.dueDate)}`,
+    ),
+    ...(ahead > 0.5 ? [`لكم عندنا دفعة مقدمة ${money(ahead)} ر.س.`] : []),
+    owed - ahead > 0.5 ? `المطلوب: ${money(owed - ahead)} ر.س.` : 'لا يوجد عليكم أي مبلغ.',
     `شكراً لكم، ${db.company.name}`,
   ].join('\n');
 }

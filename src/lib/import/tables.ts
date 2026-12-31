@@ -1,4 +1,5 @@
 import { normalizeDigits } from '../num';
+import { plain } from '../words';
 import { cellRef, type XBook, type XCell } from '../xlsx';
 
 /**
@@ -239,17 +240,6 @@ export const LISTS: Record<Kind, Spec> = {
   },
 };
 
-/** One spelling for all the ways a word is written: hamza, taa marbuta, marks, Arabic digits, spaces and punctuation. */
-export const plain = (s: string) =>
-  normalizeDigits(s)
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/[ىئ]/g, 'ي')
-    .replace(/ؤ/g, 'و')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
 /** A column title without its unit: "تكلفة الكرتون (ريال)" is the same column as "تكلفة الكرتون". */
 const title = (s: string) => plain(s.replace(/\([^)]*\)/g, ' '));
 const KINDS = Object.keys(LISTS) as Kind[];

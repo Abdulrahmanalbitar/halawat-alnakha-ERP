@@ -29,6 +29,7 @@ import { ErrorBoundary } from '../layout/ErrorBoundary';
 import { inApp } from '../layout/nav';
 import { Cut, Guard, NewDay, Seat, Toasts, leave } from '../layout/notices';
 import { Avatar, cn } from '../ui';
+import type { Rep } from '../../data/types';
 import { SERVER } from '../../data/remote';
 import { useDB, useMay, useOpens } from '../../data/store';
 import { appLink } from '../../lib/platform';
@@ -41,10 +42,13 @@ interface Around {
 }
 const Frame = createContext<Around>({ host: null, more: () => {} });
 export const useFrame = () => useContext(Frame);
+/** Whose phone is shown, when somebody else looks at it. */
+export const Whose = createContext<Rep | undefined>(undefined);
 /** The card of the rep at this screen. The frame opens the pages of the app only for an account that has one. */
 export const useRep = () => {
-  const db = useDB();
-  return db.reps.find(r => r.id === db.me.rep)!;
+  const db = useDB(),
+    whose = useContext(Whose);
+  return whose ?? db.reps.find(r => r.id === db.me.rep)!;
 };
 
 // ---------- moving about ----------
@@ -167,7 +171,7 @@ const TABS: { to: string; label: string; icon: LucideIcon }[] = [
 ];
 const isApp = (path: string) => /^\/my(\/|$)/.test(path);
 
-function TabBar({ path, onAdd }: { path: string; onAdd?: () => void }) {
+export function TabBar({ path, onAdd }: { path: string; onAdd?: () => void }) {
   const nav = useNavigate();
   const tab = ({ to, label, icon: Icon }: (typeof TABS)[number]) => {
     const on = path === to;

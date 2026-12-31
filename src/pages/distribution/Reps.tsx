@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Banknote, Check, ChevronLeft, Clock3, MapPin, Phone, Route, Wallet, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Banknote, Check, ChevronLeft, Clock3, MapPin, Phone, Route, Smartphone, Wallet, X } from 'lucide-react';
 import { useAct, useDB, useMay } from '../../data/store';
 import { ACC } from '../../data/engine';
 import type { Rep, Visit } from '../../data/types';
@@ -28,7 +28,7 @@ import { TODAY, daysFromToday, fmtDateShort } from '../../lib/dates';
 import { compact, money, money0, num, pct } from '../../lib/format';
 import { arDays, arInvoices, arVisits } from '../../lib/ar';
 import { VISIT_GOAL } from '../../lib/plan';
-import { VisitBadge, partyInfo } from '../../components/visits';
+import { Arrived, VisitBadge, partyInfo } from '../../components/visits';
 import { SOURCE } from '../finance/shared';
 
 export default function Reps() {
@@ -40,8 +40,9 @@ export default function Reps() {
     pm = productMap(db),
     bm = batchMap(db),
     cash = repCash(db);
-  const [sel, setSel] = useState<string>(''),
-    [tab, setTab] = useState<'route' | 'stock' | 'cash'>('route');
+  const [params] = useSearchParams(),
+    [sel, setSel] = useState<string>(params.get('rep') ?? ''),
+    [tab, setTab] = useState<'route' | 'stock' | 'cash'>(params.get('tab') === 'cash' ? 'cash' : 'route');
   // Live positions come from the reps' app. Before it is connected the page shows the day's visits instead of a map
   const live = db.mode === 'demo';
   const m0 = `${TODAY.slice(0, 7)}-01`;
@@ -110,6 +111,9 @@ export default function Reps() {
           <>
             {!live && <Button onClick={() => nav('/distribution/plan?tab=targets')}>الأهداف والبيانات</Button>}
             <Button onClick={() => nav('/distribution/fleet')}>الأسطول</Button>
+            <Button op="distribution.create" icon={<Smartphone className="h-4 w-4" />} onClick={() => nav('/distribution/app')}>
+              تطبيق المندوب
+            </Button>
           </>
         }
       />
@@ -416,7 +420,7 @@ function Today({ reps }: { reps: Rep[] }) {
     <Card>
       <CardHeader
         title="زيارات اليوم"
-        sub="موقع المندوب المباشر يظهر هنا بعد ربط تطبيق المناديب"
+        sub="تظهر هنا لحظة تسجيلها من تطبيق المندوب"
         actions={
           <>
             <Button size="sm" onClick={() => nav('/distribution/visits')}>
@@ -447,7 +451,10 @@ function Today({ reps }: { reps: Rep[] }) {
                   {[r.name, VISIT_GOAL[v.goal], v.result ?? v.note].filter(Boolean).join(' · ')}
                 </span>
               </span>
-              <VisitBadge v={v} />
+              <span className="flex shrink-0 flex-col items-end gap-1">
+                <VisitBadge v={v} />
+                <Arrived v={v} />
+              </span>
             </PageLink>
           );
         })}

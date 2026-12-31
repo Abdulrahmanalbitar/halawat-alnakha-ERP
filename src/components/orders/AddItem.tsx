@@ -7,18 +7,10 @@ import { Badge, Input, cn } from '../ui';
 import { arCartons } from '../../lib/ar';
 import { priceFor } from '../../lib/customers';
 import { money } from '../../lib/format';
-import { normalizeDigits } from '../../lib/num';
 import { offerLabel, runningOffer } from '../../lib/offers';
 import { canPromise } from '../../lib/salesOrders';
+import { finds, plain } from '../../lib/words';
 
-/** The letters that people write in more than one way are the same to a search. */
-const plain = (s: string) =>
-  normalizeDigits(s)
-    .toLowerCase()
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي')
-    .replace(/[\u064b-\u0652]/g, '');
 const MOST = 30;
 
 /**
@@ -50,14 +42,11 @@ export function AddItem({
     [open, setOpen] = useState(false),
     [at, setAt] = useState(0);
   const found = useMemo(() => {
-    const words = plain(q).split(/\s+/).filter(Boolean),
+    const has = finds(q),
       free = db.products.filter(p => p.active && !taken.includes(p.id)),
       rank = new Map(first.map((id, i) => [id, i]));
     return free
-      .filter(p => {
-        const text = plain(`${p.name} ${p.nameEn} ${p.id} ${p.barcode} ${p.category}`);
-        return words.every(w => text.includes(w));
-      })
+      .filter(p => has(`${p.name} ${p.nameEn} ${p.id} ${p.barcode} ${p.category}`))
       .sort((a, b) => (rank.get(a.id) ?? 1e6) - (rank.get(b.id) ?? 1e6))
       .slice(0, MOST);
   }, [q, db, first, taken]);
@@ -69,8 +58,8 @@ export function AddItem({
     onPick(p);
   };
   const exact = () => {
-    const c = plain(q).trim();
-    return c ? found.find(p => p.barcode === c || p.id.toLowerCase() === c) : undefined;
+    const c = plain(q);
+    return c ? found.find(p => p.barcode === c || plain(p.id) === c) : undefined;
   };
   return (
     <div className="rounded-xl border border-dashed border-line-2 bg-canvas/50 p-2">

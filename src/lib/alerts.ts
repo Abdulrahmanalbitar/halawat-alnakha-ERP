@@ -1,7 +1,8 @@
 import type { DB, SalesOrder } from '../data/types';
-import { can, mayOpen, roleOf } from './access';
-import { arCartons, arCount, arDays, arItems, arOwing } from './ar';
-import { TODAY, addDays, dayName, fmtDateShort, weekday } from './dates';
+import { can, mayOpen, mayTry, roleOf } from './access';
+import { arCartons, arCount, arDays, arItems, arOwing, arReps } from './ar';
+import { TODAY, addDays, dayName, diffDays, fmtDateShort, weekday } from './dates';
+import { custody } from './day';
 import { money0, num } from './format';
 import { sumBy } from './num';
 import { dueRows, followUps, taskState } from './plan';
@@ -34,6 +35,8 @@ const returnedCheques = (db: DB) =>
       )
     );
   });
+/** Days that cash may stay with a rep before somebody is told. */
+const HELD_DAYS = 3;
 const ORDER: Alert['tone'][] = ['bad', 'warn', 'ai', 'info'];
 
 /** What needs someone's attention today, worked out from the data; the most urgent comes first. */
@@ -252,6 +255,29 @@ export const alerts = (db: DB): Alert[] =>
         (lateBills.length && lateBills.length < bills.length ? `، منها ${owed(lateBills)} متأخرة` : ''),
       to: '/finance/payables',
       cta: 'ذمم الموردين',
+    }));
+
+    // ---------- what the reps brought ----------
+    const held = db.reps
+      .map(rep => ({ rep, ...custody(db, rep.id) }))
+      .filter(x => x.since && diffDays(TODAY, x.since) >= HELD_DAYS)
+      .sort((a, b) => a.since!.localeCompare(b.since!));
+    add(mayTry(role, 'repSettle') ? held.length : 0, () => ({
+      key: 'custody',
+      tone: 'warn',
+      text: `${money0(sumBy(held, x => x.sum))} ر.س نقداً مع ${held.length > 1 ? arReps(held.length, 'of') : held[0].rep.name} لم تُسلّم للصندوق`,
+      sub: `أقدمها منذ ${arDays(diffDays(TODAY, held[0].since!))}${held.length > 1 ? `: ${names(held.map(x => x.rep.name))}` : ''}`,
+      to: `/distribution?rep=${held[0].rep.id}&tab=cash`,
+      cta: 'استلام العهدة',
+    }));
+    const opened = db.customers.filter(c => c.status === 'new');
+    add(mayTry(role, 'customerStatus') ? opened.length : 0, () => ({
+      key: 'opened',
+      tone: 'info',
+      text: `${arCount(opened.length, ['حساب جديد فتحه مندوب', 'حسابان جديدان فتحهما المناديب', 'حسابات جديدة فتحها المناديب', 'حساباً جديداً فتحها المناديب'])} بانتظار اعتمادك`,
+      sub: names(opened.map(c => c.name)),
+      to: opened.length > 1 ? '/customers?show=new' : `/customers/${opened[0].id}`,
+      cta: 'المراجعة',
     }));
 
     // ---------- the sales plan ----------

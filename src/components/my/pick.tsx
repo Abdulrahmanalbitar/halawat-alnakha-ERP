@@ -10,7 +10,8 @@ import { HEAT, dueRows, isOpenLead, isWorkday, partyOf } from '../../lib/plan';
 import { buyers } from '../../lib/salesOrders';
 import { custBalances } from '../../lib/selectors';
 import { useRep } from './Frame';
-import { Block, Chip, ChipRow, Find, Group, Row, finds } from './parts';
+import { Block, Chip, ChipRow, Find, Group, Row } from './parts';
+import { finds } from '../../lib/words';
 
 export interface Chosen {
   customerId: string;

@@ -327,11 +327,12 @@ export const lastContacts = (db: DB) =>
     }
     return m;
   });
-export type VisitState = 'done' | 'follow' | 'followLate' | 'planned' | 'late' | 'off';
+export type VisitState = 'done' | 'follow' | 'followLate' | 'here' | 'planned' | 'late' | 'off';
 export const VISIT_STATE: Record<VisitState, { label: string; tone: Tone }> = {
   done: { label: 'مكتملة', tone: 'ok' },
   follow: { label: 'قيد المتابعة', tone: 'info' },
   followLate: { label: 'متابعة متأخرة', tone: 'bad' },
+  here: { label: 'عند العميل الآن', tone: 'info' },
   planned: { label: 'مجدولة', tone: 'neutral' },
   late: { label: 'متأخرة', tone: 'bad' },
   off: { label: 'لم تتم', tone: 'neutral' },
@@ -339,7 +340,7 @@ export const VISIT_STATE: Record<VisitState, { label: string; tone: Tone }> = {
 /** A follow-up stays open until the same customer or lead is contacted again. */
 export function visitState(db: DB, v: Visit): VisitState {
   if (v.status === 'skipped') return 'off';
-  if (v.status !== 'done') return v.date < TODAY ? 'late' : 'planned';
+  if (v.status !== 'done') return v.date < TODAY ? 'late' : v.arrived ? 'here' : 'planned';
   if (!v.nextDate || lastContacts(db).get(partyOf(v)) !== v) return 'done';
   return v.nextDate < TODAY ? 'followLate' : 'follow';
 }

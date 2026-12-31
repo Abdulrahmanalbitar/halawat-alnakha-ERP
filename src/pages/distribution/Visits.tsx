@@ -34,7 +34,7 @@ import {
 } from '../../components/ui';
 import { CsvButton, PrintButton } from '../../components/common';
 import { PrintSheet } from '../../components/print/PrintSheet';
-import { ContactModal, KIND_ICON, VisitBadge, VisitDeal, partyInfo, type ContactInput } from '../../components/visits';
+import { Arrived, ContactModal, KIND_ICON, VisitBadge, VisitDeal, partyInfo, type ContactInput } from '../../components/visits';
 import { InvoiceEditor } from '../sales/InvoiceEditor';
 import {
   PARTY_CLASS,
@@ -281,6 +281,11 @@ function Day({
                             {p.place}
                           </span>
                         </div>
+                        {v.arrived && (
+                          <div className="mt-1">
+                            <Arrived v={v} />
+                          </div>
+                        )}
                         {(v.result || v.note) && <div className="mt-1 text-xs leading-5 text-ink-2">{v.result ?? v.note}</div>}
                         {v.action && v.nextDate && (
                           <div className="mt-0.5 text-2xs text-ink-3">

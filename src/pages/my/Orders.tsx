@@ -5,7 +5,7 @@ import type { Quote, SalesOrder } from '../../data/types';
 import { useDB } from '../../data/store';
 import { Badge, Empty } from '../../components/ui';
 import { useRep } from '../../components/my/Frame';
-import { Block, Chip, ChipRow, Find, Group, RootPage, Row, RowIcon, finds } from '../../components/my/parts';
+import { Block, Chip, ChipRow, Find, Group, RootPage, Row, RowIcon } from '../../components/my/parts';
 import { arCartons } from '../../lib/ar';
 import { draftsOf } from '../../lib/basket';
 import { TODAY, addDays, diffDays, fmtDateShort, relDays } from '../../lib/dates';
@@ -23,6 +23,7 @@ import {
   totalsOf,
 } from '../../lib/salesOrders';
 import { customerMap } from '../../lib/selectors';
+import { finds } from '../../lib/words';
 
 const TABS = { open: 'مفتوحة', quotes: 'عروض الأسعار', done: 'انتهت' };
 type Tab = keyof typeof TABS;

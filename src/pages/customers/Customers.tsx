@@ -34,7 +34,7 @@ export default function Customers() {
     may = useMay(),
     rm = repMap(db);
   const [sp, setSp] = useSearchParams();
-  const [f, setF] = useState<'all' | 'overdue' | 'hold' | 'credit' | 'review'>('all');
+  const [f, setF] = useState<'all' | 'overdue' | 'hold' | 'credit' | 'review' | 'new'>(sp.get('show') === 'new' ? 'new' : 'all');
   const bal = custBalances(db),
     out = outstanding(db),
     ag = agingBuckets(db);
@@ -243,6 +243,7 @@ export default function Customers() {
               { value: 'all', label: 'الكل' },
               { value: 'credit', label: 'آجل' },
               { value: 'overdue', label: 'متأخرون' },
+              ...(f === 'new' || list.some(c => c.status === 'new') ? [{ value: 'new' as const, label: 'جدد' }] : []),
               { value: 'review', label: 'قيد المراجعة' },
               { value: 'hold', label: 'موقوفون' },
             ]}

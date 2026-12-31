@@ -6,7 +6,7 @@ import { TODAY, addDays, diffDays, fmtDateShort, relDays, timeNow, weekday } fro
 import { money0 } from './format';
 import { pad, sumBy } from './num';
 import { dueRows, followUps, isOpenLead, lastContacts, partyOf, perf, type DueRow } from './plan';
-import { bestOrder, km, type GeoPt } from './route';
+import { ROAD, bestOrder, km, type GeoPt } from './route';
 import { fillOf, isOpen as orderOpen, quoteState, totalsOf } from './salesOrders';
 import { customerMap, memo, partyLedger, repCash } from './selectors';
 
@@ -29,6 +29,13 @@ export function pointOf(db: DB, v: With): Point | undefined {
   if (other && (other.city !== c?.city || other.district !== c.district))
     return { ...placeOf(db, other.city, other.district), exact: false };
   return c && { lat: c.lat, lon: c.lon, exact: !!c.pinned || db.mode === 'demo' };
+}
+/** Kilometres between the place where he pressed "arrived" and the door that was saved, when the phone cannot be that wrong. */
+export function offBy(db: DB, v: Visit) {
+  const c = customerMap(db).get(v.customerId);
+  if (!v.spot || !c?.pinned || v.branchId || v.leadId) return;
+  const way = km(v.spot, c) / ROAD;
+  return way > 0.3 + v.spot.m / 1000 ? way : undefined;
 }
 const open = (v: Visit) => v.status === 'planned' || v.status === 'next';
 const at = (v: Visit) => v.arrived ?? v.checkIn ?? v.plannedTime;
@@ -125,14 +132,16 @@ export function doneAt(db: DB, v: Visit) {
       : [],
   };
 }
-/** The cash a rep holds, and the day on which he took the first of it. */
+/** The cash a rep holds, and the day of its oldest part. What he handed over is taken from what he had received first. */
 export const custody = (db: DB, repId: string) =>
-  memo(db, `custody-${repId}`, () => {
+  memo(db, `custody-${repId}`, (): { sum: number; since?: string } => {
     const sum = repCash(db).get(repId) ?? 0;
     if (sum < 0.01) return { sum: 0 };
-    const rows = partyLedger(db, repId, [ACC.repCash]),
-      empty = rows.findLastIndex(r => r.balance < 0.01);
-    return { sum, since: rows[empty + 1]?.date };
+    const taken = partyLedger(db, repId, [ACC.repCash]).filter(r => r.debit);
+    let left = sum,
+      i = taken.length;
+    while (i > 0 && left > 0.01) left -= taken[--i].debit;
+    return { sum, since: taken[i]?.date };
   });
 
 // ---------- whom to see ----------

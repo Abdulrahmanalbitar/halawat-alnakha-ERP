@@ -6,13 +6,14 @@ import { useDB, useMay } from '../../data/store';
 import { Badge, Empty } from '../../components/ui';
 import { placeText } from '../../components/visits';
 import { useRep } from '../../components/my/Frame';
-import { Act, Block, Chip, ChipRow, Find, RootPage, Row, finds } from '../../components/my/parts';
+import { Act, Block, Chip, ChipRow, Find, RootPage, Row } from '../../components/my/parts';
 import { arDays } from '../../lib/ar';
 import { TODAY, diffDays, fmtDateShort } from '../../lib/dates';
 import { money0 } from '../../lib/format';
 import { HEAT, STAGE, dueRows, isOpenLead, lastContacts, lastPurchase } from '../../lib/plan';
 import { buyers } from '../../lib/salesOrders';
 import { custBalances } from '../../lib/selectors';
+import { finds } from '../../lib/words';
 
 const TABS = { all: 'الكل', late: 'متأخرون', quiet: 'لم أزرهم', leads: 'محتملون' };
 type Tab = keyof typeof TABS;

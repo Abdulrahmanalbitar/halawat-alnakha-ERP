@@ -363,16 +363,14 @@ function File({ c }: { c: C }) {
           onPin={s => act('customerSave', { id: c.id, patch: { lat: s.lat, lon: s.lon, pinned: true } })}
         />
       )}
-      {opens(`/customers/${c.id}`) && (
-        <Act
-          look="plain"
-          className="mt-4 w-full"
-          icon={<ReceiptText className="h-5 w-5 text-plum-700" />}
-          onClick={() => nav(`/customers/${c.id}?tab=statement`)}
-        >
-          كشف الحساب وكل الفواتير
-        </Act>
-      )}
+      <Act
+        look="plain"
+        className="mt-4 w-full"
+        icon={<ReceiptText className="h-5 w-5 text-plum-700" />}
+        onClick={() => nav(`/my/customers/${c.id}/statement`)}
+      >
+        كشف الحساب
+      </Act>
       {sheet === 'plan' && <PlanVisit who={{ customerId: c.id }} onClose={() => setSheet(undefined)} />}
       {branch && <Shelf b={branch} onClose={() => setBranch(undefined)} />}
     </Page>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MessageCircle, Phone, Store, UsersRound, type LucideIcon } from 'lucide-react';
+import { MapPin, MapPinOff, MessageCircle, Phone, Store, UsersRound, type LucideIcon } from 'lucide-react';
 import type { DB, Lead, LeadHeat, LeadStage, ShelfState, Visit, VisitGoal, VisitKind } from '../../data/types';
 import { useAct, useDB } from '../../data/store';
 import { Badge, Button, Field, Input, Modal, PageLink, Segmented, Select, Textarea, cn } from '../ui';
@@ -18,7 +18,8 @@ import {
 } from '../../lib/plan';
 import { TODAY, addDays, dayName, fmtDateShort } from '../../lib/dates';
 import { customerLabel, realCustomers } from '../../lib/customers';
-import { money0 } from '../../lib/format';
+import { offBy } from '../../lib/day';
+import { money0, num1 } from '../../lib/format';
 import { dealOf } from '../../lib/salesOrders';
 
 export const KIND_ICON: Record<VisitKind, LucideIcon> = {
@@ -31,6 +32,20 @@ export const VisitBadge = ({ v }: { v: Visit }) => {
   const s = VISIT_STATE[visitState(useDB(), v)];
   return <Badge tone={s.tone}>{s.label}</Badge>;
 };
+/** When the rep pressed "arrived" on his phone, and whether that was at the shop. */
+export function Arrived({ v }: { v: Visit }) {
+  const away = offBy(useDB(), v);
+  if (!v.arrived) return null;
+  return (
+    <Badge tone={away ? 'warn' : v.spot ? 'ok' : 'neutral'}>
+      {away ? <MapPinOff className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}
+      <span>
+        وصل <span className="num">{v.arrived}</span>
+        {away ? `، على بعد ${num1(away)} كم من المحل` : !v.spot && '، بلا موقع'}
+      </span>
+    </Badge>
+  );
+}
 /** What a visit brought: the invoice it closed with, or the order that waits for its delivery. */
 export function VisitDeal({ v }: { v: Visit }) {
   const db = useDB(),

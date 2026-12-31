@@ -18,6 +18,7 @@ import {
 import { CREDIT_PAPERS } from '../../lib/plan';
 import { isValidVatNo } from '../../lib/zatca';
 import { normalizeDigits } from '../../lib/num';
+import { phoneKey, plain } from '../../lib/words';
 
 const DAYS = ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'];
 /** Saturday first; the data counts from Sunday = 0. */
@@ -67,7 +68,8 @@ export function CustomerForm({
     });
   const districts = [...new Set(db.customers.filter(c => c.city === f.city).map(c => c.district))].filter(Boolean),
     vatBad = !!f.vatNo && !isValidVatNo(f.vatNo),
-    twin = db.customers.find(c => c.id !== customer?.id && c.name.trim() === f.name.trim()),
+    twin = db.customers.find(c => c.id !== customer?.id && plain(c.name) === plain(f.name)),
+    sameNo = phoneKey(f.phone) && db.customers.find(c => c.id !== customer?.id && phoneKey(c.phone) === phoneKey(f.phone)),
     missing = missingPapers(f),
     limitMissing = credit && !f.creditLimit,
     hadCredit = !!customer?.creditLimit && customer.status === 'active';
@@ -165,7 +167,7 @@ export function CustomerForm({
         <Field label="المسؤول عن الطلب" className="sm:col-span-2">
           <Input {...text('contact')} />
         </Field>
-        <Field label="جواله" className="sm:col-span-2">
+        <Field label="جواله" className="sm:col-span-2" hint={sameNo ? `الرقم نفسه عند ${sameNo.name}` : undefined}>
           <Input dir="ltr" className="text-right" placeholder="05X XXX XXXX" {...text('phone')} />
         </Field>
         <Field label="المالك أو المدير العام" className="col-span-2">
