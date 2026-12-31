@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { KV, cn } from '../ui';
 import { money } from '../../lib/format';
+import type { SalesPaper } from '../../lib/salesPaper';
 import { tafqit } from '../../lib/tafqit';
 
 /** Who the paper is for. */
@@ -57,9 +58,9 @@ export const PaperFacts = ({ rows }: { rows: [name: string, value: ReactNode][] 
 );
 
 /** The amount in words and in figures, at the foot of a paper. */
-export const PaperTotals = ({ t }: { t: { subtotal: number; discount: number; net: number; vat: number; total: number } }) => (
+export const PaperTotals = ({ t, words = tafqit(t.total) }: { t: SalesPaper['totals']; words?: string }) => (
   <div className="mt-4 flex items-start justify-between gap-x-6 gap-y-3 max-sm:flex-col">
-    <div className="max-w-xs text-xs leading-6 text-ink-3">{tafqit(t.total)}</div>
+    <div className="max-w-xs text-xs leading-6 text-ink-3">{words}</div>
     <div className="w-full text-sm sm:w-72">
       <KV k="المجموع قبل الخصم" v={money(t.subtotal)} />
       {t.discount > 0 && <KV k="الخصم" v={`(${money(t.discount)})`} />}

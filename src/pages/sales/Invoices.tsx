@@ -12,7 +12,8 @@ import { TODAY, addDays, fmtDateShort } from '../../lib/dates';
 import { isNote, issuesTax, sendsPapers, unanswered, waitingDocs, type TaxDoc } from '../../lib/einvoice/paper';
 import { compact, money, num, pct } from '../../lib/format';
 import { sumBy } from '../../lib/num';
-import { CHANNEL, PAYMENT, zatcaOf } from './shared';
+import { PAYMENT } from '../../lib/salesPaper';
+import { CHANNEL, zatcaOf } from './shared';
 import { InvoiceEditor } from './InvoiceEditor';
 
 export default function Invoices() {

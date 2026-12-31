@@ -6,7 +6,7 @@ import { sees } from '../../lib/access';
 import { accountMap, outstanding } from '../../lib/selectors';
 import { fmtDate } from '../../lib/dates';
 import { money } from '../../lib/format';
-import { PAYMENT } from './shared';
+import { PAYMENT } from '../../lib/salesPaper';
 
 /** Receipts and credit notes that reduced the balance of an invoice. */
 export function CollectionCard({ i }: { i: Invoice }) {

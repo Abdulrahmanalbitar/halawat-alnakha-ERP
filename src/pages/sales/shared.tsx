@@ -24,20 +24,4 @@ export const zatcaOf = ({ zatca, opening, invoiceId }: Doc): { label: string; to
     : zatca.status === 'off' && zatca.error
       ? { label: 'أُلغيت بعد الرفض', tone: 'neutral' }
       : { ...ZATCA[zatca.status], ...(invoiceId && NOTE[zatca.status] ? { label: NOTE[zatca.status] } : {}) };
-/** What a sales document is called on paper. Only one that ZATCA knows carries the title and the code of a tax invoice. */
-export const paperOf = (i: Pick<Invoice, 'kind' | 'zatca'>) =>
-  i.zatca.status === 'off'
-    ? { title: 'فاتورة مبيعات', en: 'Sales Invoice', official: false }
-    : i.kind === 'standard'
-      ? { title: 'فاتورة ضريبية', en: 'Tax Invoice', official: true }
-      : { title: 'فاتورة ضريبية مبسطة', en: 'Simplified Tax Invoice', official: true };
-/** The same for a return of goods. */
-export const notePaperOf = (kind: Invoice['kind'], zatca: ZatcaInfo) =>
-  zatca.status === 'off'
-    ? { title: 'إشعار مرتجع', en: 'Return Note', official: false }
-    : kind === 'standard'
-      ? { title: 'إشعار دائن لفاتورة ضريبية', en: 'Credit Note', official: true }
-      : { title: 'إشعار دائن لفاتورة ضريبية مبسطة', en: 'Simplified Credit Note', official: true };
-export const INTERNAL = 'نسخة داخلية، وليست فاتورة ضريبية';
 export const CHANNEL = { van: 'مندوب', warehouse: 'مستودع', pos: 'المعرض' } as const;
-export const PAYMENT = { credit: 'آجل', cash: 'نقد', mada: 'مدى' } as const;

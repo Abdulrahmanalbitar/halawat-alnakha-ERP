@@ -14,7 +14,7 @@ export function toCSV(header: string[], rows: Cell[][]) {
 }
 
 /** Answers whether the file is on the device now. */
-async function save(filename: string, data: string, type: string) {
+async function save(filename: string, data: string | Blob, type: string) {
   const r = await saveFile(filename, data, type);
   if (r === 'blocked') useStore.getState().toast('التنزيل غير متاح داخل هذه النافذة، ويعمل عند فتح النظام في المتصفح', 'bad');
   return r === 'saved';
@@ -22,6 +22,7 @@ async function save(filename: string, data: string, type: string) {
 export const downloadCSV = (name: string, header: string[], rows: Cell[][]) =>
   save(`${name}.csv`, toCSV(header, rows), 'text/csv;charset=utf-8');
 export const downloadJSON = (name: string, value: unknown) => save(`${name}.json`, JSON.stringify(value), 'application/json');
+export const downloadFile = (file: File) => save(file.name, file, file.type);
 
 export function printPage() {
   if (inPreview) useStore.getState().toast('الطباعة لا تعمل داخل نافذة المعاينة، وتعمل عند فتح النظام في المتصفح');

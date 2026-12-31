@@ -160,14 +160,8 @@ body:has(> .overlay) .toasts {
     padding-top: 3px;
     padding-bottom: 3px;
   }
-  /* Goes away with the demo data: until then no printed paper may pass for a real document. Lists carry it under
-     their title (PrintSheet) and documents at the end. */
-  :root {
-    --paper-note: 'نسخة عرض ببيانات تجريبية، لا يُعتد بهذا المستند';
-  }
-  :root[data-mode='company'] {
-    --paper-note: 'صادر من النسخة التجريبية للنظام قبل الربط مع هيئة الزكاة والضريبة والجمارك';
-  }
+  /* A play or a trial says so on its papers (TRIAL in lib/salesPaper.ts), so that none may pass for a real document. Lists carry it
+     under their title (PrintSheet) and documents at the end. */
   .print-sheet:not(.print-titled)::after {
     content: var(--paper-note);
     display: block;

@@ -30,9 +30,11 @@ const placeGaps = (x: Placed) =>
     .map(k => PLACE[k]);
 /** Whether one of the numbers in an address cannot be right. */
 export const oddAddress = (x: Placed) => (Object.keys(DIGITS) as (keyof typeof DIGITS)[]).some(k => oddPiece(k, x[k]));
+/** The postal code with the number after it. The invisible mark (LRM) in front keeps the two in this order inside Arabic text. */
+const postalLine = ({ postal, plot }: Placed) => (plot ? `\u200E${postal}-${plot}` : postal);
 /** The national address on one line, or nothing while a piece of it is missing. */
 export const addressLine = (x: Placed) =>
-  placeGaps(x).length ? '' : `${x.building} ${x.street}، ${x.district}، ${x.city} ${x.postal}${x.plot ? `-${x.plot}` : ''}`;
+  placeGaps(x).length ? '' : `${x.building} ${x.street}، ${x.district}، ${x.city} ${postalLine(x)}`;
 /** Where the company is, for the head of its papers. The words from before the national address stay until that is complete. */
 export const companyPlace = (c: Company) => addressLine(c) || [c.address, c.city].filter(Boolean).join('، ');
 /** The customer on a paper: his national address once it is complete, else what is known of it. */
@@ -74,18 +76,16 @@ function buyer(c: Customer, kind: Invoice['kind']): Party | undefined {
   if (kind === 'simplified') return c.id === WALK_IN ? undefined : { name: c.name.trim() };
   return { name: c.name.trim(), vatNo: c.vatNo, id: register(c.crNo), address: address(c) };
 }
+/** The amounts of a row, rounded the way the electronic invoice has them. */
+export const figures = ({ qty, price, discPct }: Pick<InvoiceLine, 'qty' | 'price' | 'discPct'>) => {
+  const off = r2((qty * price * discPct) / 100),
+    net = r2(r2(qty * price) - off),
+    vat = r2(net * VAT);
+  return { off, net, vat, total: r2(net + vat) };
+};
 const line = (db: DB, l: InvoiceLine): ELine => {
-  const whole = r2(l.qty * l.price),
-    off = r2((l.qty * l.price * l.discPct) / 100),
-    net = r2(whole - off);
-  return {
-    name: productMap(db).get(l.productId)?.name ?? l.productId,
-    qty: l.qty,
-    price: l.price,
-    off,
-    net,
-    vat: r2(net * VAT),
-  };
+  const { off, net, vat } = figures(l);
+  return { name: productMap(db).get(l.productId)?.name ?? l.productId, qty: l.qty, price: l.price, off, net, vat };
 };
 
 /** Whether the sales papers of these books are the company's tax invoices. The demo plays it. */

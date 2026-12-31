@@ -6,7 +6,6 @@ import { useAct, useDB, useMay } from '../data/store';
 import { Badge, Button, Card, CardHeader, KV, Modal, cn } from './ui';
 import { QR } from './common';
 import { CustomerForm } from '../pages/customers/CustomerForm';
-import { INTERNAL } from '../pages/sales/shared';
 import { fmtDate } from '../lib/dates';
 import {
   buyerGaps,
@@ -21,6 +20,7 @@ import {
 } from '../lib/einvoice/paper';
 import { printPage } from '../lib/export';
 import { num } from '../lib/format';
+import { INTERNAL } from '../lib/salesPaper';
 import { zatcaQr } from '../lib/zatca';
 
 /** What the server keeps of a tax document: its seal, its place in the chain, and what the authority said. */
@@ -68,13 +68,21 @@ function useSealed(d: TaxDoc): Sealed | undefined {
   return asks ? (kept.get(key) ?? (got?.key === key ? got.x : undefined)) : undefined;
 }
 
-/** The code of a tax invoice, and why the paper cannot leave the office yet. It looks at the clock while the approval is on its way. */
-function useCode(d: TaxDoc): { code?: string; held?: string } {
+/**
+ * The code of a tax invoice, and why the paper cannot leave the office yet, or what it says when it leaves before the authority could
+ * answer. It looks at the clock while the approval is on its way.
+ */
+export function useCode(d: TaxDoc): { code?: string; held?: string; late?: string } {
   const db = useDB(),
     { name, vatNo } = db.company,
     { status } = d.zatca,
+    { kind } = saleOf(db, d),
     sealed = useSealed(d),
-    held = !!SERVER && heldBack(saleOf(db, d).kind, d.zatca),
+    held = !!SERVER && heldBack(kind, d.zatca),
+    late =
+      SERVER && !held && status === 'pending' && kind === 'standard'
+        ? `${isNote(d) ? 'صدر' : 'صدرت'} أثناء انقطاع الاتصال مع زاتكا، وتصلكم النسخة المعتمدة بعد عودته.`
+        : undefined,
     [, look] = useState(0);
   useEffect(() => {
     if (!held || status === 'rejected') return;
@@ -86,7 +94,7 @@ function useCode(d: TaxDoc): { code?: string; held?: string } {
   // A paper that is not sent has the five values that anyone can write. The seal of the others comes from the server
   const code =
     status === 'issued' || db.mode === 'demo' ? zatcaQr(name, vatNo, `${issuedAt(d)}:00`, d.total, d.vat) : sealed?.code;
-  return code ? { code } : { held: 'جاري تجهيز رمز الفاتورة' };
+  return code ? { code, late } : { held: 'جاري تجهيز رمز الفاتورة' };
 }
 
 /** The corner of a sales paper that says what it is worth: the code of a tax invoice, or that it is a copy for the office. */
@@ -160,13 +168,9 @@ export function PaperState({ d }: { d: TaxDoc }) {
   ) : null;
 }
 /** On the paper of a full invoice that went out before the authority could answer. */
-export function Unapproved({ d, kind }: { d: TaxDoc; kind: Invoice['kind'] }) {
-  const { held } = useCode(d);
-  return SERVER && !held && d.zatca.status === 'pending' && kind === 'standard' ? (
-    <div className="mt-4 rounded-lg bg-canvas px-3 py-2 text-2xs leading-5 text-ink-2">
-      {isNote(d) ? 'صدر' : 'صدرت'} أثناء انقطاع الاتصال مع زاتكا، وتصلكم النسخة المعتمدة بعد عودته.
-    </div>
-  ) : null;
+export function Unapproved({ d }: { d: TaxDoc }) {
+  const { late } = useCode(d);
+  return late ? <div className="mt-4 rounded-lg bg-canvas px-3 py-2 text-2xs leading-5 text-ink-2">{late}</div> : null;
 }
 
 /** Before a sale, or a return on one of that kind: a business whose card cannot carry the full tax paper yet. */

@@ -26,6 +26,7 @@ import { TODAY, fmtDate, fmtHijri, dayName } from '../../lib/dates';
 import { install, useWay } from '../../lib/install';
 import { read, write } from '../../lib/local';
 import { partyOf, waiting } from '../../lib/salesOrders';
+import { TRIAL } from '../../lib/salesPaper';
 import { customerMap, expiryRows } from '../../lib/selectors';
 import { OWN_ONLY } from '../../lib/own';
 import { alerts } from '../../lib/alerts';
@@ -373,7 +374,10 @@ export function Shell({ children }: { children: ReactNode }) {
     { pathname } = useLocation(),
     onRoad = roleOf(db)?.id === OWN_ONLY && (!large || /^\/my(\/|$)/.test(pathname));
   useEffect(() => {
-    document.documentElement.dataset.mode = db.mode; // printed papers say which data they come from
+    const root = document.documentElement;
+    root.dataset.mode = db.mode;
+    // Printed papers say which data they come from. The ones of the company's own server are what they say they are
+    root.style.setProperty('--paper-note', SERVER ? 'none' : `"${TRIAL[db.mode]}"`);
   }, [db.mode]);
   return (
     <>

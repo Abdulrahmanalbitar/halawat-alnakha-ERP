@@ -15,16 +15,18 @@ import { SERVER } from '../../data/remote';
 import { useAct, useDB, useMay, useStore } from '../../data/store';
 import { batchAvailable, invoiceTotals } from '../../data/engine';
 import { Badge, Button, Card, cn, Empty, IconButton, LinkButton, Modal, NumberInput, Select } from '../../components/ui';
-import { CardGaps, PaperSeal, PrintTax } from '../../components/einvoice';
-import { Logo, ProductIcon } from '../../components/brand';
+import { CardGaps, PrintTax } from '../../components/einvoice';
+import { ProductIcon } from '../../components/brand';
 import { productMap, stockByProduct } from '../../lib/selectors';
-import { bestOffer, discText, freeIn, offerLabel, runningOffer } from '../../lib/offers';
+import { bestOffer, discText, offerLabel, runningOffer } from '../../lib/offers';
 import { arCartons } from '../../lib/ar';
 import { TODAY, fmtDate, timeNow } from '../../lib/dates';
 import { money, num } from '../../lib/format';
-import { customerPlace, sendsPapers, taxGaps } from '../../lib/einvoice/paper';
+import { sendsPapers, taxGaps } from '../../lib/einvoice/paper';
 import { priceFor } from '../../lib/customers';
-import { INTERNAL, paperOf, zatcaOf } from './shared';
+import { INTERNAL, paperOf } from '../../lib/salesPaper';
+import { Receipt } from './Receipt';
+import { zatcaOf } from './shared';
 
 /** Cartons the customer pays for. Offers are worked out on top, so the free ones are never typed. */
 interface Item {
@@ -50,8 +52,7 @@ export default function POS() {
     done = db.invoices.find(i => i.id === sold);
   const box = useRef<HTMLInputElement>(null);
   const cats = [...new Set(db.products.map(p => p.category))];
-  const c = db.customers.find(x => x.id === cid)!,
-    buyer = done && db.customers.find(x => x.id === done.customerId);
+  const c = db.customers.find(x => x.id === cid)!;
   const price = (id: string) => priceFor(pm.get(id), c);
   const nextExp = useMemo(() => {
     const m = new Map<string, string>();
@@ -429,69 +430,7 @@ export default function POS() {
             </>
           }
         >
-          <div className="print-sheet print-receipt mx-auto w-[280px] text-center text-xs">
-            <div className="flex justify-center">
-              <Logo />
-            </div>
-            <div className="mt-2 font-semibold">{paperOf(done).title}</div>
-            {db.company.vatNo && (
-              <div className="text-2xs text-ink-3">
-                الرقم الضريبي <span className="num">{db.company.vatNo}</span>
-              </div>
-            )}
-            <div className="mt-1 text-2xs">
-              <span className="num">{done.id}</span> · {fmtDate(done.date)} <span className="num">{done.time}</span>
-            </div>
-            {done.kind === 'standard' && (
-              <div className="mt-1.5 text-2xs leading-4 text-ink-2">
-                <div className="font-medium">{buyer?.name}</div>
-                {buyer && customerPlace(buyer)}
-                {buyer?.vatNo && (
-                  <div>
-                    الرقم الضريبي <span className="num">{buyer.vatNo}</span>
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="my-2 border-t border-dashed border-ink-4" />
-            {done.lines.map((l, i) => (
-              <div key={i} className="py-0.5 text-right">
-                <div>
-                  {pm.get(l.productId)!.name}
-                  {done.lines.findIndex(x => x.productId === l.productId) === i && freeIn(db, done.lines, l) > 0 && (
-                    <span className="text-2xs text-ink-3"> (منها {arCartons(freeIn(db, done.lines, l))} مجاناً)</span>
-                  )}
-                </div>
-                <div className="flex justify-between text-2xs text-ink-3">
-                  <span>
-                    {l.qty} × {money(l.price)}
-                  </span>
-                  <span className="tabular-nums">{money(l.qty * l.price * (1 - l.discPct / 100))}</span>
-                </div>
-              </div>
-            ))}
-            <div className="my-2 border-t border-dashed border-ink-4" />
-            <div className="flex justify-between">
-              <span>الصافي</span>
-              <span className="tabular-nums">{money(done.net)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>ضريبة 15%</span>
-              <span className="tabular-nums">{money(done.vat)}</span>
-            </div>
-            <div className="mt-1 flex justify-between text-base font-bold">
-              <span>الإجمالي</span>
-              <span className="tabular-nums">{money(done.total)}</span>
-            </div>
-            {paperOf(done).official ? (
-              <div className="mt-3 flex justify-center">
-                <PaperSeal d={done} receipt />
-              </div>
-            ) : (
-              <div className="mt-3 rounded-lg border border-dashed border-line-2 py-1.5 text-2xs text-ink-3">{INTERNAL}</div>
-            )}
-            <div className="mt-2 text-2xs text-ink-3">شكراً لزيارتكم</div>
-          </div>
+          <Receipt d={done} />
         </Modal>
       )}
     </div>
