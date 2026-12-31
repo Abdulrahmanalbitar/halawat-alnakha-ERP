@@ -65,14 +65,18 @@ function Editor() {
     nav = useNavigate(),
     [sp] = useSearchParams();
   const [kind, setKind] = useState<'receipt' | 'payment'>(sp.get('kind') === 'payment' ? 'payment' : 'receipt');
-  const [pt, setPt] = useState<PartyType>(sp.get('kind') === 'payment' ? 'supplier' : 'customer');
+  // The bell sends whoever takes the cash of a rep here, and then all that he holds is filled in
+  const rep0 = kind === 'receipt' ? db.reps.find(r => r.id === sp.get('party'))?.id : undefined;
+  const [pt, setPt] = useState<PartyType>(sp.get('kind') === 'payment' ? 'supplier' : rep0 ? 'rep' : 'customer');
   const [pid, setPid] = useState(sp.get('party') ?? ''),
     [payee, setPayee] = useState('');
   const out = outstanding(db),
     bo = billsOut(db);
   const doc0 = sp.get('doc'),
     docOut = doc0 ? (out.get(doc0) ?? bo.get(doc0) ?? 0) : 0;
-  const [amt, setAmt] = useState<number | ''>(docOut > 0 ? docOut : Number(sp.get('amt')) || '');
+  const [amt, setAmt] = useState<number | ''>(
+    docOut > 0 ? docOut : Number(sp.get('amt')) || (rep0 ? Math.max(0, repCash(db).get(rep0) ?? 0) : 0) || '',
+  );
   const [cur, setCur] = useState<'SAR' | 'USD'>(sp.get('cur') === 'USD' ? 'USD' : 'SAR'),
     [rate, setRate] = useState<number | ''>(db.company.usdRate);
   const [method, setMethod] = useState<PayMethod>(kind === 'receipt' && !sp.get('ref') ? 'cash' : 'transfer'),

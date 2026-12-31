@@ -372,7 +372,7 @@ describe('who gets the goods', () => {
     expect(promised(db).get('P-1')).toBe(130);
     expect(canPromise(db, item())).toEqual({ here: 0, old: 0, road: 0 });
     // While an order is written again, its own goods are free
-    expect(canPromise(db, item(), { except: soon })).toEqual({ here: 30, old: 0, road: 0 });
+    expect(canPromise(db, item(), { except: soon })).toEqual({ here: 30, old: 0, road: 0, expiry: '2027-12-31' });
     expect(coverFor(db, { productId: 'P-1', qty: 35, day: DAY, except: soon })).toMatchObject({ here: 30, missing: 5 });
   });
   it('waits for the truck that brings the rest', () => {
@@ -388,7 +388,7 @@ describe('who gets the goods', () => {
     db = { ...db };
     const id = send('orderSave', order({ lines: [line(120)] }));
     expect(fillOf(db, the(id))).toEqual({ state: 'road', here: 100, all: 120, missing: 0, arrives: '2027-01-25', late: true });
-    expect(canPromise(db, item())).toEqual({ here: 0, old: 0, road: 40 });
+    expect(canPromise(db, item())).toEqual({ here: 0, old: 0, road: 40, eta: '2027-01-25' });
     // A customer who wants two thirds of the life left takes nothing of the short batch on the truck
     expect(coverFor(db, { productId: 'P-1', qty: 40, day: DAY, terms: { minShelfPct: 66 } })).toMatchObject({ missing: 30 });
   });
@@ -446,7 +446,7 @@ it('tells goods that are gone from goods that this customer would refuse', () =>
     ),
     terms = { minShelfPct };
   expect(minExpiry(item(), terms as never, DAY) > first && minExpiry(item(), terms as never, DAY) < second).toBe(true);
-  expect(canPromise(db, item(), { terms, day: DAY })).toEqual({ here: 60, old: 40, road: 0 });
+  expect(canPromise(db, item(), { terms, day: DAY })).toEqual({ here: 60, old: 40, road: 0, expiry: '2027-12-31' });
   expect(coverFor(db, { productId: 'P-1', qty: 70, day: DAY, terms })).toMatchObject({ here: 60, missing: 10, old: 40 });
   expect(coverFor(db, { productId: 'P-1', qty: 70, day: DAY })).toMatchObject({ here: 70, missing: 0, old: 0 });
 });

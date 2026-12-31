@@ -267,7 +267,10 @@ export const alerts = (db: DB): Alert[] =>
       tone: 'warn',
       text: `${money0(sumBy(held, x => x.sum))} ر.س نقداً مع ${held.length > 1 ? arReps(held.length, 'of') : held[0].rep.name} لم تُسلّم للصندوق`,
       sub: `أقدمها منذ ${arDays(diffDays(TODAY, held[0].since!))}${held.length > 1 ? `: ${names(held.map(x => x.rep.name))}` : ''}`,
-      to: `/distribution?rep=${held[0].rep.id}&tab=cash`,
+      // An accountant has no page of the reps, and takes it with a receipt
+      to: mayOpen(role, '/distribution')
+        ? `/distribution?rep=${held[0].rep.id}&tab=cash`
+        : `/finance/vouchers/new?kind=receipt&party=${held[0].rep.id}`,
       cta: 'استلام العهدة',
     }));
     const opened = db.customers.filter(c => c.status === 'new');

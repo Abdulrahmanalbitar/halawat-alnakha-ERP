@@ -714,7 +714,8 @@ describe('what each person sees', () => {
         admin: Object.keys(secret),
       };
     for (const [role, list] of Object.entries(sees)) {
-      const text = o.books.state({ role, rep: 'R-01' });
+      // By the end of the month the customers of those papers are with the second rep
+      const text = o.books.state({ role, rep: 'R-02' });
       expect(
         Object.keys(secret).filter(k => secret[k].test(text)),
         role,

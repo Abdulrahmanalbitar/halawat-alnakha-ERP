@@ -1,22 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  LayoutGrid,
-  MessageCircle,
-  Minus,
-  Navigation,
-  Phone,
-  Plus,
-  Search,
-  X,
-} from 'lucide-react';
+import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, LayoutGrid, MessageCircle, Minus, Navigation, Phone, Plus, Search, X } from 'lucide-react';
 import type { DB, Visit } from '../../data/types';
 import { useDB, useMay } from '../../data/store';
 import { MARK, WAVE } from '../brand/mark';
-import { Badge, cn, type Tone } from '../ui';
+import { cn, type Tone } from '../ui';
 import { partyInfo, placeText } from '../visits';
 import { customerMap } from '../../lib/selectors';
 import { whatsapp } from '../../lib/customers';
@@ -494,23 +481,6 @@ export function Ring({
     </div>
   );
 }
-/** It is written down: what, and what comes next. */
-export function Finished({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="flex flex-col items-center px-2 pb-2 pt-8 text-center">
-      <span className="relative flex h-[76px] w-[76px] items-center justify-center rounded-full bg-ok-bg">
-        <span className="absolute inset-0 animate-ping rounded-full bg-ok/15 [animation-iteration-count:1]" />
-        <span className="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-ok text-white">
-          <Check className="h-7 w-7" strokeWidth={3} />
-        </span>
-      </span>
-      <div className="mt-4 text-xl font-semibold">{title}</div>
-      {sub && <div className="mt-1 text-sm leading-6 text-ink-3">{sub}</div>}
-      {children}
-    </div>
-  );
-}
-
 // ---------- on the way to a customer ----------
 /** The way there on the phone's own map: to the door when somebody saved it, otherwise a search by name and district. */
 export function wayTo(db: DB, v: Pick<Visit, 'customerId' | 'leadId' | 'branchId'>) {
@@ -552,17 +522,3 @@ export function Reach({ v, dark }: { v: Pick<Visit, 'customerId' | 'leadId' | 'b
     </div>
   );
 }
-
-/** Keeps the first box of a page in view once the keyboard has come up. */
-export function useIntoView<T extends HTMLElement>(on: boolean) {
-  const ref = useRef<T>(null);
-  useEffect(() => {
-    if (on) ref.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [on]);
-  return ref;
-}
-export const useGo = () => {
-  const nav = useNavigate();
-  return (to: string) => () => nav(to);
-};
-export { Badge };
